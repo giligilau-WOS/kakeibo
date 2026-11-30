@@ -683,6 +683,64 @@ try {
     await page.click('nav [data-view="entry"]');
   });
 
+  await step('資產頁改版：工具 2×2；輸入餘額在圖表前；按鈕至少 44px；沒資料顯示說明；報稅預設收合；放入資料後 6 種圖的字都至少 12px、不超出不重疊', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.click('nav [data-view="assets"]'); await p2.locator('#v-assets .tools').waitFor(); await p2.locator('#assetbox svg').waitFor();
+    await p2.waitForFunction(() => document.querySelector('#taxBox [data-act="taxopen"]'));
+    const m = await p2.evaluate(() => {
+      const v = document.getElementById('v-assets'), box = r => r.getBoundingClientRect();
+      const tools = [...v.querySelectorAll('.tools .tool')].map(b => ({ h: box(b).height, inside: box(b).left >= 0 && box(b).right <= innerWidth }));
+      const small = [...v.querySelectorAll('button, input[data-k]')].filter(b => { const r = box(b); return r.width && r.height < 44; }).map(b => (b.getAttribute('aria-label') || b.textContent).trim());
+      return { tools, small, inputTop: box(v.querySelector('input[data-k]')).top, chartTop: box(document.getElementById('assetbox')).top,
+        empty: /還沒有盤點資料/.test(document.getElementById('assetbox').textContent), zeroWan: /0\.0萬/.test(document.getElementById('assetbox').textContent),
+        taxCollapsed: !!v.querySelector('[data-act="taxopen"]') && !/人身保險費/.test(v.innerText) };
+    });
+    assert.equal(m.tools.length, 4); assert.ok(m.tools.every(t => t.h >= 44 && t.inside), '工具格要在畫面內且至少 44px');
+    assert.deepEqual(m.small, [], '資產頁按鈕與輸入框要至少 44px');
+    assert.ok(m.inputTop < m.chartTop, '輸入餘額要在圖表前面');
+    assert.ok(m.empty && !m.zeroWan, '沒資料時顯示說明，不畫「0.0萬」');
+    assert.ok(m.taxCollapsed, '報稅資料預設收合');
+    await p2.screenshot({ path: join(OUT, '29-資產頁.png') });
+    await p2.click('#taxBox [data-act="taxopen"]');
+    await p2.waitForFunction(() => /人身保險費/.test(document.getElementById('taxBox').innerText));
+    const yb = await p2.evaluate(() => [...document.querySelectorAll('#taxBox [data-act="taxy"], #taxBox [data-act="taxclose"]')].map(b => b.getBoundingClientRect().height));
+    assert.ok(yb.length === 3 && yb.every(h => h >= 44), '年度切換與收起按鈕至少 44px：' + yb);
+    await p2.click('#taxBox [data-act="taxclose"]');
+    await p2.waitForFunction(() => document.querySelector('#taxBox [data-act="taxopen"]'));
+    // 放入虛構的盤點資料，逐一檢查每種圖的字
+    await p2.evaluate(() => {
+      const a = S.asset, R = i => 1000000 + i * 23000 + (i % 3) * 9000;
+      a.history = Array.from({ length: 11 }, (_, i) => R(i)); a.prevTotal = a.history[9]; a.yearStart = 980000;
+      a.series = Object.assign({}, a.series, { income: Array.from({ length: 11 }, (_, i) => 90000 + i * 800), expense: Array.from({ length: 11 }, (_, i) => 61000 + (i % 4) * 7000),
+        liquid: Array.from({ length: 11 }, (_, i) => 300000 + i * 5000), emergency: Array.from({ length: 11 }, (_, i) => 120000 + i * 3000), pool: Array.from({ length: 11 }, (_, i) => 40000 - i * 2000), reserve: Array.from({ length: 11 }, (_, i) => 60000 + i * 1500) });
+      a.target = 150000;
+      a.lastYear = { total: Array.from({ length: 12 }, (_, i) => 900000 + i * 15000), income: Array.from({ length: 12 }, () => 88000), expense: Array.from({ length: 12 }, () => 70000), liquid: Array.from({ length: 12 }, () => 280000) };
+      a.accounts.forEach((x, i) => { x.prev = 50000 * (i + 1); S.assetVals[x.key] = String(52000 * (i + 1)); });
+      renderAssets();
+    });
+    const n = await p2.locator('#v-assets .atab').count();
+    assert.ok(n >= 5);
+    for (let t = 0; t < n; t++) {
+      await p2.click('#v-assets .atab[data-v="' + t + '"]');
+      const r = await p2.evaluate(() => {
+        const svg = document.querySelector('#assetbox svg'), vb = svg.viewBox.baseVal, scale = svg.getBoundingClientRect().width / vb.width;
+        const ts = [...svg.querySelectorAll('text')].map(e => { const b = e.getBBox(); return { t: e.textContent, x: b.x, y: b.y, w: b.width, h: b.height, fs: +e.getAttribute('font-size') }; });
+        const ov = []; for (let a = 0; a < ts.length; a++) for (let b = a + 1; b < ts.length; b++) { const A = ts[a], B = ts[b]; if (A.x < B.x + B.w - 1 && B.x < A.x + A.w - 1 && A.y < B.y + B.h - 1 && B.y < A.y + A.h - 1) ov.push(A.t + '／' + B.t); }
+        return { tab: document.querySelector('#v-assets .atab.on').textContent, n: ts.length, minPx: Math.min(...ts.map(b => b.fs)) * scale,
+          out: ts.filter(b => b.x < -0.5 || b.x + b.w > vb.width + 0.5 || b.y < -0.5 || b.y + b.h > vb.height + 0.5).map(b => b.t), ov };
+      });
+      assert.ok(r.n > 0, r.tab + '：要有文字');
+      assert.ok(r.minPx >= 12, r.tab + '：最小字 ' + r.minPx.toFixed(1) + 'px');
+      assert.deepEqual(r.out, [], r.tab + '：字超出圖表');
+      assert.deepEqual(r.ov, [], r.tab + '：字互相重疊');
+      await p2.locator('#assetbox').screenshot({ path: join(OUT, '33-資產圖表-' + t + '.png') });
+    }
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;

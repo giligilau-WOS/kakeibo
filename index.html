@@ -178,7 +178,7 @@ html[data-theme="dark"] .entry.card-mode{--soft:#3A3110;--tint:#F6D77A;--fillC:#
 .calcbox .keys button{background:var(--bg)}
 .calcbox .keys button.op{background:var(--soft)}
 .calcbox .keys button.eq{background:var(--main)}
-.calcbtn{width:40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:var(--card);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.calcbtn{width:44px;height:44px;border-radius:10px;border:1px solid var(--line2);background:var(--card);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .submit{width:100%;height:52px;border-radius:16px;border:none;background:var(--main);color:var(--onMain);font-size:17px;font-weight:700;margin-top:10px}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .cats .chip{padding:0}
@@ -226,6 +226,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 .chartbox.zoomed{touch-action:none;outline:2px solid var(--blueSoft)}
 .zoomer{width:100%;height:100%;transform-origin:0 0;will-change:transform}
 .zoomer svg{display:block}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:12px}
+.tool{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:15px;font-weight:600;text-align:left}
+.tool svg{color:var(--green);flex-shrink:0}
 .ctabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
 .ctabs .chip{padding:0 6px;font-size:14px;width:100%;background:var(--bg)}
 .ctabs .chip.on{background:var(--main,var(--blue))}
@@ -271,7 +274,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-2200';
+const APP_VERSION = '2026.11.30-2300';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -1585,20 +1588,24 @@ function assetCalc() {
   });
   return { total: total, missing: missing, diff: total - d.prevTotal };
 }
-function assetChart(hist, curTotal, missing, lastYear) {
+function wan(v) { return v === 0 ? '0' : (Math.round(v / 1000) / 10) + '萬'; }
+function assetChart(hist, curTotal, missing, lastYear, H) {
+  H = H || 175;
   const vals = hist.slice(0, -1).concat([missing ? null : curTotal]);
-  const W = 360, X0 = 40, X1 = 350, Y0 = 150, Y1 = 16, n = Math.max(vals.length, 2);
+  const W = 360, X0 = 44, X1 = 350, Y0 = H - 30, Y1 = 16, n = Math.max(vals.length, 2);
   const ly = (lastYear || []).map(function (v) { return v > 0 ? v : null; });
   const ymax = niceMax(Math.max.apply(null, vals.filter(function (x) { return x != null; }).concat(ly.filter(function (x) { return x != null; }), [1])) * 1.1);
   const X = function (i) { return X0 + i / Math.max(11, n - 1) * (X1 - X0); }, Y = function (v) { return Y0 - v / ymax * (Y0 - Y1); };
   const pts = vals.map(function (v, i) { return v == null ? null : X(i).toFixed(0) + ',' + Y(v).toFixed(0); }).filter(Boolean).join(' ');
-  let s = '<svg viewBox="0 0 ' + W + ' 175" width="100%" role="img" aria-label="每月資產總計走勢">';
-  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="10" fill="#5B6675">' + (ymax * f / 10000).toFixed(ymax * f % 10000 ? 1 : 0) + '萬</text>'; });
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="每月資產總計走勢">';
+  // 還沒有任何盤點資料：不畫三條「0萬」座標，直接說明
+  if (!vals.some(function (v) { return v > 0; }) && !ly.some(function (v) { return v > 0; })) return s + '<text x="180" y="' + (H / 2) + '" text-anchor="middle" fill="#5B6675" font-size="14">還沒有盤點資料，輸入各帳戶餘額後就會畫出走勢</text></svg>';
+  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="13" fill="#5B6675">' + wan(ymax * f) + '</text>'; });
   const lyPts = ly.map(function (v, i) { return v == null ? null : X(i).toFixed(0) + ',' + Y(v).toFixed(0); }).filter(Boolean).join(' ');
   if (lyPts) s += '<polyline points="' + lyPts + '" fill="none" stroke="#8A94A3" stroke-width="2" stroke-dasharray="4 3"/>';
   s += '<polyline points="' + pts + '" fill="none" stroke="#1E7A4C" stroke-width="3" stroke-linejoin="round"/>';
   vals.forEach(function (v, i) { const last = i === vals.length - 1; const yv = v == null ? Y(vals[i - 1] || 0) : Y(v); s += '<circle cx="' + X(i) + '" cy="' + yv + '" r="' + (last ? 5 : 3) + '" fill="' + (v == null ? '#fff' : '#1E7A4C') + '" stroke="#1E7A4C" stroke-width="2"/>'; });
-  s += '<text x="' + (X0 - 4) + '" y="170" font-size="10" fill="#5B6675">1月</text><text x="' + (X1 - 24) + '" y="170" font-size="10" fill="#5B6675">12月</text></svg>';
+  s += '<text x="' + (X0 - 4) + '" y="' + (H - 8) + '" font-size="13" fill="#5B6675">1月</text><text x="' + (X1 - 30) + '" y="' + (H - 8) + '" font-size="13" fill="#5B6675">12月</text></svg>';
   return s;
 }
 // ---------- 資產頁圖表（可左右滑動切換）----------
@@ -1624,13 +1631,15 @@ function liveSeries() {
 }
 function monthLabelsSvg(n, X0, X1, y) {
   let s = ''; const bw = (X1 - X0) / 12;
-  for (let i = 0; i < n; i++) s += '<text x="' + (X0 + i * bw + bw / 2).toFixed(1) + '" y="' + y + '" font-size="10" text-anchor="middle" fill="#5B6675">' + (i + 1) + '月</text>';
+  for (let i = 0; i < n; i++) s += '<text x="' + (X0 + i * bw + bw / 2).toFixed(1) + '" y="' + y + '" font-size="13" text-anchor="middle" fill="#5B6675">' + (i + 1) + '</text>';
   return s;
 }
 function aTrend() {
   const L = liveSeries(), d = S.asset, ly = d.lastYear ? d.lastYear.total : null;
   const lyNow = ly && ly[d.m - 1] > 0 ? ly[d.m - 1] : null;
-  return { svg: assetChart(d.history, L.c.total, L.c.missing, ly).replace('width="100%"', 'width="100%" height="100%"'),
+  const hasData = d.history.some(function (v) { return v > 0; }) || L.c.total > 0 || (ly || []).some(function (v) { return v > 0; });
+  if (!hasData) return { svg: assetChart(d.history, L.c.total, L.c.missing, ly, 260).replace('width="100%"', 'width="100%" height="100%"'), cap: '' };
+  return { svg: assetChart(d.history, L.c.total, L.c.missing, ly, 260).replace('width="100%"', 'width="100%" height="100%"'),
     cap: '<div class="legend"><span><b style="background:#1E7A4C"></b>' + d.y + ' 年</span>' + (ly ? '<span><b style="height:0;border-top:2px dashed #8A94A3"></b>' + (d.y - 1) + ' 年</span>' : '') + '</div>' +
       '<div class="sub" style="font-size:12px;margin-top:4px">' + (L.c.missing ? '本月還有項目未填，以空心點表示。' : '本月 $' + fmt(L.c.total) + '，比上月 ' + chg(L.c.total, d.prevTotal, true) + (lyNow ? '，比去年同月 $' + fmt(lyNow) + ' ' + chg(L.c.total, lyNow, true) : '') + '。') + '</div>' };
 }
@@ -1649,11 +1658,11 @@ function aAlloc() {
   let a = 0; const cx = 92, cy = 130;
   kinds.forEach(function (k) { const a1 = a + g[k] / total * Math.PI * 2 - 0.0001; s += '<path d="' + arcPath(cx, cy, 86, 52, a, a1) + '" fill="' + KIND_COLOR[k] + '" stroke="#fff" stroke-width="2"/>'; a = a1 + 0.0001; });
   if (ptotal) { let b = 0; Object.keys(gp).sort(function (x, y) { return gp[y] - gp[x]; }).forEach(function (k) { const b1 = b + gp[k] / ptotal * Math.PI * 2 - 0.0001; s += '<path d="' + arcPath(cx, cy, 48, 40, b, b1) + '" fill="' + KIND_COLOR[k] + '" opacity="0.55"/>'; b = b1 + 0.0001; }); }
-  s += '<text x="' + cx + '" y="' + (cy - 3) + '" text-anchor="middle" font-size="11" fill="#5B6675">資產總計</text><text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#1B2430">$' + fmt(total) + '</text>';
+  s += '<text x="' + cx + '" y="' + (cy - 3) + '" text-anchor="middle" font-size="13" fill="#5B6675">資產總計</text><text x="' + cx + '" y="' + (cy + 15) + '" text-anchor="middle" font-size="14" font-weight="700" fill="#1B2430">$' + fmt(total) + '</text>';
   kinds.forEach(function (k, i) {
     const y = 34 + i * 36, pp = ptotal ? Math.round((gp[k] || 0) / ptotal * 100) : null;
-    s += '<rect x="196" y="' + (y - 10) + '" width="12" height="12" rx="3" fill="' + KIND_COLOR[k] + '"/><text x="214" y="' + y + '" font-size="12" fill="#1B2430">' + k + ' ' + Math.round(g[k] / total * 100) + '%  $' + fmt(g[k]) + '</text>' +
-      '<text x="214" y="' + (y + 14) + '" font-size="10" fill="#5B6675">' + (pp != null ? '上月 ' + pp + '%｜金額 <tspan fill="' + chgCol(g[k], gp[k], true) + '">' + (gp[k] ? chgTxt(g[k], gp[k]) : '新增') + '</tspan>' : '') + '</text>';
+    s += '<rect x="196" y="' + (y - 10) + '" width="12" height="12" rx="3" fill="' + KIND_COLOR[k] + '"/><text x="214" y="' + y + '" font-size="13" fill="#1B2430">' + k + ' ' + Math.round(g[k] / total * 100) + '%  $' + fmt(g[k]) + '</text>' +
+      '<text x="214" y="' + (y + 16) + '" font-size="13" fill="#5B6675">' + (pp != null ? '上月 ' + pp + '%｜金額 <tspan fill="' + chgCol(g[k], gp[k], true) + '">' + (gp[k] ? chgTxt(g[k], gp[k]) : '新增') + '</tspan>' : '') + '</text>';
   });
   const liquidPct = Math.round(((g['活存'] || 0) + (g['定存'] || 0)) / total * 100);
   return { svg: s + '</svg>', cap: '<div class="sub" style="font-size:12px">外圈＝本月，內圈淡色＝上月。可隨時動用的現金（活存＋定存）占 ' + liquidPct + '%' + (ptotal ? '；總資產比上月 ' + chg(total, ptotal, true) : '') + '。</div>' };
@@ -1669,7 +1678,7 @@ function aChange() {
   const X0 = 44, X1 = 352, Ym = 120, H = 100, bw = (X1 - X0) / 12;
   let s = svgOpen('每月資產增減，附去年同月');
   s += '<line x1="' + X0 + '" y1="' + Ym + '" x2="' + X1 + '" y2="' + Ym + '" stroke="#8A94A3"/>' +
-    '<text x="0" y="' + (Ym - H + 4) + '" font-size="10" fill="#5B6675">+' + (mx >= 10000 ? mx / 10000 + '萬' : fmt(mx)) + '</text><text x="0" y="' + (Ym + 4) + '" font-size="10" fill="#5B6675">0</text><text x="0" y="' + (Ym + H + 4) + '" font-size="10" fill="#5B6675">−' + (mx >= 10000 ? mx / 10000 + '萬' : fmt(mx)) + '</text>';
+    '<text x="0" y="' + (Ym - H + 4) + '" font-size="13" fill="#5B6675">+' + (mx >= 10000 ? mx / 10000 + '萬' : fmt(mx)) + '</text><text x="0" y="' + (Ym + 4) + '" font-size="13" fill="#5B6675">0</text><text x="0" y="' + (Ym + H + 4) + '" font-size="13" fill="#5B6675">−' + (mx >= 10000 ? mx / 10000 + '萬' : fmt(mx)) + '</text>';
   for (let i = 0; i < 12; i++) {
     const x = X0 + i * bw + 3, w = (bw - 6) * 0.62, v = ch[i], lv = lch[i];
     if (v != null && i < ch.length) { const h = Math.abs(v) / mx * H; s += '<rect x="' + x.toFixed(1) + '" y="' + (v >= 0 ? Ym - h : Ym).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) + '" rx="2" fill="' + (v >= 0 ? '#1E7A4C' : '#B42318') + '"/>'; }
@@ -1684,16 +1693,16 @@ function aFlow() {
   const mx = niceMax(Math.max.apply(null, inc.concat(exp, [1000])) * 1.1);
   const X0 = 40, X1 = 352, Y0 = 212, Y1 = 44, bw = (X1 - X0) / 12;
   let s = svgOpen('每月收入、支出與儲蓄率，附去年同月儲蓄率') + yAxis(mx, X0, X1, Y0, Y1);
-  s += '<text x="0" y="14" font-size="9" fill="#1B2430">今年</text>' + (ly ? '<text x="0" y="30" font-size="9" fill="#8A94A3">去年</text>' : '');
+  s += '<text x="0" y="14" font-size="13" fill="#1B2430">今年%</text>' + (ly ? '<text x="0" y="32" font-size="13" fill="#5B6675">去年%</text>' : '');
   for (let i = 0; i < 12; i++) {
     const x = X0 + i * bw + 3, w = (bw - 6) / 2;
     if (i < n) {
       const hi = inc[i] / mx * (Y0 - Y1), he = exp[i] / mx * (Y0 - Y1);
       s += '<rect x="' + x.toFixed(1) + '" y="' + (Y0 - hi).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + hi.toFixed(1) + '" fill="#1E7A4C"/>' +
         '<rect x="' + (x + w).toFixed(1) + '" y="' + (Y0 - he).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + he.toFixed(1) + '" fill="#B42318"/>';
-      if (inc[i]) { const r = Math.round((inc[i] - exp[i]) / inc[i] * 100); s += '<text x="' + (x + w).toFixed(1) + '" y="14" font-size="9" text-anchor="middle" fill="' + (r >= 0 ? '#1E7A4C' : '#B42318') + '">' + r + '%</text>'; }
+      if (inc[i]) { const r = Math.round((inc[i] - exp[i]) / inc[i] * 100); s += '<text x="' + (x + w).toFixed(1) + '" y="14" font-size="13" text-anchor="middle" fill="' + (r >= 0 ? '#1E7A4C' : '#B42318') + '">' + r + '</text>'; }
     }
-    if (ly && ly.income[i]) { const rl = Math.round((ly.income[i] - ly.expense[i]) / ly.income[i] * 100); s += '<text x="' + (x + w).toFixed(1) + '" y="30" font-size="9" text-anchor="middle" fill="#8A94A3">' + rl + '%</text>'; }
+    if (ly && ly.income[i]) { const rl = Math.round((ly.income[i] - ly.expense[i]) / ly.income[i] * 100); s += '<text x="' + (x + w).toFixed(1) + '" y="32" font-size="13" text-anchor="middle" fill="#5B6675">' + rl + '</text>'; }
   }
   s += monthLabelsSvg(12, X0, X1, 230) + '</svg>';
   const sum = function (a, k) { return a.slice(0, k).reduce(function (x, y) { return x + y; }, 0); };
@@ -1710,7 +1719,7 @@ function aSafety() {
   const Y = function (v) { return Y0 - (v - mn) / (mx - mn) * (Y0 - Y1); }, X = function (i) { return X0 + i * bw + bw / 2; };
   const pl = function (arr) { return arr.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' '); };
   let s = svgOpen('安全水位');
-  [mn, 0, mx / 2, mx].filter(function (v, i, arr) { return arr.indexOf(v) === i && v >= mn; }).forEach(function (v) { s += '<line x1="' + X0 + '" y1="' + Y(v) + '" x2="' + X1 + '" y2="' + Y(v) + '" stroke="#EEF1F5"/><text x="0" y="' + (Y(v) + 4) + '" font-size="10" fill="#5B6675">' + (v === 0 ? '0' : (Math.round(v / 1000) / 10) + '萬') + '</text>'; });
+  [mn, 0, mx / 2, mx].filter(function (v, i, arr) { return arr.indexOf(v) === i && v >= mn; }).forEach(function (v) { s += '<line x1="' + X0 + '" y1="' + Y(v) + '" x2="' + X1 + '" y2="' + Y(v) + '" stroke="#EEF1F5"/><text x="0" y="' + (Y(v) + 4) + '" font-size="13" fill="#5B6675">' + (v === 0 ? '0' : (Math.round(v / 1000) / 10) + '萬') + '</text>'; });
   if (mn < 0) s += '<line x1="' + X0 + '" y1="' + Y(0) + '" x2="' + X1 + '" y2="' + Y(0) + '" stroke="#8A94A3"/>';
   s += '<line x1="' + X0 + '" y1="' + Y(d.target) + '" x2="' + X1 + '" y2="' + Y(d.target) + '" stroke="#0F8B8D" stroke-dasharray="5 4"/>';
   [['emergency', '#0F8B8D'], ['pool', '#2458C6'], ['reserve', '#C77700']].forEach(function (p) { s += '<polyline points="' + pl(se[p[0]]) + '" fill="none" stroke="' + p[1] + '" stroke-width="3" stroke-linejoin="round"/>'; });
@@ -1727,12 +1736,12 @@ function aCover() {
   const X0 = 36, X1 = 352, Y0 = 220, Y1 = 16, bw = (X1 - X0) / 12;
   const Y = function (v) { return Y0 - v / mx * (Y0 - Y1); };
   let s = svgOpen('流動資產可支撐幾個月生活費，附去年同月');
-  [0, Math.round(mx / 2), mx].forEach(function (v) { s += '<line x1="' + X0 + '" y1="' + Y(v) + '" x2="' + X1 + '" y2="' + Y(v) + '" stroke="#EEF1F5"/><text x="0" y="' + (Y(v) + 4) + '" font-size="10" fill="#5B6675">' + v + '月</text>'; });
-  [3, 6].forEach(function (g) { s += '<line x1="' + X0 + '" y1="' + Y(g) + '" x2="' + X1 + '" y2="' + Y(g) + '" stroke="' + (g === 3 ? '#C77700' : '#1E7A4C') + '" stroke-dasharray="5 4"/><text x="' + (X1 - 2) + '" y="' + (Y(g) - 4) + '" font-size="10" text-anchor="end" fill="' + (g === 3 ? '#7A4B00' : '#1E7A4C') + '">' + g + ' 個月</text>'; });
+  [0, Math.round(mx / 2), mx].forEach(function (v) { s += '<line x1="' + X0 + '" y1="' + Y(v) + '" x2="' + X1 + '" y2="' + Y(v) + '" stroke="#EEF1F5"/><text x="0" y="' + (Y(v) + 4) + '" font-size="13" fill="#5B6675">' + v + '月</text>'; });
+  [3, 6].forEach(function (g) { s += '<line x1="' + X0 + '" y1="' + Y(g) + '" x2="' + X1 + '" y2="' + Y(g) + '" stroke="' + (g === 3 ? '#C77700' : '#1E7A4C') + '" stroke-dasharray="5 4"/><text x="' + (X1 - 2) + '" y="' + (Y(g) - 4) + '" font-size="13" text-anchor="end" fill="' + (g === 3 ? '#7A4B00' : '#1E7A4C') + '">' + g + ' 個月</text>'; });
   cov.forEach(function (v, i) {
     const h = v / mx * (Y0 - Y1), x = X0 + i * bw + 5, w = bw - 10;
     s += '<rect x="' + x.toFixed(1) + '" y="' + (Y0 - h).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3" fill="' + (v >= 6 ? '#1E7A4C' : v >= 3 ? '#C77700' : '#B42318') + '"/>' +
-      '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (Y0 - h - 4).toFixed(1) + '" font-size="9" text-anchor="middle" fill="#1B2430">' + v.toFixed(1) + '</text>';
+      '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (Y0 - h - 4).toFixed(1) + '" font-size="13" text-anchor="middle" fill="#1B2430">' + v.toFixed(1) + '</text>';
   });
   lcov.forEach(function (v, i) { if (v == null) return; const x = X0 + i * bw + bw / 2; s += '<line x1="' + (x - 9) + '" y1="' + Y(v) + '" x2="' + (x + 9) + '" y2="' + Y(v) + '" stroke="#5B6675" stroke-width="2.5"/>'; });
   s += monthLabelsSvg(12, X0, X1, 246) + '</svg>';
@@ -1752,24 +1761,27 @@ function renderAssetPane() {
 
 function renderAssets() {
   const d = S.asset, c = assetCalc(), el = $('v-assets');
-  let h = monthHeader(d, 'as', '滿月記帳｜月底盤點') +
-    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:12px"><button class="chip" data-act="closewiz" style="width:100%;height:42px;border:1px solid var(--green);color:var(--green);font-weight:700">' + d.m + ' 月月底結帳</button>' +
-    '<button class="chip" data-act="plan" style="width:100%;height:42px;border:1px solid var(--blue);color:var(--blue);font-weight:700">明年預算試算</button></div>' +
-    '<button class="chip" data-act="env" style="width:100%;height:42px;margin:-4px 0 12px;border:1px solid var(--green);color:var(--green);font-weight:700">預扣信封｜各項目水位與調用</button>' +
-    '<button class="chip" data-act="subs" style="width:100%;height:42px;margin:-4px 0 12px;border:1px solid var(--cardC);color:var(--cardInk);font-weight:700">固定訂閱｜聯邦卡每月固定扣款</button>';
+  // 工具：2×2 統一樣式（圖示＋短名稱），完整說明放在 aria-label
+  const tool = function (act, icon, name, desc) { return '<button class="tool" data-act="' + act + '" aria-label="' + desc + '">' + icon + '<span>' + name + '</span></button>'; };
+  let h = monthHeader(d, 'as', '滿月記帳｜月底盤點') + '<div class="tools">' +
+    tool('closewiz', '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>', d.m + ' 月結帳', d.m + ' 月月底結帳') +
+    tool('env', '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9 6 9-6"/><rect x="3" y="5" width="18" height="14" rx="2"/></svg>', '預扣信封', '預扣信封：各項目水位與調用') +
+    tool('subs', '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>', '固定訂閱', '固定訂閱：聯邦卡每月固定扣款') +
+    tool('plan', '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>', '明年預算', '明年預算試算') + '</div>';
+  // 順序：資產總計 → 輸入各帳戶餘額 → 儲存 → 圖表（寬螢幕時圖表在右欄）
   h += '<div class="grid2" style="align-items:start"><div><div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">' +
     '<div class="card"><span class="sub">本月資產總計</span><div class="mid">$' + fmt(c.total) + '</div><span style="font-size:12px;font-weight:500" class="' + (c.missing ? 'fast' : 'ok') + '">' + (c.missing ? '還有 ' + c.missing + ' 項未填' : '已填完整') + '</span></div>' +
-    '<div class="card ' + (c.missing ? '' : (c.diff >= 0 ? 'okbg' : 'overbg')) + '"><span class="sub">本月資產增減</span><div class="mid ' + (c.missing ? 'done' : (c.diff >= 0 ? 'ok' : 'over')) + '">' + (c.missing ? '—' : (c.diff >= 0 ? '+' : '') + money(c.diff)) + '</div><span class="sub" style="font-size:12px">' + (c.missing ? '填完才計算' : '上月 $' + fmt(d.prevTotal)) + '</span></div></div>' +
-    '<div class="card"><div class="items" style="margin-bottom:8px">' + assetTypes().map(function (t, i) { return '<button class="chip atab ' + (i === S.act ? 'on' : '') + '" data-act="at" data-v="' + i + '" style="height:36px">' + t.name + '</button>'; }).join('') + '</div>' +
-    chartBoxHTML('assetbox') + '<div class="cdots" id="adots"></div><div class="ccap" id="acap"></div><div class="sub" style="font-size:12px;text-align:center">左右滑動換圖｜兩指放大</div></div></div>';
-  h += '<div><div class="sub" style="font-size:12px;margin-bottom:8px">輸入各帳戶月底實際餘額（銀行 App 上看到的數字）</div><div class="list">' + d.accounts.map(function (a) {
+    '<div class="card ' + (c.missing ? '' : (c.diff >= 0 ? 'okbg' : 'overbg')) + '"><span class="sub">本月資產增減</span><div class="mid ' + (c.missing ? 'done' : (c.diff >= 0 ? 'ok' : 'over')) + '">' + (c.missing ? '—' : (c.diff >= 0 ? '+' : '') + money(c.diff)) + '</div><span class="sub" style="font-size:12px">' + (c.missing ? '填完才計算' : '上月 $' + fmt(d.prevTotal)) + '</span></div></div>';
+  h += '<div class="sub" style="font-size:12px;margin-bottom:8px">輸入各帳戶月底實際餘額（銀行 App 上看到的數字）</div><div class="list">' + d.accounts.map(function (a) {
     const v = S.assetVals[a.key], empty = v === '' || v == null;
     const ph = a.auto ? '帳面 ' + fmt(a.book) : '輸入金額';
-    return '<label class="li"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(a.label) + '</span><span class="sub" style="font-size:11px">上月 $' + fmt(a.prev) + (a.auto ? '｜留白＝用帳面數' : '') + '</span></div>' +
+    return '<label class="li"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(a.label) + '</span><span class="sub" style="font-size:12px">上月 $' + fmt(a.prev) + (a.auto ? '｜留白＝用帳面數' : '') + '</span></div>' +
       '<button class="calcbtn" data-act="calc" data-k="' + a.key + '" aria-label="用計算機輸入' + esc(a.label) + '"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1E7A4C" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg></button>' +
-      '<input data-k="' + a.key + '" inputmode="decimal" placeholder="' + ph + '" value="' + esc(v == null ? '' : v) + '" style="width:120px;height:40px;border-radius:10px;text-align:right;padding:0 10px;font-size:16px;border:1px solid ' + (empty && !a.auto && a.prev ? '#C77700' : 'var(--line2)') + ';background:' + (empty && !a.auto && a.prev ? 'var(--amberSoft)' : 'var(--bg)') + '"></label>';
+      '<input data-k="' + a.key + '" inputmode="decimal" placeholder="' + ph + '" value="' + esc(v == null ? '' : v) + '" style="width:120px;height:44px;border-radius:10px;text-align:right;padding:0 10px;font-size:16px;border:1px solid ' + (empty && !a.auto && a.prev ? '#C77700' : 'var(--line2)') + ';background:' + (empty && !a.auto && a.prev ? 'var(--amberSoft)' : 'var(--bg)') + '"></label>';
   }).join('') + '</div><div class="sub" style="font-size:12px;line-height:1.5;margin-bottom:10px">收入、負債由家計簿自動帶入，儲存後會一併算出淨值與儲蓄率。</div>' +
-    '<button class="submit" style="background:var(--green)" data-act="savemonthly">儲存' + d.m + '月盤點</button></div></div>';
+    '<button class="submit" style="background:var(--green)" data-act="savemonthly">儲存' + d.m + '月盤點</button></div>';
+  h += '<div><div class="card"><div class="ctabs" role="tablist" aria-label="資產圖表">' + assetTypes().map(function (t, i) { return '<button class="chip atab ' + (i === S.act ? 'on' : '') + '" role="tab" aria-selected="' + (i === S.act) + '" data-act="at" data-v="' + i + '">' + t.name + '</button>'; }).join('') + '</div>' +
+    chartBoxHTML('assetbox') + '<div class="cdots" id="adots"></div><div class="ccap" id="acap"></div><div class="sub" style="font-size:12px;text-align:center">下方數字是月份｜左右滑動換圖｜兩指放大</div></div></div></div>';
   h += '<div class="grid2" style="align-items:start;margin-top:4px"><div id="goalsBox"></div><div id="taxBox"></div></div>';
   el.innerHTML = h;
   const ab = $('assetbox'); ab.querySelector('.zoomer').id = 'assetzoomer';
@@ -1798,6 +1810,7 @@ $('v-assets').addEventListener('click', function (e) {
   if (a === 'subs') return openSubs(todayYM());
   if (a === 'at') { S.act = +b.dataset.v; return renderAssetPane(); }
   if (a === 'taxy') { S.taxYear = +b.dataset.v; return renderGoalsTax(S.asset.y, S.asset.m); }
+  if (a === 'taxopen' || a === 'taxclose') { S.taxOpen = a === 'taxopen'; return renderGoalsTax(S.asset.y, S.asset.m); }
   if (a === 'savemonthly') {
     b.disabled = true; b.textContent = '儲存中…';
     call('saveMonthly', { y: S.asset.y, m: S.asset.m, values: S.assetVals }).then(function (d) { S.asset = d; toast('已儲存到' + d.m + '月滿月記帳'); renderAssets(); }).catch(function (e) { err(e); renderAssets(); });
@@ -2055,14 +2068,15 @@ function renderGoalsTax(y, m) {
   }).catch(function () { gb.innerHTML = ''; });
   const ty = S.taxYear || (+S.form.today.slice(5, 7) <= 6 ? +S.form.today.slice(0, 4) - 1 : +S.form.today.slice(0, 4));
   call('tax', { y: ty }).then(function (t) {
-    tb.innerHTML = '<div class="card"><div class="row"><b style="font-size:15px">報稅資料彙整</b><div style="display:flex;gap:6px"><button class="chip" data-act="taxy" data-v="' + (ty - 1) + '" style="height:32px">‹</button><span style="align-self:center;font-weight:700">' + ty + ' 年度</span><button class="chip" data-act="taxy" data-v="' + (ty + 1) + '" style="height:32px">›</button></div></div>' +
+    if (!S.taxOpen) { tb.innerHTML = '<button class="card" data-act="taxopen" aria-expanded="false" style="display:block;width:100%;border:none;text-align:left;color:var(--ink);min-height:52px"><div class="row"><b style="font-size:15px">' + ty + ' 年度報稅資料</b><span class="sub">展開 ›</span></div></button>'; return; }
+    tb.innerHTML = '<div class="card"><div class="row"><button class="chip" data-act="taxclose" aria-expanded="true" style="border:none;background:none;padding:0;font-size:15px;font-weight:700;color:var(--ink)">報稅資料彙整 ▴</button><div style="display:flex;gap:6px;align-items:center"><button class="chip" data-act="taxy" data-v="' + (ty - 1) + '" aria-label="上一年度" style="width:44px;padding:0">‹</button><span style="align-self:center;font-weight:700">' + ty + ' 年度</span><button class="chip" data-act="taxy" data-v="' + (ty + 1) + '" aria-label="下一年度" style="width:44px;padding:0">›</button></div></div>' +
       [['奉獻（捐贈）', t.tithe, '列舉扣除；需有教會開立的收據，上限為綜合所得總額 20%'],
        ['人身保險費', t.insurance, '列舉扣除；每位被保險人每年上限 24,000（健保費不受限）'],
        ['房貸繳款總額', t.mortgage, '自用住宅借款利息可列舉扣除（上限 30 萬，需扣除儲蓄投資特別扣除額）；利息金額請以銀行年度證明為準'],
        ['房屋稅＋地價稅', t.houseTax, '自用住宅的房屋稅、地價稅不可扣除，僅供核對'],
        ['小布丁學費', t.tuition, '幼兒學前特別扣除依年齡與所得資格而定，請以國稅局規定為準']].map(function (r) {
-        return '<div style="padding:10px 0;border-top:1px solid var(--chip)"><div class="row"><span style="font-size:14px">' + r[0] + '</span><b>$' + fmt(r[1]) + '</b></div><div class="sub" style="font-size:11px;line-height:1.5">' + r[2] + '</div></div>';
-      }).join('') + '<div class="sub" style="font-size:11px;margin-top:6px">金額來自 App 與試算表紀錄，僅供整理參考；實際扣除額以國稅局規定與正式憑證為準。</div></div>';
+        return '<div style="padding:10px 0;border-top:1px solid var(--chip)"><div class="row"><span style="font-size:14px">' + r[0] + '</span><b>$' + fmt(r[1]) + '</b></div><div class="sub" style="font-size:12px;line-height:1.5">' + r[2] + '</div></div>';
+      }).join('') + '<div class="sub" style="font-size:12px;margin-top:6px">金額來自 App 與試算表紀錄，僅供整理參考；實際扣除額以國稅局規定與正式憑證為準。</div></div>';
   }).catch(function () { tb.innerHTML = ''; });
 }
 
