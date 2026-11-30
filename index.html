@@ -115,7 +115,10 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 #modal{position:fixed;inset:0;background:rgba(27,36,48,.4);display:none;align-items:flex-start;justify-content:center;padding-top:60px;z-index:15}
 #modal .box{background:var(--card);border-radius:20px;padding:16px;width:min(380px,92vw);display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow:auto}
 #modal .box>*{flex-shrink:0}   /* 內容比視窗長時不要把進度條、按鈕壓扁（事故：月底結帳的進度條變 0 高、按鈕剩 25px） */
-.secbody[hidden]{display:none!important}
+.secbody[hidden],#invIn[hidden],#invHead[hidden]{display:none!important}
+.invcard{padding:12px;margin-bottom:10px;border-radius:14px;background:var(--bg);border:1px solid var(--line2)}
+.invacts{display:grid;grid-template-columns:1fr 1fr auto;gap:6px}
+.invacts .tbtn{padding:0 10px;font-size:14px}
 .secbtn{width:100%;display:flex;justify-content:space-between;align-items:center;border-radius:14px;font-size:14px}
 .mfoot{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--card);border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:6px}
 .clitem{padding:10px 0;border-top:1px solid var(--chip)}
@@ -290,7 +293,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0200';
+const APP_VERSION = '2026.12.01-0230';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -2110,15 +2113,20 @@ function renderGoalsTax(y, m) {
 
 // ---------- 電子發票比對 ----------
 function openInvoices() {
+  S.inv = null;
+  // 匯入區：比對完會收成一行（#invHead），結果直接接在下面
   openModal('<b style="font-size:16px">電子發票比對</b>' +
-    '<div class="sub" style="font-size:12px;line-height:1.6">到「財政部電子發票整合服務平台」用手機條碼登入，查詢載具的消費明細，選好月份後匯出 CSV。把檔案選進來，或用手機打開 CSV 全選複製貼上都可以。App 會找出<b>有發票、但沒記帳</b>的消費（多半是現金漏記）。</div>' +
-    '<input type="file" id="invFile" accept=".csv,.txt,text/csv,text/plain" class="f" style="padding:8px">' +
-    '<textarea class="f" id="invText" rows="4" style="height:auto;padding:10px 12px;font-size:16px" placeholder="或把 CSV 內容貼在這裡"></textarea>' +
-    '<button class="submit" data-iv="go" style="margin:0">開始比對</button><div id="invRes"></div>' +
-    '<button class="chip" data-iv="close" style="align-self:center">關閉</button>');
+    '<button class="chip secbtn" id="invHead" data-iv="intoggle" aria-expanded="false" aria-controls="invIn" hidden><b></b><span class="sub">重新匯入 ▾</span></button>' +
+    '<div id="invIn" style="display:flex;flex-direction:column;gap:10px"><div class="sub" style="font-size:12px;line-height:1.6">到「財政部電子發票整合服務平台」用手機條碼登入，查詢載具的消費明細，選好月份後匯出 CSV。把檔案選進來，或用手機打開 CSV 全選複製貼上都可以。App 會找出<b>有發票、但沒記帳</b>的消費（多半是現金漏記）。</div>' +
+    '<div class="row" style="justify-content:flex-start;gap:10px"><label class="tbtn" for="invFile" style="display:inline-flex;align-items:center;cursor:pointer">選擇 CSV 檔</label><span class="sub" id="invFileName" style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">還沒選檔案</span>' +
+    '<input type="file" id="invFile" accept=".csv,.txt,text/csv,text/plain" style="position:absolute;width:1px;height:1px;opacity:0" aria-label="選擇 CSV 檔"></div>' +
+    '<textarea class="f" id="invText" rows="4" aria-label="CSV 內容" style="height:auto;padding:10px 12px;font-size:16px" placeholder="或把 CSV 內容貼在這裡"></textarea>' +
+    '<button class="submit" data-iv="go" style="margin:0">開始比對</button></div><div id="invRes"></div>' +
+    '<div class="mfoot"><button class="chip" data-iv="close" style="align-self:center;border:none;background:none">關閉</button></div>');
   const f = $('invFile');
   if (f) f.onchange = function () {
     const file = f.files && f.files[0]; if (!file) return;
+    $('invFileName').textContent = file.name;
     file.arrayBuffer().then(function (buf) {
       let t = new TextDecoder('utf-8').decode(buf);
       if (t.indexOf('\uFFFD') >= 0) { try { t = new TextDecoder('big5').decode(buf); } catch (e) {} }
@@ -2129,6 +2137,8 @@ function openInvoices() {
     const b = e.target.closest('[data-iv]'); if (!b) return;
     const k = b.dataset.iv;
     if (k === 'close') return closeModal();
+    if (k === 'intoggle') { const open = $('invIn').hidden; $('invIn').hidden = !open; b.setAttribute('aria-expanded', open); b.querySelector('span').textContent = open ? '收起 ▴' : '重新匯入 ▾'; return; }
+    if (k === 'mtoggle') { const body = $('invMatched'), open = body.hidden; body.hidden = !open; b.setAttribute('aria-expanded', open); b.querySelector('span').textContent = open ? '收起 ▴' : '展開 ▾'; return; }
     if (k === 'go') { S.invText = $('invText').value; if (!S.invText.trim()) return toast('請先選檔案或貼上內容'); b.disabled = true; b.textContent = '比對中…'; return runInvoices(false, b); }
     const i = +b.dataset.i, x = S.inv && S.inv.missing[i]; if (!x) return;
     if (k === 'cat') { x.cat = b.dataset.v; return renderInvoices(); }
@@ -2150,19 +2160,24 @@ function runInvoices(nosave, btn) {
 }
 function renderInvoices() {
   const r = S.inv, box = $('invRes'); if (!box || !r) return;
-  let h = '<div class="row" style="margin:10px 0 6px;font-size:13px"><span>' + md(r.from) + '～' + md(r.to) + '：' + r.count + ' 張，$' + fmt(r.total) + '</span><span>已記帳 <b class="ok">' + r.matched.length + '</b>｜沒記帳 <b class="over">' + r.missing.length + '</b></span></div>';
-  if (r.skipped) h += '<div class="sub" style="font-size:12px">另有 ' + r.skipped + ' 張已設為忽略。</div>';
-  if (!r.missing.length) h += '<div class="ok" style="font-weight:700;margin:6px 0">每張發票都有對應的紀錄 ✓</div>';
+  // 保留使用者改過的項目名稱（重畫時不要被蓋掉）
+  r.missing.forEach(function (x, i) { const e = $('ivItem' + i); if (e) x.item = e.value; });
+  // 匯入區收成一行
+  const head = $('invHead'), inp = $('invIn');
+  if (head && inp) { head.hidden = false; head.querySelector('b').textContent = '已讀入 ' + r.count + ' 張發票（' + md(r.from) + '～' + md(r.to) + '）'; inp.hidden = true; head.setAttribute('aria-expanded', 'false'); head.querySelector('span').textContent = '重新匯入 ▾'; }
+  let h = '<div class="row" style="margin:4px 0 6px;font-size:13px"><span>' + md(r.from) + '～' + md(r.to) + '：' + r.count + ' 張，$' + fmt(r.total) + '</span><span>已記帳 <b class="ok">' + r.matched.length + '</b></span></div>';
+  h += r.missing.length ? '<div role="status" style="font-size:14px;font-weight:700;margin:2px 0 8px">還有 ' + r.missing.length + ' 張沒處理</div>' : '<div role="status" class="ok" style="font-weight:700;margin:6px 0">每張發票都有對應的紀錄 ✓</div>';
+  if (r.skipped) h += '<div class="sub" style="font-size:12px;margin-bottom:6px">另有 ' + r.skipped + ' 張已設為忽略。</div>';
   const cats = ['食物', '油料', '娛樂', '其他', '教育', '奉獻', '國旅'];
   h += r.missing.map(function (x, i) {
-    return '<div style="padding:10px;margin-bottom:8px;border-radius:12px;background:var(--overSoft)"><div class="row" style="font-size:14px"><span>' + md(x.inv.date) + '　' + esc(x.inv.store) + '</span><b style="color:var(--red)">$' + fmt(x.inv.amount) + '</b></div>' +
+    return '<div class="invcard"><div class="row" style="font-size:14px;align-items:flex-start;gap:8px"><span><b>' + md(x.inv.date) + '</b>　' + esc(x.inv.store) + '</span><span style="white-space:nowrap"><span class="tag fast fastbg" style="margin-right:6px">沒記帳</span><b>$' + fmt(x.inv.amount) + '</b></span></div>' +
       (x.inv.items.length ? '<div class="sub" style="font-size:12px;margin:2px 0 6px">' + x.inv.items.slice(0, 6).map(function (it) { return esc(it.name) + ' ' + fmt(it.amount); }).join('、') + (x.inv.items.length > 6 ? '…' : '') + '</div>' : '') +
-      '<div class="items" style="margin:4px 0">' + cats.map(function (c) { return '<button class="chip' + (x.cat === c ? ' on' : '') + '" data-iv="cat" data-i="' + i + '" data-v="' + c + '" style="height:32px;font-size:12px;padding:0 10px">' + c + '</button>'; }).join('') + '</div>' +
-      '<input class="f" id="ivItem' + i + '" value="' + esc(x.item) + '" style="height:38px;margin:4px 0">' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="chip" data-iv="add" data-i="' + i + '" style="height:34px;font-size:12px;border-color:var(--blue);color:var(--blue)">補記（現金）</button><button class="chip" data-iv="addcard" data-i="' + i + '" style="height:34px;font-size:12px;border-color:var(--cardC);color:var(--cardInk)">補記（刷卡）</button><button class="chip" data-iv="ignore" data-i="' + i + '" style="height:34px;font-size:12px">忽略</button></div></div>';
+      '<div class="rfil cats4" role="group" aria-label="科目" style="margin:6px 0">' + cats.map(function (c) { return '<button class="chip' + (x.cat === c ? ' on' : '') + '" data-iv="cat" data-i="' + i + '" data-v="' + c + '" aria-pressed="' + (x.cat === c) + '">' + c + '</button>'; }).join('') + '</div>' +
+      '<input class="f" id="ivItem' + i + '" aria-label="項目名稱" value="' + esc(x.item) + '" style="margin:0 0 8px">' +
+      '<div class="invacts"><button class="tbtn" data-iv="add" data-i="' + i + '" style="background:var(--blue);border-color:var(--blue);color:#fff">補記（現金）</button><button class="tbtn" data-iv="addcard" data-i="' + i + '" style="background:var(--cardC);border-color:var(--cardC);color:var(--cardOn)">補記（刷卡）</button><button class="tbtn" data-iv="ignore" data-i="' + i + '" style="color:var(--sub)">忽略</button></div></div>';
   }).join('');
-  if (r.matched.length) h += '<details><summary class="sub" style="font-size:12px;cursor:pointer">已有紀錄的 ' + r.matched.length + ' 張</summary><div style="font-size:12px;line-height:1.7;margin-top:4px">' +
-    r.matched.map(function (m) { return '✓ ' + md(m.inv.date) + ' ' + esc(m.inv.store) + ' $' + fmt(m.inv.amount) + ' ↔ ' + esc(m.rec.cat) + '・' + esc(m.rec.item) + '（' + esc(m.rec.pay) + (m.how === 'term' ? '，在算式 ' + esc(m.rec.note) + ' 裡' : '') + '）'; }).join('<br>') + '</div></details>';
+  if (r.matched.length) h += '<button class="chip secbtn" data-iv="mtoggle" aria-expanded="false" aria-controls="invMatched" style="margin-top:4px"><b>已有紀錄的 ' + r.matched.length + ' 張</b><span class="sub">展開 ▾</span></button><div class="secbody" id="invMatched" hidden style="font-size:13px;line-height:1.7;margin-top:6px">' +
+    r.matched.map(function (m) { return '✓ ' + md(m.inv.date) + ' ' + esc(m.inv.store) + ' $' + fmt(m.inv.amount) + ' ↔ ' + esc(m.rec.cat) + '・' + esc(m.rec.item) + '（' + esc(m.rec.pay) + (m.how === 'term' ? '，在算式 ' + esc(m.rec.note) + ' 裡' : '') + '）'; }).join('<br>') + '</div>';
   box.innerHTML = h;
 }
 // ---------- 月底結帳精靈 ----------

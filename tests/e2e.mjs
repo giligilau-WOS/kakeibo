@@ -927,6 +927,55 @@ try {
     await c2.close();
   });
 
+  await step('電子發票比對：中文選檔按鈕；比對後匯入區收成一行；科目全看得到且 44px；改了名稱再換科目不會被清掉；補記、忽略後剩餘張數更新；關閉固定在底部', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openInvoices()); await p2.locator('#invText').waitFor();
+    assert.ok(await p2.locator('label[for="invFile"]').isVisible(), '中文選檔按鈕');
+    assert.doesNotMatch(await p2.locator('#modalBox').innerText(), /Choose File|No file chosen/);
+    // 虛構的發票（金額避開測試資料裡的紀錄）
+    const csv = ['M|載具|手機條碼|20261105|12345678|測試超市|AB12345678|1237|開立', 'D|AB12345678|1237|雜貨',
+      'M|載具|手機條碼|20261109|87654321|測試咖啡|CD87654321|1311|開立', 'M|載具|手機條碼|20261112|11223344|測試加油站|EF11223344|1419|開立'].join('\n');
+    await p2.setInputFiles('#invFile', { name: '發票.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+    await p2.waitForFunction(() => document.getElementById('invText').value.includes('測試超市'));
+    assert.equal(await p2.locator('#invFileName').innerText(), '發票.csv');
+    await p2.click('[data-iv="go"]');
+    await p2.waitForFunction(() => /還有 3 張沒處理/.test(document.getElementById('modalBox').innerText));
+    assert.ok(!(await p2.locator('#invIn').isVisible()) && /已讀入 3 張發票/.test(await p2.locator('#invHead').innerText()), '比對後匯入區收成一行');
+    const m = await p2.evaluate(() => {
+      const box = document.getElementById('modalBox'), r = e => e.getBoundingClientRect();
+      const card = box.querySelector('.invcard'), cr = r(card);
+      const chips = [...card.querySelectorAll('[data-iv="cat"]')].map(b => ({ h: r(b).height, inside: r(b).left >= cr.left && r(b).right <= cr.right }));
+      const small = [...box.querySelectorAll('#invRes button, #invRes input')].filter(b => r(b).height < 44).map(b => b.textContent);
+      const close = box.querySelector('[data-iv="close"]');
+      return { chips, small, bg: getComputedStyle(card).backgroundColor, closeIn: r(close).bottom <= r(box).bottom + 1, scrolls: box.scrollHeight > box.clientHeight };
+    });
+    assert.equal(m.chips.length, 7); assert.ok(m.chips.every(c => c.h >= 44 && c.inside), '科目全部在卡片內且 44px');
+    assert.deepEqual(m.small, [], '按鈕與輸入框至少 44px');
+    assert.ok(m.scrolls && m.closeIn, '關閉固定在底部');
+    await p2.screenshot({ path: join(OUT, '40-電子發票.png') });
+    // 改名稱再換科目，名稱保留
+    await p2.fill('#ivItem0', '週末採買');
+    await p2.click('#invRes .invcard >> nth=0 >> [data-v="其他"]');
+    assert.equal(await p2.inputValue('#ivItem0'), '週末採買', '換科目不會清掉改過的名稱');
+    // 補記第一張（現金）
+    const n0 = ledgerCount();
+    await p2.click('#invRes .invcard >> nth=0 >> [data-iv="add"]');
+    await p2.waitForFunction(() => /還有 2 張沒處理/.test(document.getElementById('modalBox').innerText));
+    g.nextRequest(); assert.equal(ledgerCount(), n0 + 1);
+    const last = lastCall('add').args; assert.equal(last.item, '週末採買'); assert.equal(last.cat, '其他'); assert.equal(last.amount, 1237); assert.equal(last.pay, '現金');
+    // 忽略一張
+    await p2.click('#invRes .invcard >> nth=0 >> [data-iv="ignore"]');
+    await p2.waitForFunction(() => /還有 1 張沒處理/.test(document.getElementById('modalBox').innerText));
+    // 已有紀錄的可以展開
+    await p2.click('[data-iv="mtoggle"]');
+    assert.ok(await p2.locator('#invMatched').isVisible());
+    assert.match(await p2.locator('#invMatched').innerText(), /測試超市 \$1,237/);
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
