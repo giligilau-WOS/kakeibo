@@ -848,6 +848,42 @@ try {
     await c2.close();
   });
 
+  await step('明年預算試算：結果在最上面；加減金額打字就更新且輸入框不跳掉；基礎選項有說明；按鈕 44px；圖表字至少 12px', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openPlan()); await p2.locator('#plRes').waitFor();
+    const m = await p2.evaluate(() => {
+      const v = document.getElementById('v-plan'), r = e => e.getBoundingClientRect();
+      const method = [...v.querySelectorAll('.card b')].find(b => b.textContent === '試算方式');
+      const small = [...v.querySelectorAll('button, input')].filter(b => r(b).height < 44 || r(b).width < 44).map(b => (b.getAttribute('aria-label') || b.textContent).trim());
+      const svg = document.querySelector('#plChart svg'), vb = svg.viewBox.baseVal, scale = svg.getBoundingClientRect().width / vb.width;
+      const ts = [...svg.querySelectorAll('text')].map(e => { const b = e.getBBox(); return { t: e.textContent, x: b.x, y: b.y, w: b.width, h: b.height, fs: +e.getAttribute('font-size') }; });
+      const ov = []; for (let a = 0; a < ts.length; a++) for (let b = a + 1; b < ts.length; b++) { const A = ts[a], B = ts[b]; if (A.x < B.x + B.w - 1 && B.x < A.x + A.w - 1 && A.y < B.y + B.h - 1 && B.y < A.y + A.h - 1) ov.push(A.t + '／' + B.t); }
+      return { resTop: r(document.getElementById('plRes')).top, methodTop: r(method).top, small, minPx: Math.min(...ts.map(b => b.fs)) * scale, ov, desc: v.innerText };
+    });
+    assert.ok(m.resTop < m.methodTop, '試算結果要在試算方式上面');
+    assert.deepEqual(m.small, [], '按鈕與輸入框至少 44px');
+    assert.ok(m.minPx >= 12, '圖表最小字 ' + m.minPx.toFixed(1)); assert.deepEqual(m.ov, [], '圖表字不重疊');
+    assert.match(m.desc, /已過的月份取實際花費和預算中較高的/);
+    await p2.click('#v-plan [data-pl="src"][data-v="budget"]');
+    assert.match(await p2.locator('#v-plan').innerText(), /每個月都用今年的預算/);
+    // 打字就更新（不用點別處），輸入框保持焦點
+    const before = await p2.locator('#plRes').innerText();
+    const before2 = await p2.evaluate(() => planCalc().sumAll(planCalc().plan));
+    await p2.click('#v-plan input[data-adj="1"]');
+    await p2.keyboard.type('1000');
+    const after = await p2.evaluate(() => ({ total: planCalc().sumAll(planCalc().plan), res: document.getElementById('plRes').innerText, focus: document.activeElement && document.activeElement.dataset.adj, val: document.activeElement && document.activeElement.value }));
+    assert.equal(after.total, before2 + 12000, '食物每月 +1,000 → 全年 +12,000');
+    assert.notEqual(after.res, before, '結果要馬上更新');
+    assert.equal(after.focus, '1', '輸入框保持焦點'); assert.equal(after.val, '1000');
+    assert.match(after.res, new RegExp('\\$' + after.total.toLocaleString('en-US')));
+    assert.doesNotMatch(after.res, /\$-/, '負數要寫成 −$，不是 $-');
+    await p2.screenshot({ path: join(OUT, '38-預算試算.png') });
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;

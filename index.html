@@ -288,7 +288,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0100';
+const APP_VERSION = '2026.12.01-0130';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -2216,41 +2216,55 @@ function planCalc() {
   const sumAll = function (mat) { return mat.reduce(function (s, row) { return s + row.reduce(function (a, x) { return a + x; }, 0); }, 0); };
   return { thisYear: thisYear, plan: plan, budgetY: b.months.map(function (mo) { return mo.budget; }), sumCol: sumCol, sumAll: sumAll, n: n };
 }
-function renderPlan() {
-  const P = S.plan, b = P.base, el = $('v-plan'), C = planCalc();
+// 預算試算：結果在最上面；加減金額打字時就更新結果／圖表／表格（不重畫輸入框，鍵盤不會收起）
+const PLAN_SRC_DESC = { max: '已過的月份取實際花費和預算中較高的；還沒過的月份用預算。', actual: '已過的月份用實際花費；還沒過的月份用預算。', budget: '每個月都用今年的預算。' };
+function planResultHTML(b, C) {
   const tyTot = C.sumAll(C.thisYear), plTot = C.sumAll(C.plan), delta = plTot - tyTot;
   const saving = b.saving, newSaving = saving != null ? saving - delta / 12 : null;
   const months = newSaving && newSaving > 0 ? Math.ceil(b.emergencyGap / newSaving) : null;
-  let h = '<button class="chip" data-pl="back" style="border:none;background:none;padding:0;color:var(--blue)">‹ 資產</button><h1 style="margin:6px 0 12px">' + (b.y + 1) + ' 年預算試算</h1>';
-  h += '<div class="grid2" style="align-items:start"><div><div class="card"><b style="font-size:15px">試算方式</b>' +
-    '<div class="sub" style="font-size:12px;margin:8px 0 4px">以今年的哪個數字當基礎</div><div class="items">' +
-    [['max', '實際與預算取高'], ['actual', '今年實際'], ['budget', '今年預算']].map(function (o) { return '<button class="chip' + (P.src === o[0] ? ' on' : '') + '" data-pl="src" data-v="' + o[0] + '" style="height:36px;font-size:13px">' + o[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="row" style="margin-top:10px"><span style="font-size:14px">物價調整</span><div style="display:flex;align-items:center;gap:6px"><button class="chip" data-pl="infl" data-v="-1" style="height:34px">−</button><b>' + P.infl + '%</b><button class="chip" data-pl="infl" data-v="1" style="height:34px">＋</button></div></div>' +
-    '<div class="sub" style="font-size:12px;margin:10px 0 4px">各科目每月再加減（例如食物每月 +1,000）</div>' +
-    b.cats.map(function (c, i) { return '<div class="row" style="padding:4px 0"><span style="font-size:14px">' + c + '</span><input class="f" data-adj="' + i + '" inputmode="numeric" value="' + (P.adj[i] || '') + '" placeholder="0" style="width:110px;height:38px;text-align:right"></div>'; }).join('') +
-    '<div class="sub" style="font-size:11px;margin-top:6px">今年還沒過完的月份（' + (12 - b.done) + ' 個月）用預算當實際。季節月份（春節、暑假）會保留各月原本的高低。</div></div></div>';
-  h += '<div><div class="card"><b style="font-size:15px">試算結果</b>' +
+  return '<b style="font-size:15px">試算結果</b>' +
     '<div class="row" style="margin-top:8px"><span>' + b.y + ' 年生活費</span><b>$' + fmt(tyTot) + '</b></div>' +
     '<div class="row"><span>' + (b.y + 1) + ' 年試算</span><b class="' + (delta > 0 ? 'fast' : 'ok') + '">$' + fmt(plTot) + '</b></div>' +
     '<div class="row"><span>差異</span><b class="' + (delta > 0 ? 'over' : 'ok') + '">' + (delta >= 0 ? '+' : '−') + '$' + fmt(Math.abs(delta)) + '（每月平均 ' + (delta >= 0 ? '+' : '−') + '$' + fmt(Math.abs(delta / 12)) + '）</b></div>' +
-    (saving != null ? '<div style="margin-top:10px;padding:10px;border-radius:12px;background:var(--bg);font-size:13px;line-height:1.6">今年平均每月結餘約 <b>$' + fmt(saving) + '</b>（滿月記帳的收入 − 支出）。照這份預算、收入不變，明年每月結餘約 <b>$' + fmt(newSaving) + '</b>。' +
-      (b.emergencyGap ? (months ? '緊急備用金還差 $' + fmt(b.emergencyGap) + '，全部用結餘補，約 <b>' + months + ' 個月</b>補滿。' : '結餘不足，緊急備用金無法用每月結餘補滿。') : '緊急備用金已補滿。') + '</div>' : '') +
-    '</div>';
-  // chart: monthly totals
+    (saving != null ? '<div style="margin-top:10px;padding:10px;border-radius:12px;background:var(--bg);font-size:13px;line-height:1.6">今年平均每月結餘約 <b>' + money(saving) + '</b>（滿月記帳的收入 − 支出）。照這份預算、收入不變，明年每月結餘約 <b class="' + (newSaving < 0 ? 'over' : '') + '">' + money(newSaving) + '</b>。' +
+      (b.emergencyGap ? (months ? '緊急備用金還差 $' + fmt(b.emergencyGap) + '，全部用結餘補，約 <b>' + months + ' 個月</b>補滿。' : '結餘不足，緊急備用金無法用每月結餘補滿。') : '緊急備用金已補滿。') + '</div>' : '');
+}
+function planChartHTML(b, C) {
   const tyM = C.thisYear.map(function (r) { return r.reduce(function (a, x) { return a + x; }, 0); }), plM = C.plan.map(function (r) { return r.reduce(function (a, x) { return a + x; }, 0); });
-  const ymax = niceMax(Math.max.apply(null, tyM.concat(plM)) * 1.1), X0 = 40, X1 = 352, Y0 = 210, Y1 = 14, bw = (X1 - X0) / 12;
+  const ymax = niceMax(Math.max.apply(null, tyM.concat(plM, [1])) * 1.1), X0 = 44, X1 = 352, Y0 = 220, Y1 = 14, bw = (X1 - X0) / 12;
   let svg = svgOpen('今年與明年每月生活費') + yAxis(ymax, X0, X1, Y0, Y1);
-  tyM.forEach(function (v, i) { const hh = v / ymax * (Y0 - Y1); svg += '<rect x="' + (X0 + i * bw + 4).toFixed(1) + '" y="' + (Y0 - hh).toFixed(1) + '" width="' + (bw - 8).toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="3" fill="#B8C0CC"/><text x="' + (X0 + i * bw + bw / 2).toFixed(1) + '" y="228" font-size="10" text-anchor="middle" fill="#5B6675">' + (i + 1) + '月</text>'; });
+  tyM.forEach(function (v, i) { const hh = v / ymax * (Y0 - Y1); svg += '<rect x="' + (X0 + i * bw + 4).toFixed(1) + '" y="' + (Y0 - hh).toFixed(1) + '" width="' + (bw - 8).toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="3" fill="#B8C0CC"/><text x="' + (X0 + i * bw + bw / 2).toFixed(1) + '" y="246" font-size="13" text-anchor="middle" fill="#5B6675">' + (i + 1) + '</text>'; });
   svg += '<polyline points="' + plM.map(function (v, i) { return (X0 + i * bw + bw / 2).toFixed(1) + ',' + (Y0 - v / ymax * (Y0 - Y1)).toFixed(1); }).join(' ') + '" fill="none" stroke="#2458C6" stroke-width="3"/>';
   plM.forEach(function (v, i) { svg += '<circle cx="' + (X0 + i * bw + bw / 2).toFixed(1) + '" cy="' + (Y0 - v / ymax * (Y0 - Y1)).toFixed(1) + '" r="3.5" fill="#2458C6"/>'; });
-  h += '<div class="card"><b style="font-size:15px">每月生活費</b><div class="legend" style="margin:6px 0"><span><b style="background:#B8C0CC;height:8px"></b>' + b.y + ' 年（已過月份為實際）</span><span><b style="background:#2458C6"></b>' + (b.y + 1) + ' 年試算</span></div><div style="height:240px">' + svg + '</svg></div></div>';
-  // table by category
-  h += '<div class="card"><b style="font-size:15px">各科目全年</b><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr class="sub" style="text-align:right"><th style="text-align:left;font-weight:500">科目</th><th style="font-weight:500">今年預算</th><th style="font-weight:500">今年實際＊</th><th style="font-weight:500">明年試算</th></tr>' +
+  return '<b style="font-size:15px">每月生活費</b><div class="legend" style="margin:6px 0"><span><b style="background:#B8C0CC;height:8px"></b>' + b.y + ' 年（已過月份為實際）</span><span><b style="background:#2458C6"></b>' + (b.y + 1) + ' 年試算</span></div><div style="height:250px">' + svg + '</svg></div><div class="sub" style="font-size:12px;text-align:center">下方數字是月份</div>';
+}
+function planTableHTML(b, C) {
+  return '<b style="font-size:15px">各科目全年</b><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr class="sub" style="text-align:right"><th style="text-align:left;font-weight:500">科目</th><th style="font-weight:500">今年預算</th><th style="font-weight:500">今年實際＊</th><th style="font-weight:500">明年試算</th></tr>' +
     b.cats.map(function (c, i) { return '<tr style="text-align:right;border-top:1px solid var(--chip)"><td style="text-align:left;padding:6px 0">' + c + '</td><td>' + fmt(C.sumCol(C.budgetY, i)) + '</td><td>' + fmt(C.sumCol(C.thisYear, i)) + '</td><td><b>' + fmt(C.sumCol(C.plan, i)) + '</b></td></tr>'; }).join('') +
-    '</table></div><div class="sub" style="font-size:11px;margin-top:4px">＊還沒過完的月份以預算計</div>' +
-    '<button class="chip" data-pl="copy" style="height:38px;margin-top:10px;width:100%">複製明年 12 個月 × 科目的表格</button><div class="sub" style="font-size:11px;margin-top:4px">可直接貼到明年家計簿各月的預算列，或給我幫你建 ' + (b.y + 1) + ' 年的檔案。</div></div></div></div>';
+    '</table></div><div class="sub" style="font-size:12px;margin-top:4px">＊還沒過完的月份以預算計</div>' +
+    '<button class="tbtn" data-pl="copy" style="margin-top:10px;width:100%">複製明年 12 個月 × 科目的表格</button><div class="sub" style="font-size:12px;margin-top:4px">可直接貼到明年家計簿各月的預算列，或給我幫你建 ' + (b.y + 1) + ' 年的檔案。</div>';
+}
+function updatePlanOutputs() {
+  const b = S.plan.base, C = planCalc();
+  [['plRes', planResultHTML], ['plChart', planChartHTML], ['plTable', planTableHTML]].forEach(function (x) { const e = $(x[0]); if (e) e.innerHTML = x[1](b, C); });
+}
+function renderPlan() {
+  const P = S.plan, b = P.base, el = $('v-plan'), C = planCalc();
+  let h = '<button class="chip" data-pl="back" style="border:none;background:none;padding:0 8px 0 0;min-width:64px;text-align:left;color:var(--blue)">‹ 資產</button><h1 style="margin:6px 0 12px">' + (b.y + 1) + ' 年預算試算</h1>';
+  h += '<div class="grid2" style="align-items:start"><div><div class="card" id="plRes" role="status" aria-live="polite">' + planResultHTML(b, C) + '</div>' +
+    '<div class="card"><b style="font-size:15px">試算方式</b>' +
+    '<div class="sub" style="font-size:12px;margin:8px 0 4px">以今年的哪個數字當基礎</div><div class="grid3" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">' +
+    [['max', '實際與預算取高'], ['actual', '今年實際'], ['budget', '今年預算']].map(function (o) { return '<button class="chip' + (P.src === o[0] ? ' on' : '') + '" data-pl="src" data-v="' + o[0] + '" aria-pressed="' + (P.src === o[0]) + '" style="font-size:13px;padding:0 4px;width:100%;white-space:normal;line-height:1.2">' + o[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="sub" style="font-size:12px;margin-top:6px;line-height:1.5">' + PLAN_SRC_DESC[P.src] + '</div>' +
+    '<div class="row" style="margin-top:10px"><span style="font-size:14px">物價調整</span><div style="display:flex;align-items:center;gap:8px"><button class="chip" data-pl="infl" data-v="-1" aria-label="物價調整減 1%" style="width:44px;padding:0">−</button><b style="min-width:32px;text-align:center">' + P.infl + '%</b><button class="chip" data-pl="infl" data-v="1" aria-label="物價調整加 1%" style="width:44px;padding:0">＋</button></div></div>' +
+    '<div class="sub" style="font-size:12px;margin:10px 0 4px">各科目每月再加減（例如食物每月 +1,000）</div>' +
+    b.cats.map(function (c, i) { return '<div class="row" style="padding:4px 0"><span style="font-size:14px">' + c + '</span><input class="f" data-adj="' + i + '" inputmode="numeric" aria-label="' + c + '每月加減" value="' + (P.adj[i] || '') + '" placeholder="0" style="width:120px;text-align:right"></div>'; }).join('') +
+    '<div class="sub" style="font-size:12px;margin-top:6px;line-height:1.5">今年還沒過完的月份（' + (12 - b.done) + ' 個月）用預算當實際。季節月份（春節、暑假）會保留各月原本的高低。</div></div></div>';
+  h += '<div><div class="card" id="plChart">' + planChartHTML(b, C) + '</div><div class="card" id="plTable">' + planTableHTML(b, C) + '</div></div></div>';
   el.innerHTML = h;
-  el.querySelectorAll('input[data-adj]').forEach(function (inp) { inp.onchange = function () { const v = evalExpr(inp.value || '0'); P.adj[+inp.dataset.adj] = isNaN(v) ? 0 : Math.round(v); renderPlan(); }; });
+  el.querySelectorAll('input[data-adj]').forEach(function (inp) {
+    inp.oninput = function () { const v = evalExpr(inp.value || '0'); P.adj[+inp.dataset.adj] = isNaN(v) ? 0 : Math.round(v); updatePlanOutputs(); };
+  });
 }
 $('v-plan').addEventListener('click', function (e) {
   const b = e.target.closest('[data-pl]'); if (!b) return;
