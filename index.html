@@ -265,7 +265,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-1800';
+const APP_VERSION = '2026.11.30-2000';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-1400';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -359,16 +359,16 @@ function lineChart(cv, budget, opts) {
   const X = function (i) { return X0 + i / (days - 1) * (X1 - X0); }, Y = function (v) { return Y0 - v / ymax * (Y0 - Y1); };
   const pl = function (arr) { return arr.map(function (v, i) { return X(i).toFixed(0) + ',' + Y(v).toFixed(0); }).join(' '); };
   let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%"' + (opts.h ? ' height="100%"' : '') + ' role="img" aria-label="' + esc(opts.aria || '累計花費曲線') + '">';
-  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="12" fill="#5B6675">' + (ymax * f >= 10000 ? (ymax * f / 10000) + '萬' : fmt(ymax * f)) + '</text>'; });
+  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="13" fill="#5B6675">' + (ymax * f >= 10000 ? (ymax * f / 10000) + '萬' : fmt(ymax * f)) + '</text>'; });
   if (budget) s += '<polyline points="' + X0 + ',' + Y0 + ' ' + X(29).toFixed(0) + ',' + Y(budget).toFixed(0) + '" fill="none" stroke="#B8C0CC" stroke-width="2" stroke-dasharray="5 4"/>';
   if (cv.last && cv.last.length) s += '<polyline points="' + pl(cv.last) + '" fill="none" stroke="#00957A" stroke-width="2"/>';
   if (cv.prev && cv.prev.length) s += '<polyline points="' + pl(cv.prev) + '" fill="none" stroke="#C8711C" stroke-width="2"/>';
   if (cv.cur && cv.cur.length) {
     s += '<polyline points="' + pl(cv.cur) + '" fill="none" stroke="#2458C6" stroke-width="3.5" stroke-linejoin="round"/>';
     const i = cv.cur.length - 1, v = cv.cur[i];
-    s += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="4.5" fill="#2458C6"/><text x="' + Math.min(X(i) + 8, 300) + '" y="' + (Y(v) - 8) + '" font-size="12" font-weight="700" fill="#1B2430">$' + fmt(v) + '</text>';
+    s += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="4.5" fill="#2458C6"/><text x="' + Math.min(X(i) + 8, 300) + '" y="' + (Y(v) - 8) + '" font-size="13" font-weight="700" fill="#1B2430">$' + fmt(v) + '</text>';
   }
-  s += '<text x="' + (X0 - 4) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">1日</text><text x="' + (X(14) - 10) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">15日</text><text x="' + (X1 - 26) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">31日</text></svg>';
+  s += '<text x="' + (X0 - 4) + '" y="' + (H - 8) + '" font-size="13" fill="#5B6675">1日</text><text x="' + (X(14) - 10) + '" y="' + (H - 8) + '" font-size="13" fill="#5B6675">15日</text><text x="' + (X1 - 28) + '" y="' + (H - 8) + '" font-size="13" fill="#5B6675">31日</text></svg>';
   return s;
 }
 function legend(cv, budget) {
@@ -1071,7 +1071,7 @@ S.ct = 0; S.trendCache = {};
 function svgOpen(label) { return '<svg viewBox="0 0 360 260" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(label) + '">'; }
 function yAxis(ymax, X0, X1, Y0, Y1) {
   let s = '';
-  [0, 0.5, 1].forEach(function (f) { const yy = Y0 - f * (Y0 - Y1); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="12" fill="#5B6675">' + (ymax * f >= 10000 ? (Math.round(ymax * f / 1000) / 10) + '萬' : fmt(ymax * f)) + '</text>'; });
+  [0, 0.5, 1].forEach(function (f) { const yy = Y0 - f * (Y0 - Y1); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="13" fill="#5B6675">' + (ymax * f >= 10000 ? (Math.round(ymax * f / 1000) / 10) + '萬' : fmt(ymax * f)) + '</text>'; });
   return s;
 }
 function chartCum(d) {
@@ -1097,13 +1097,13 @@ function chartDonut(d) {
   const cash = cats.reduce(function (x, c) { return x + c.cash; }, 0), card = total - cash, ac = cash / total * Math.PI * 2;
   if (cash > 0) s += '<path d="' + arcPath(cx, cy, 45, 38, 0, Math.min(ac, Math.PI * 2 - 0.0001)) + '" fill="#2458C6"/>';
   if (card > 0) s += '<path d="' + arcPath(cx, cy, 45, 38, ac, Math.PI * 2 - 0.0001) + '" fill="#EAB308"/>';
-  s += '<text x="' + cx + '" y="' + (cy - 3) + '" text-anchor="middle" font-size="11" fill="#5B6675">合計</text><text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#1B2430">$' + fmt(total) + '</text>';
+  s += '<text x="' + cx + '" y="' + (cy - 3) + '" text-anchor="middle" font-size="13" fill="#5B6675">合計</text><text x="' + cx + '" y="' + (cy + 15) + '" text-anchor="middle" font-size="14" font-weight="700" fill="#1B2430">$' + fmt(total) + '</text>';
   const P = d.catsPrev || {}, L = d.catsLast || {}, gap = Math.min(34, 240 / cats.length);
   cats.forEach(function (c, i) {
     const y = 22 + i * gap;
     s += '<rect x="170" y="' + (y - 10) + '" width="11" height="11" rx="3" fill="' + (CAT_COLOR[c.name] || '#8A94A3') + '"/>' +
-      '<text x="186" y="' + y + '" font-size="12" fill="#1B2430">' + esc(c.name) + ' ' + Math.round(c.total / total * 100) + '%  $' + fmt(c.total) + '</text>' +
-      '<text x="186" y="' + (y + 13) + '" font-size="10" fill="#5B6675">上月 <tspan fill="' + chgCol(c.total, P[c.name]) + '">' + (P[c.name] ? chgTxt(c.total, P[c.name]) : '—') + '</tspan>｜去年 <tspan fill="' + chgCol(c.total, L[c.name]) + '">' + (L[c.name] ? chgTxt(c.total, L[c.name]) : '—') + '</tspan></text>';
+      '<text x="186" y="' + y + '" font-size="13" fill="#1B2430">' + esc(c.name) + ' ' + Math.round(c.total / total * 100) + '%  $' + fmt(c.total) + '</text>' +
+      '<text x="186" y="' + (y + 15) + '" font-size="13" fill="#5B6675">上月 <tspan fill="' + chgCol(c.total, P[c.name]) + '">' + (P[c.name] ? chgTxt(c.total, P[c.name]) : '—') + '</tspan>｜去年 <tspan fill="' + chgCol(c.total, L[c.name]) + '">' + (L[c.name] ? chgTxt(c.total, L[c.name]) : '—') + '</tspan></text>';
   });
   const pt = Object.keys(P).reduce(function (x, k) { return x + (k === '國旅' ? 0 : P[k]); }, 0), lt = Object.keys(L).reduce(function (x, k) { return x + (k === '國旅' ? 0 : L[k]); }, 0);
   return { svg: s + '</svg>', cap: '<div class="legend"><span><b style="background:#2458C6;height:8px"></b>內圈藍：現金 $' + fmt(cash) + '</span><span><b style="background:#EAB308;height:8px"></b>內圈黃：刷卡 $' + fmt(card) + '</span></div>' +
@@ -1127,8 +1127,8 @@ function chartDaily(d) {
   }
   const hline = function (v, col, dash) { if (!v) return ''; const y = Y0 - v / ymax * (Y0 - Y1); return '<line x1="' + X0 + '" y1="' + y + '" x2="' + X1 + '" y2="' + y + '" stroke="' + col + '" stroke-width="1.8" stroke-dasharray="' + dash + '"/>'; };
   s += hline(lavg, '#8A94A3', '2 3') + hline(pavg, '#D9822B', '6 3') + hline(avg, '#1B2430', '4 3');
-  if (tot[maxI]) s += '<text x="' + Math.min(X0 + maxI * bw, 300) + '" y="' + (Y0 - tot[maxI] / ymax * (Y0 - Y1) - 6) + '" font-size="11" font-weight="700" fill="#1B2430">' + (maxI + 1) + '日 $' + fmt(tot[maxI]) + '</text>';
-  s += '<text x="' + X0 + '" y="246" font-size="10" fill="#5B6675">1日</text><text x="' + (X0 + 14 * bw) + '" y="246" font-size="10" fill="#5B6675">15日</text><text x="' + (X1 - 22) + '" y="246" font-size="10" fill="#5B6675">31日</text></svg>';
+  if (tot[maxI]) s += '<text x="' + Math.min(X0 + maxI * bw, 270) + '" y="' + (Y0 - tot[maxI] / ymax * (Y0 - Y1) - 6) + '" font-size="13" font-weight="700" fill="#1B2430">' + (maxI + 1) + '日 $' + fmt(tot[maxI]) + '</text>';
+  s += '<text x="' + X0 + '" y="248" font-size="13" fill="#5B6675">1日</text><text x="' + (X0 + 14 * bw) + '" y="248" font-size="13" fill="#5B6675">15日</text><text x="' + (X1 - 28) + '" y="248" font-size="13" fill="#5B6675">31日</text></svg>';
   return { svg: s, cap: '<div class="legend"><span><b style="height:0;border-top:2px dashed #1B2430"></b>本月平均 $' + fmt(avg) + '</span>' +
     (pavg ? '<span><b style="height:0;border-top:2px dashed #D9822B"></b>上月平均 $' + fmt(pavg) + ' ' + chg(avg, pavg) + '</span>' : '') +
     (lavg ? '<span><b style="height:0;border-top:2px dotted #8A94A3"></b>去年同期平均 $' + fmt(lavg) + ' ' + chg(avg, lavg) + '</span>' : '') + '</div>' +
@@ -1144,7 +1144,7 @@ function chartTrend(rows) {
     if (hc) s += '<rect x="' + x.toFixed(1) + '" y="' + (Y0 - hc).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + hc.toFixed(1) + '" fill="#2458C6"/>';
     if (hk) s += '<rect x="' + x.toFixed(1) + '" y="' + (Y0 - hc - hk).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + hk.toFixed(1) + '" fill="#EAB308"/>';
     if (r.budget) { const yb = Y0 - r.budget / ymax * (Y0 - Y1); s += '<line x1="' + (x - 2).toFixed(1) + '" y1="' + yb + '" x2="' + (x + w + 2).toFixed(1) + '" y2="' + yb + '" stroke="#1B2430" stroke-width="2.5"/>'; }
-    s += '<text x="' + (x + w / 2).toFixed(1) + '" y="246" font-size="10" text-anchor="middle" fill="' + (i === rows.length - 1 ? '#1B2430' : '#5B6675') + '">' + r.m + '月</text>';
+    s += '<text x="' + (x + w / 2).toFixed(1) + '" y="248" font-size="13" text-anchor="middle"' + (i === rows.length - 1 ? ' font-weight="700"' : '') + ' fill="' + (i === rows.length - 1 ? '#1B2430' : '#5B6675') + '">' + r.m + '</text>';
   });
   const pts = rows.map(function (r, i) { return r.ly ? (X0 + i * bw + bw / 2).toFixed(1) + ',' + (Y0 - r.ly / ymax * (Y0 - Y1)).toFixed(1) : null; });
   let seg = [];
@@ -1154,7 +1154,7 @@ function chartTrend(rows) {
   const both = rows.filter(function (r) { return r.ly && r.spent; });
   const sumC = both.reduce(function (a, r) { return a + r.spent; }, 0), sumL = both.reduce(function (a, r) { return a + r.ly; }, 0);
   return { svg: s + '</svg>', cap: '<div class="legend"><span><b style="background:#2458C6;height:8px"></b>現金</span><span><b style="background:#EAB308;height:8px"></b>刷卡</span><span><b style="background:var(--ink)"></b>當月預算</span><span><b style="height:0;border-top:2px dashed #8A94A3"></b>去年同月</span></div>' +
-    '<div class="sub" style="font-size:12px;margin-top:4px">近 12 個月有 ' + over + ' 個月超過預算。' + (both.length ? '有去年資料的 ' + both.length + ' 個月，合計比去年 ' + chg(sumC, sumL) + '。' : '') + '</div>' };
+    '<div class="sub" style="font-size:12px;margin-top:4px">下方數字是月份。近 12 個月有 ' + over + ' 個月超過預算。' + (both.length ? '有去年資料的 ' + both.length + ' 個月，合計比去年 ' + chg(sumC, sumL) + '。' : '') + '</div>' };
 }
 function chartWeek(d) {
   const names = ['日', '一', '二', '三', '四', '五', '六'], w = d.weekday, wl = d.weekdayLast;
@@ -1165,9 +1165,9 @@ function chartWeek(d) {
   w.forEach(function (v, i) {
     const gw = bw - 10, cw = wl ? gw * 0.6 : gw, x = X0 + i * bw + 5, bh = v / ymax * (Y0 - Y1);
     s += '<rect x="' + x.toFixed(1) + '" y="' + (Y0 - bh).toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (i === mi ? '#C77700' : '#2458C6') + '"/>' +
-      '<text x="' + (x + cw / 2).toFixed(1) + '" y="' + (Y0 - bh - 5).toFixed(1) + '" font-size="9" text-anchor="middle" fill="#1B2430">' + fmt(v) + '</text>';
+      '<text x="' + (x + cw / 2).toFixed(1) + '" y="' + (Y0 - bh - 5).toFixed(1) + '" font-size="13" text-anchor="middle" fill="#1B2430">' + fmt(v) + '</text>';
     if (wl) { const lh = wl[i] / ymax * (Y0 - Y1); s += '<rect x="' + (x + cw + 1).toFixed(1) + '" y="' + (Y0 - lh).toFixed(1) + '" width="' + (gw - cw - 1).toFixed(1) + '" height="' + lh.toFixed(1) + '" rx="2" fill="#B8C0CC"/>'; }
-    s += '<text x="' + (x + gw / 2).toFixed(1) + '" y="246" font-size="12" text-anchor="middle" fill="#5B6675">週' + names[i] + '</text>';
+    s += '<text x="' + (x + gw / 2).toFixed(1) + '" y="248" font-size="13" text-anchor="middle" fill="#5B6675">週' + names[i] + '</text>';
   });
   const tc = w.reduce(function (a, b) { return a + b; }, 0), tl = wl ? wl.reduce(function (a, b) { return a + b; }, 0) : 0;
   return { svg: s + '</svg>', cap: (wl ? '<div class="legend"><span><b style="background:#2458C6;height:8px"></b>近 3 個月</span><span><b style="background:#B8C0CC;height:8px"></b>去年同期 3 個月</span></div>' : '') +
@@ -1177,15 +1177,15 @@ function chartRank(d) {
   const it = d.items.slice(0, 8);
   let s = svgOpen('本月消費項目排行，附上月金額');
   if (!it.length) return { svg: s + '<text x="180" y="130" text-anchor="middle" fill="#5B6675" font-size="14">本月尚無可排行的項目</text></svg>', cap: '' };
-  const max = Math.max.apply(null, it.map(function (r) { return Math.max(r.amount, r.prev || 0); })), X0 = 104, X1 = 250;
+  const max = Math.max.apply(null, it.map(function (r) { return Math.max(r.amount, r.prev || 0); })), X0 = 104, X1 = 200;
   it.forEach(function (r, i) {
-    const y = 14 + i * 30, w = Math.max(3, r.amount / max * (X1 - X0)), wp = (r.prev || 0) / max * (X1 - X0);
+    const y = 6 + i * 31.5, w = Math.max(3, r.amount / max * (X1 - X0)), wp = (r.prev || 0) / max * (X1 - X0);
     const name = r.item.length > 7 ? r.item.slice(0, 7) + '…' : r.item;
-    s += '<text x="0" y="' + (y + 12) + '" font-size="12" fill="#1B2430">' + esc(name) + '</text>' +
+    s += '<text x="0" y="' + (y + 12) + '" font-size="13" fill="#1B2430">' + esc(name) + '</text>' +
       '<rect x="' + X0 + '" y="' + y + '" width="' + w.toFixed(1) + '" height="14" rx="4" fill="' + (CAT_COLOR[r.cat] || '#8A94A3') + '"/>' +
       (wp ? '<rect x="' + X0 + '" y="' + (y + 16) + '" width="' + wp.toFixed(1) + '" height="5" rx="2" fill="#B8C0CC"/>' : '') +
-      '<text x="' + (X0 + Math.max(w, wp) + 5).toFixed(1) + '" y="' + (y + 11) + '" font-size="11" fill="#1B2430">$' + fmt(r.amount) + '</text>' +
-      '<text x="' + (X0 + Math.max(w, wp) + 5).toFixed(1) + '" y="' + (y + 22) + '" font-size="9" fill="' + chgCol(r.amount, r.prev) + '">' + (r.prev ? '上月 $' + fmt(r.prev) + ' ' + chgTxt(r.amount, r.prev) : '上月無') + '</text>';
+      '<text x="' + (X0 + Math.max(w, wp) + 5).toFixed(1) + '" y="' + (y + 11) + '" font-size="13" fill="#1B2430">$' + fmt(r.amount) + '</text>' +
+      '<text x="' + (X0 + Math.max(w, wp) + 5).toFixed(1) + '" y="' + (y + 27) + '" font-size="13" fill="' + chgCol(r.amount, r.prev) + '">' + (r.prev ? '上月 $' + fmt(r.prev) + ' ' + chgTxt(r.amount, r.prev) : '上月無') + '</text>';
   });
   return { svg: s + '</svg>', cap: '<div class="legend"><span><b style="background:#2458C6;height:8px"></b>本月（顏色＝科目）</span><span><b style="background:#B8C0CC;height:5px"></b>上月同項目</span></div><div class="sub" style="font-size:12px;margin-top:4px">本月花費最多的項目（不含奉獻）。項目名稱記得一致，比較才準。</div>' };
 }

@@ -162,6 +162,22 @@ try {
     assert.ok(m.rows.length >= 6 && m.rows.every(h => h >= 44), '各科目每列至少 44px：' + m.rows);
     assert.equal(m.okTags, 0, '「正常」不顯示標籤'); assert.ok(m.legend, '要有現金／刷卡圖例'); assert.ok(!m.hint, '月份下方不再有操作說明');
     await p2.screenshot({ path: join(OUT, '27-圖表頁.png') });
+    // 6 種圖逐一檢查：字在手機上至少 12px、不超出圖表、互相不重疊
+    for (let t = 0; t < 6; t++) {
+      await p2.click('.ctabs [data-v="' + t + '"]');
+      await p2.waitForFunction(() => document.querySelector('#chartbox svg text'), null, { timeout: 5000 });
+      const r = await p2.evaluate(() => {
+        const svg = document.querySelector('#chartbox svg'), vb = svg.viewBox.baseVal, scale = svg.getBoundingClientRect().width / vb.width;
+        const ts = [...svg.querySelectorAll('text')].map(e => { const b = e.getBBox(); return { t: e.textContent, x: b.x, y: b.y, w: b.width, h: b.height, fs: +e.getAttribute('font-size') }; });
+        const ov = []; for (let a = 0; a < ts.length; a++) for (let b = a + 1; b < ts.length; b++) { const A = ts[a], B = ts[b]; if (A.x < B.x + B.w - 1 && B.x < A.x + A.w - 1 && A.y < B.y + B.h - 1 && B.y < A.y + A.h - 1) ov.push(A.t + '／' + B.t); }
+        return { tab: document.querySelector('.ctabs .on').textContent, minPx: Math.min(...ts.map(b => b.fs)) * scale,
+          out: ts.filter(b => b.x < -0.5 || b.x + b.w > vb.width + 0.5 || b.y < -0.5 || b.y + b.h > vb.height + 0.5).map(b => b.t), ov };
+      });
+      assert.ok(r.minPx >= 12, r.tab + '：最小字 ' + r.minPx.toFixed(1) + 'px');
+      assert.deepEqual(r.out, [], r.tab + '：字超出圖表');
+      assert.deepEqual(r.ov, [], r.tab + '：字互相重疊');
+    }
+    await p2.click('.ctabs [data-v="0"]');
     // 放大後出現還原，按了就收起
     await p2.evaluate(() => { const b = document.getElementById('chartbox'); b.classList.add('zoomed'); });
     assert.ok(await p2.locator('#chartbox-z [data-z="reset"]').isVisible(), '放大後要出現還原');
