@@ -104,9 +104,39 @@ try {
     await page.click('nav [data-view="today"]');
     await page.locator('#v-today h1').waitFor();
     const d = dash();
-    await page.waitForFunction(t => document.getElementById('v-today').innerText.indexOf('今天已花 $' + t) >= 0, d.todaySpent.toLocaleString('en-US'));
+    // 「今天還能花」那一欄的「已花 $…」（今日頁改版後拆成兩行）
+    await page.waitForFunction(t => (document.querySelector('#v-today .split .col') || {}).innerText.indexOf('已花 $' + t) >= 0, d.todaySpent.toLocaleString('en-US'));
     assert.ok(d.todaySpent >= 120);
     await shot('03-今日看板');
+  });
+
+  await step('今日頁改版：iPhone 17 打開就看得到今日建議；經文一行可展開；按鈕至少 44px；3 天內到期有標示；備用金不用紅字；點科目開明細', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.click('nav [data-view="today"]'); await p2.locator('#v-today .verse').waitFor();
+    const m = await p2.evaluate(() => {
+      const v = document.getElementById('v-today'), nav = document.getElementById('nav').getBoundingClientRect().top;
+      const tipsHead = [...v.querySelectorAll('b')].find(b => b.textContent === '今日建議');
+      const small = [...v.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.height < 44; }).map(b => b.textContent.trim());
+      const verse = v.querySelector('.verse').getBoundingClientRect().height;
+      const iv = [...v.querySelectorAll('.card')].find(c => /可投資金額/.test(c.textContent));
+      return { tipsTop: tipsHead.getBoundingClientRect().bottom, nav, small, verse, ivRed: !!iv.querySelector('.over'), dueTags: [...v.querySelectorAll('.duetag')].map(x => x.textContent) };
+    });
+    assert.ok(m.tipsTop <= m.nav, '「今日建議」要在第一個畫面：' + m.tipsTop + ' > ' + m.nav);
+    assert.deepEqual(m.small, [], '今日頁按鈕要至少 44px 高');
+    assert.ok(m.verse < 60, '經文平常只占一行：' + m.verse);
+    assert.ok(!m.ivRed, '緊急備用金不用紅字');
+    g.nextRequest(); const due = g.call('getDashboard_', '2026-11-18').prepaid.due.filter(x => !x.paid && x.status !== 'overdue' && x.dueDate <= '2026-11-21' && x.dueDate >= '2026-11-18');
+    assert.equal(m.dueTags.length, due.length, '3 天內到期的項目都要標示');
+    await p2.screenshot({ path: join(OUT, '26-今日頁.png') });
+    await p2.click('#v-today .verse');
+    assert.ok(await p2.evaluate(() => { const t = document.querySelector('#v-today .verse .t'); return document.querySelector('#v-today .verse').getAttribute('aria-expanded') === 'true' && t.scrollWidth <= t.clientWidth + 1 && getComputedStyle(t).whiteSpace !== 'nowrap'; }), '點經文要展開全文（不截斷）');
+    assert.match(await p2.locator('#v-today .verse').innerText(), /和合本/);
+    await p2.click('#v-today [data-act="tcat"][data-v="食物"]');
+    await p2.waitForFunction(() => document.getElementById('v-cat') && /食物/.test(document.getElementById('v-cat').innerText) && document.getElementById('v-cat').offsetParent !== null);
+    await c2.close();
   });
 
   await step('紀錄頁：看得到這筆，刪除後消失、試算表少一筆', async () => {

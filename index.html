@@ -63,6 +63,16 @@ h1{font-size:22px;margin:0}
 .big{font-size:30px;font-weight:700}
 .mid{font-size:24px;font-weight:700}
 .chip{height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line2);background:var(--card);white-space:nowrap;flex-shrink:0}
+/* 今日頁卡片裡的動作按鈕：底色和卡片不同，看得出是按鈕 */
+.tbtn{height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line2);background:var(--bg);color:var(--blue);font-size:14px;font-weight:600;white-space:nowrap;flex-shrink:0}
+.verse{display:flex;gap:8px;align-items:flex-start;width:100%;min-height:44px;border:none;background:none;padding:6px 0;text-align:left;color:var(--ink);margin-bottom:6px}
+.verse .t{flex:1;min-width:0;font-size:14px;line-height:1.6}
+.verse:not(.open) .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.split>div+div{border-left:1px solid var(--chip);padding-left:12px}
+.catq{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;width:100%;min-height:44px;border:none;background:none;padding:2px 0;color:var(--ink);text-align:left;font-size:14px}
+.catq .amt{font-size:13px;font-variant-numeric:tabular-nums}
+.duetag{font-size:12px;font-weight:700;margin-left:6px}
 .chip.on{border:none;background:var(--main,var(--blue));color:var(--onMain);font-weight:700}
 .tag{font-size:12px;font-weight:700;padding:4px 10px;border-radius:12px;white-space:nowrap}
 .ok{color:var(--green)} .okbg{background:var(--greenSoft)}
@@ -243,7 +253,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-1400';
+const APP_VERSION = '2026.11.30-1600';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-1400';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -359,7 +369,7 @@ const ICON = {
   warn: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C77700" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>',
   ok: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E7A4C" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0"><path d="M5 12l5 5 9-10"/></svg>',
   info: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2458C6" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>',
-  book: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E7A4C" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0;margin-top:2px"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M12 7v6M9 10h6"/></svg>',
+  book: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E7A4C" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0;margin-top:2px"><path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z"/></svg>',
   left: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   right: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>'
 };
@@ -878,57 +888,66 @@ function renderToday() {
       h += '<div class="card okbg row"><span class="ok" style="font-weight:700">✓ 已完成 ' + p.m + ' 月薪資分配（' + esc(p.done) + '）</span><button class="chip" data-act="allocundo" style="height:36px">取消</button></div>';
     }
   }
-  h += '<div class="card" style="display:flex;gap:12px;align-items:flex-start">' + ICON.book + '<div class="col">' +
-    (d.verse.tithe ? '<b class="ok" style="font-size:13px">' + esc(d.verse.tithe) + '</b>' : '') +
-    '<span style="font-size:15px;line-height:1.6">「' + esc(d.verse.text) + '」</span><span class="sub" style="font-size:12px">' + esc(d.verse.ref) + '</span></div></div>';
-  h += '<div class="grid3">';
+  // 經文：平常一行，點一下展開全文（今日最常看的數字放上面）
+  h += '<button class="verse' + (S.verseOpen ? ' open' : '') + '" data-act="verse" aria-expanded="' + (S.verseOpen ? 'true' : 'false') + '" aria-label="今日經文">' + ICON.book +
+    '<span class="t">' + (d.verse.tithe ? '<b class="ok">' + esc(d.verse.tithe) + '</b>' + (S.verseOpen ? '<br>' : '｜') : '') + '「' + esc(d.verse.text) + '」' +
+    (S.verseOpen ? '<br><span class="sub" style="font-size:12px">' + esc(d.verse.ref) + '（和合本）</span>' : '') + '</span></button>';
+  h += '<div class="grid2">';
   h += '<div class="card ' + st[1] + '"><div class="row"><span class="' + st[0] + '" style="font-size:14px;font-weight:500">本月還能花</span><span class="' + st[0] + '" style="font-size:12px">預算 $' + fmt(d.budget) + '</span></div>' +
     '<div class="big ' + st[0] + '">' + money(d.left) + '</div><div class="row ' + st[0] + '" style="font-size:12px;margin-bottom:6px"><span>花費進度 ' + Math.round(d.spendRatio * 100) + '%</span><span>時間進度 ' + Math.round(d.timeRatio * 100) + '%</span></div>' +
     '<div style="position:relative" class="' + st[0] + '"><div class="bar"><i style="width:' + Math.min(100, d.spendRatio * 100).toFixed(1) + '%;background:currentColor"></i></div><div style="position:absolute;left:' + (d.timeRatio * 100).toFixed(1) + '%;top:-3px;width:2px;height:16px;background:var(--ink)"></div></div></div>';
   const tl = d.todayLeft != null ? d.todayLeft : d.perDay;
-  h += '<div class="card"><span class="sub">今天還能花</span><div class="mid" style="color:' + (tl < 0 ? 'var(--red)' : 'var(--blue)') + '">' + money(tl) + '</div>' +
-    '<span class="sub" style="font-size:12px">今日額度 $' + fmt(d.dayAllowance != null ? d.dayAllowance : d.perDay) + '｜今天已花 $' + fmt(d.todaySpent || 0) + '｜剩 ' + d.daysLeft + ' 天</span></div>';
-  h += '<div class="card"><span class="sub">本月已花</span><div class="mid">$' + fmt(d.spent) + '</div><span class="sub" style="font-size:12px">' + d.count + ' 筆｜刷卡 $' + fmt(d.cardSpent) + '</span>' + cmpLine(d.spent, d.cmp, true) + '</div>';
+  h += '<div class="card split"><div class="col"><span class="sub">今天還能花</span><div class="mid" style="color:' + (tl < 0 ? 'var(--red)' : 'var(--blue)') + '">' + money(tl) + '</div>' +
+    '<span class="sub" style="font-size:12px;line-height:1.5">額度 $' + fmt(d.dayAllowance != null ? d.dayAllowance : d.perDay) + '<br>已花 $' + fmt(d.todaySpent || 0) + '｜剩 ' + d.daysLeft + ' 天</span></div>' +
+    '<div class="col"><span class="sub">本月已花</span><div class="mid">$' + fmt(d.spent) + '</div><span class="sub" style="font-size:12px;line-height:1.5">' + d.count + ' 筆｜刷卡 $' + fmt(d.cardSpent) + '</span>' + cmpLine(d.spent, d.cmp, true) + '</div></div>';
   h += '</div><div class="grid2"><div class="card"><b style="font-size:15px">今日建議</b>' + d.tips.map(function (t) {
     return '<div class="tip">' + (ICON[t.level] || ICON.info) + '<div class="col" style="flex:1"><span>' + esc(t.text) + '</span>' +
-      (t.action === 'circle' ? '<button class="chip" data-act="circle" style="height:36px;align-self:flex-start;margin-top:4px">我已圈存</button>' : '') +
-      (t.action === 'debt' ? '<button class="chip" data-act="debt" data-row="' + t.row + '" data-y="' + t.y + '" style="height:36px;align-self:flex-start;margin-top:4px">已補上</button>' : '') +
-      (t.action === 'repay' ? '<button class="chip" data-act="repay" data-id="' + esc(t.id) + '" style="height:36px;align-self:flex-start;margin-top:4px">已歸還</button>' : '') + '</div></div>';
+      (t.action === 'circle' ? '<button class="tbtn" data-act="circle" style="align-self:flex-start;margin-top:6px">我已圈存</button>' : '') +
+      (t.action === 'debt' ? '<button class="tbtn" data-act="debt" data-row="' + t.row + '" data-y="' + t.y + '" style="align-self:flex-start;margin-top:6px">已補上</button>' : '') +
+      (t.action === 'repay' ? '<button class="tbtn" data-act="repay" data-id="' + esc(t.id) + '" style="align-self:flex-start;margin-top:6px">已歸還</button>' : '') + '</div></div>';
   }).join('') + '</div>';
-  const iv = d.invest;
-  if (iv.mode === 'emergency') {
-    h += '<div class="card"><div class="row"><b style="font-size:15px">可投資金額</b><span class="tag over overbg">先補緊急備用金</span></div>' +
-      '<p style="font-size:14px;line-height:1.5;margin:8px 0">緊急備用金還差 <b class="over">$' + fmt(iv.shortfall) + '</b>，補滿 $' + fmt(iv.target) + ' 後才會顯示可投資金額。</p>' +
-      bar(Math.min(iv.current, iv.target), 0, iv.target) + '<div class="row sub" style="font-size:12px;margin-top:6px"><span>目前 $' + fmt(iv.current) + '</span><span>本月可補入 $' + fmt(iv.canTopUp) + '</span><span>目標 $' + fmt(iv.target) + '</span></div></div>';
-  } else {
-    h += '<div class="card"><div class="row"><b style="font-size:15px">可投資金額</b><span class="tag ok okbg">緊急備用金已補滿</span></div><div class="big ok">$' + fmt(iv.amount) + '</div><span class="sub">' + esc(iv.text) + '</span></div>';
-  }
+  // 各科目狀況（手機也顯示）：點一下開該科目明細
+  const cs = d.cats.filter(function (c) { return c.budget > 0; });
+  if (cs.length) h += '<div class="card"><b style="font-size:15px">各科目</b><div style="margin-top:6px">' + cs.map(function (c) {
+    const left = c.budget - c.total, p = PACE[c.pace] || PACE.ok;
+    return '<button class="catq" data-act="tcat" data-v="' + esc(c.name) + '" aria-label="' + esc(c.name) + '：已用 ' + pct(c.total, c.budget) + '%，' + (left < 0 ? '超支 $' + fmt(-left) : '剩 $' + fmt(left)) + '"><span>' + esc(c.name) + '</span>' + bar(c.cash, c.card, c.budget) +
+      '<span class="amt ' + (left < 0 ? 'over' : p[1]) + '">' + (left < 0 ? '超支 $' + fmt(-left) : '剩 $' + fmt(left)) + '</span></button>';
+  }).join('') + '</div></div>';
   h += '</div>';
+  const iv = d.invest;
+  const investH = iv.mode === 'emergency'
+    ? '<div class="card"><div class="row"><b style="font-size:15px">可投資金額</b><span class="sub" style="font-size:12px">先補滿緊急備用金</span></div>' +
+      '<div style="font-size:14px;margin:6px 0 8px">緊急備用金 $' + fmt(iv.current) + ' ／ $' + fmt(iv.target) + '<span class="sub" style="font-size:12px">（補滿後才計算可投資金額' + (iv.canTopUp ? '，本月可補入 $' + fmt(iv.canTopUp) : '') + '）</span></div>' +
+      bar(Math.min(iv.current, iv.target), 0, iv.target) + '</div>'
+    : '<div class="card"><div class="row"><b style="font-size:15px">可投資金額</b><span class="tag ok okbg">緊急備用金已補滿</span></div><div class="big ok">$' + fmt(iv.amount) + '</div><span class="sub">' + esc(iv.text) + '</span></div>';
   if (d.closeInfo) {
     const ci = d.closeInfo;
     h += '<div class="card ' + (ci.done ? 'okbg' : '') + '"><div class="row"><b style="font-size:15px">' + ci.m + ' 月月底結帳</b><span class="tag ' + (ci.done ? 'ok okbg' : 'fast fastbg') + '">' + (ci.done ? '已完成 ✓' : ci.ok + ' / ' + ci.total + ' 項') + '</span></div>' +
       '<div class="bar" style="margin:8px 0"><i style="width:' + Math.round(ci.ok / ci.total * 100) + '%;background:var(--green)"></i></div>' +
-      '<button class="chip" data-act="close" data-y="' + ci.y + '" data-m="' + ci.m + '" style="height:36px">' + (ci.done ? '查看結帳清單' : '打開結帳清單') + '</button></div>';
+      '<button class="tbtn" data-act="close" data-y="' + ci.y + '" data-m="' + ci.m + '">' + (ci.done ? '查看結帳清單' : '打開結帳清單') + '</button></div>';
   }
   if (d.prepaid && d.prepaid.due.length) {
     const pp = d.prepaid, paidN = pp.due.filter(function (x) { return x.paid; }).length;
     h += '<div class="card"><div class="row"><b style="font-size:15px">本月應繳（預扣帳戶）</b><span class="tag ' + (pp.overdue ? 'over overbg' : (pp.unpaid ? 'fast fastbg' : 'ok okbg')) + '">' + (pp.overdue ? pp.overdue + ' 項逾期' : (pp.unpaid ? '還有 ' + pp.unpaid + ' 項未繳' : '全部繳清')) + '</span></div>' +
       '<div style="margin:8px 0">' + bar(pp.totalPaid, 0, Math.max(pp.totalPlanned, pp.totalPaid)).replace('class="c"', 'class="c" style="background:var(--green)"') + '</div>' +
-      '<div class="row" style="margin-bottom:6px"><span class="sub" style="font-size:12px">已繳 $' + fmt(pp.totalPaid) + ' ／ 應繳 $' + fmt(pp.totalPlanned) + '（' + paidN + '/' + pp.due.length + ' 項）</span><button class="chip" data-act="envgo" style="height:30px;font-size:12px">各項目水位 ›</button></div>' +
+      '<div class="row" style="margin-bottom:6px"><span class="sub" style="font-size:12px">已繳 $' + fmt(pp.totalPaid) + ' ／ 應繳 $' + fmt(pp.totalPlanned) + '（' + paidN + '/' + pp.due.length + ' 項）</span><button class="tbtn" data-act="envgo" style="font-size:13px;padding:0 12px">各項目水位 ›</button></div>' +
       pp.due.map(function (x) {
         const st = x.paid ? '<span class="ok" style="font-size:12px">✓ ' + md(x.paidDate) + ' $' + fmt(x.paid) + '</span>' :
-          '<button class="chip" data-act="paynow" data-key="' + esc(x.key) + '" style="height:34px;font-size:13px;' + (x.status === 'overdue' ? 'border:2px solid var(--red);color:var(--red)' : '') + '">' + (x.status === 'overdue' ? '逾期・去繳費' : '記錄繳費') + '</button>';
-        return '<div class="row" style="padding:8px 0;border-top:1px solid var(--chip)"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(x.name) + '</span><span class="sub" style="font-size:11px">' + esc(x.acct) + '｜期限 ' + md(x.dueDate) + '｜應繳 $' + fmt(x.planned) + (x.est ? '（估）' : '') + '</span></div>' + st + '</div>';
+          '<button class="tbtn" data-act="paynow" data-key="' + esc(x.key) + '" style="font-size:13px;padding:0 12px;' + (x.status === 'overdue' ? 'border:2px solid var(--red);color:var(--red)' : '') + '">' + (x.status === 'overdue' ? '逾期・去繳費' : '記錄繳費') + '</button>';
+        // 3 天內到期：橘色標示（逾期已經是紅色按鈕）
+        const dl = x.paid || x.status === 'overdue' || !x.dueDate || !S.form ? null : Math.round((new Date(x.dueDate + 'T00:00:00') - new Date(S.form.today + 'T00:00:00')) / 864e5);
+        const soon = dl != null && dl >= 0 && dl <= 3 ? '<span class="duetag fast">' + (dl === 0 ? '今天到期' : dl + ' 天後到期') + '</span>' : '';
+        return '<div class="row" style="padding:8px 0;border-top:1px solid var(--chip)"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(x.name) + soon + '</span><span class="sub" style="font-size:12px">' + esc(x.acct) + '｜期限 ' + md(x.dueDate) + '｜應繳 $' + fmt(x.planned) + (x.est ? '（估）' : '') + '</span></div>' + st + '</div>';
       }).join('') + '</div>';
   }
-  h += '<div class="card wide-only"><b style="font-size:15px">各科目快覽</b><div class="grid2" style="margin-top:10px">' + d.cats.filter(function (c) { return c.budget > 0; }).map(function (c) {
-    const p = PACE[c.pace]; return '<div class="col"><div class="row" style="font-size:13px"><span>' + esc(c.name) + '</span><b class="' + p[1] + '">' + pct(c.total, c.budget) + '%</b></div>' + bar(c.cash, c.card, c.budget) + '</div>';
-  }).join('') + '</div></div>';
-  h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="height:36px;font-size:13px;color:var(--sub)">連線設定</button><div class="sub" style="font-size:11px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';
+  h += investH;
+  h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="font-size:13px;color:var(--sub)">連線設定</button><div class="sub" style="font-size:12px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';
   el.innerHTML = h;
 }
 $('v-today').addEventListener('click', function (e) {
   if (e.target.closest('[data-act="cfg"]')) return openSetup();
+  if (e.target.closest('[data-act="verse"]')) { S.verseOpen = !S.verseOpen; return renderToday(); }
+  const tc = e.target.closest('[data-act="tcat"]'); if (tc) { S.catYM = todayYM(); S.cat = tc.dataset.v; show('cat'); return loadCat(); }
   const cl = e.target.closest('[data-act="close"]'); if (cl) return openClose(+cl.dataset.y, +cl.dataset.m);
   if (e.target.closest('[data-act="envgo"]')) return openEnv(todayYM());
   const rp = e.target.closest('[data-act="repay"]');
@@ -1017,7 +1036,7 @@ function cmpLine(cur, c, spend) {
   const a = [];
   if (c.prev != null) a.push('上月同期 $' + fmt(c.prev) + ' ' + chg(cur, c.prev, !spend));
   if (c.last != null) a.push('去年同期 $' + fmt(c.last) + ' ' + chg(cur, c.last, !spend));
-  return a.length ? '<div class="sub" style="font-size:11px;margin-top:4px;line-height:1.5">' + a.join('<br>') + '</div>' : '';
+  return a.length ? '<div class="sub" style="font-size:12px;margin-top:4px;line-height:1.5">' + a.join('<br>') + '</div>' : '';
 }
 function catCmp(d) {
   const cv = d.curves, n = cv.cur.length;
