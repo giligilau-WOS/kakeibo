@@ -226,6 +226,12 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 .chartbox.zoomed{touch-action:none;outline:2px solid var(--blueSoft)}
 .zoomer{width:100%;height:100%;transform-origin:0 0;will-change:transform}
 .zoomer svg{display:block}
+.envlist{padding:4px 16px}
+.envitem{border-top:1px solid var(--chip)} .envitem:first-child{border-top:none}
+.envrow{display:flex;flex-direction:column;gap:3px;width:100%;min-height:56px;border:none;background:none;padding:10px 0;color:var(--ink);text-align:left}
+.envrow .row{width:100%;gap:8px}
+.envrow .n{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:15px;min-width:0}
+.envdet{padding:0 0 12px}
 .tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:12px}
 .tool{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:15px;font-weight:600;text-align:left}
 .tool svg{color:var(--green);flex-shrink:0}
@@ -274,7 +280,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-2300';
+const APP_VERSION = '2026.11.30-2330';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -2250,12 +2256,12 @@ function openEnv(ym) {
 }
 function renderEnv() {
   const d = S.env, el = $('v-env'), t = todayYM(), isNow = d.y === t.y && d.m === t.m;
-  let h = '<button class="chip" data-ev="back" style="border:none;background:none;padding:0;color:var(--blue)">‹ 資產</button>' + monthHeader(d, 'ev', '預扣信封｜各項目水位');
+  let h = '<button class="chip" data-ev="back" style="border:none;background:none;padding:0 8px 0 0;min-width:64px;text-align:left;color:var(--blue)">‹ 資產</button>' + monthHeader(d, 'ev', '預扣信封｜各項目水位');
   if (d.borrows.length) {
     h += '<div class="card" style="border:2px solid var(--amber)"><b style="font-size:15px">待歸還的調用</b>' + d.borrows.map(function (b) {
       return '<div class="row" style="padding:8px 0;border-top:1px solid var(--chip)"><div class="col" style="flex:1"><span style="font-size:14px">' + esc(b.name) + ' <b>$' + fmt(b.amount) + '</b></span><span class="sub" style="font-size:12px">' + b.y + '/' + b.m + ' 從' + esc(b.acct) + '借到日常（' + esc(b.cat) + '）</span></div>' +
-        '<button class="chip" data-ev="repay" data-id="' + esc(b.id) + '" style="height:34px;font-size:12px">已歸還</button></div>';
-    }).join('') + '<div class="sub" style="font-size:11px;margin-top:6px">按「已歸還」會在試算表記一筆「日常戶 → 預扣帳戶」，並從當月可花的錢扣掉。</div></div>';
+        '<button class="tbtn" data-ev="repay" data-id="' + esc(b.id) + '" style="font-size:13px">已歸還</button></div>';
+    }).join('') + '<div class="sub" style="font-size:12px;margin-top:6px">按「已歸還」會在試算表記一筆「日常戶 → 預扣帳戶」，並從當月可花的錢扣掉。</div></div>';
   }
   if (d.ef) h += efCard(d, isNow);
   if (d.life && !d.life.ready) {
@@ -2271,7 +2277,7 @@ function renderEnv() {
       return '<div class="row" style="padding:5px 0;border-top:1px solid var(--chip);font-size:13px' + (opt.bold ? ';font-weight:700' : '') + '"><span style="flex:1;min-width:0">' + label + '</span>' +
         '<span style="width:84px;text-align:right" class="' + (now < 0 ? 'over' : '') + '">' + money(now) + '</span><span class="sub" style="width:84px;text-align:right">' + money(ye) + '</span></div>';
     };
-    let tb = '<div class="row" style="font-size:11px;padding-bottom:2px"><span class="sub" style="flex:1">項目</span><span class="sub" style="width:84px;text-align:right">' + d.m + ' 月底</span><span class="sub" style="width:84px;text-align:right">年底預估</span></div>';
+    let tb = '<div class="row" style="font-size:12px;padding-bottom:2px"><span class="sub" style="flex:1">項目</span><span class="sub" style="width:84px;text-align:right">' + d.m + ' 月底</span><span class="sub" style="width:84px;text-align:right">年底預估</span></div>';
     tb += ln(a.items.length + ' 個信封合計', a.envSum, a.envYearEnd);
     tb += ln('帳戶未分配緩衝底金' + (a.opening ? '（含' + esc(a.openingLabel) + '）' : ''), a.buffer, a.bufferYearEnd);
     a.lines.forEach(function (L) { tb += ln(esc(L.label), L.now, L.yearEnd); });
@@ -2283,21 +2289,36 @@ function renderEnv() {
     if (a.ahead.length) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">暫時超前支付、年底會回正：' + a.ahead.map(esc).join('、') + '。</div>';
     if (a.carryActual != null && a.carryTotal) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">2026 年底各信封結轉 $' + fmt(a.carryTotal) + '，實際轉入 $' + fmt(a.carryActual) + '。</div>';
     h += '<div class="card"><div class="row"><b style="font-size:16px">' + esc(a.acct) + '</b><span class="sub" style="font-size:12px">本月應繳視為已繳</span></div><div style="margin-top:8px">' + tb + '</div>' + note + '</div>';
-    h += '<div class="grid2" style="align-items:start">' + a.items.map(function (it) {
-      const low = it.balance < 0;
+    // 精簡清單：有狀況（透支、借出）→ 近期要繳（依下次繳費月份）→ 今年不用再繳；生活備用放最前面且預設展開
+    const rank = function (it) {
+      if (it.life) return [-1, 0];
+      if (it.balance < 0 || it.yearEnd < 0 || it.borrowed) return [0, 0];
+      if (it.pending) return [1, d.m];
+      if (it.next) return [1, it.next.m];
+      return [2, 0];
+    };
+    const items = a.items.map(function (it, i) { return { it: it, i: i, r: rank(it) }; }).sort(function (x, y) { return x.r[0] - y.r[0] || x.r[1] - y.r[1] || x.i - y.i; }).map(function (x) { return x.it; });
+    h += '<div class="card envlist">' + items.map(function (it) {
+      const low = it.balance < 0, open = it.life || !!(S.envOpen && S.envOpen[it.key]);
       const cls = low ? 'over' : (it.borrowed ? 'fast' : 'ok');
-      return '<div class="card" style="margin-bottom:0"><div class="row"><b style="font-size:15px">' + esc(it.name) + '</b><span class="' + cls + '" style="font-size:20px;font-weight:700">' + money(it.balance) + '</span></div>' +
-        '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:4px">' + (it.carry ? '去年結轉 $' + fmt(it.carry) + '｜' : '') + '已預存 $' + fmt(it.allocYTD) + '（全年 $' + fmt(it.allocYear) + '）｜已支出 $' + fmt(it.paidYTD) +
+      const tag = it.yearEnd < 0 ? '<span class="tag over overbg">透支</span>' : (low ? '<span class="tag fast fastbg">超前支付</span>' : '') + (it.borrowed ? '<span class="tag fast fastbg">已借出</span>' : '');
+      const line2 = it.life ? '醫療、修繕、家具家用、紅包禮金｜可支付 $' + fmt(Math.max(0, it.balance)) :
+        (it.pending ? '本月待繳 $' + fmt(it.pending) : (it.next ? '下次 ' + it.next.m + ' 月 $' + fmt(it.next.amount) : '今年不用再繳')) + '｜可調用 $' + fmt(it.safe);
+      let r = '<div class="envitem' + (open ? ' open' : '') + '"><button class="envrow" data-ev="envtoggle" data-k="' + esc(it.key) + '" aria-expanded="' + open + '">' +
+        '<div class="row"><span class="n"><b>' + esc(it.name) + '</b>' + tag + '</span><span class="' + cls + '" style="font-size:17px;font-weight:700">' + money(it.balance) + '</span></div>' +
+        '<div class="row sub" style="font-size:12px"><span>' + line2 + '</span><span aria-hidden="true">' + (open ? '▴' : '▾') + '</span></div></button>';
+      if (open) r += '<div class="envdet"><div class="sub" style="font-size:12px;line-height:1.6">' + (it.carry ? '去年結轉 $' + fmt(it.carry) + '｜' : '') + '已預存 $' + fmt(it.allocYTD) + '（全年 $' + fmt(it.allocYear) + '）｜已支出 $' + fmt(it.paidYTD) +
         (it.attrNote.length ? '<br>（含 ' + it.attrNote.map(esc).join('、') + '）' : '') +
-        (it.pending ? '<br>本月待繳 <b>$' + fmt(it.pending) + '</b>' : '') + (it.borrowed ? '<br><span class="fast">已借出 $' + fmt(it.borrowed) + '</span>' : '') +
+        (it.borrowed ? '<br><span class="fast">已借出 $' + fmt(it.borrowed) + '</span>' : '') +
         '<br>年底預估 <b class="' + (it.yearEnd < 0 ? 'over' : '') + '">' + money(it.yearEnd) + '</b>' +
-        (it.life ? '<br>醫療、修繕、家具家用、紅包禮金' : '<br>下次繳費：' + (it.next ? it.next.m + ' 月 $' + fmt(it.next.amount) : '今年沒有了')) + (low ? '<br><span class="over">' + (it.yearEnd < 0 ? '透支，由緩衝底金沖銷' : '暫時超前支付，年底會回正') + '</span>' : '') + '</div>' +
+        (it.life ? '' : '<br>下次繳費：' + (it.next ? it.next.m + ' 月 $' + fmt(it.next.amount) : '今年沒有了')) + (low ? '<br><span class="over">' + (it.yearEnd < 0 ? '透支，由緩衝底金沖銷' : '暫時超前支付，年底會回正') + '</span>' : '') + '</div>' +
         (it.life ? lifeFoot(d, it, isNow) :
         '<div class="row" style="margin-top:8px"><span style="font-size:13px">可調用 <b class="' + (it.safe ? 'ok' : 'done') + '">$' + fmt(it.safe) + '</b></span>' +
-        (isNow && it.safe > 0 ? '<button class="chip" data-ev="borrow" data-k="' + esc(it.key) + '" style="height:34px;font-size:12px;border-color:var(--green);color:var(--green)">調用到日常</button>' : '') + '</div>') + '</div>';
+        (isNow && it.safe > 0 ? '<button class="tbtn" data-ev="borrow" data-k="' + esc(it.key) + '" style="color:var(--green)">調用到日常</button>' : '') + '</div>') + '</div>';
+      return r + '</div>';
     }).join('') + '</div>';
   });
-  h += '<div class="sub" style="font-size:11px;line-height:1.6;margin:12px 0">信封餘額＝1 月到本月的預存 − 實支（本月應繳視為已繳）；年底預估再加上 12 月為止的預存與實支。2026 年 5 月「投資轉出」算在綜所稅、10 月「信用卡帳單代繳」算在小布丁夏令營。「可調用」＝借出後直到年底都不會透支的金額。</div>';
+  h += '<div class="sub" style="font-size:12px;line-height:1.6;margin:12px 0">點信封看明細與調用。信封餘額＝1 月到本月的預存 − 實支（本月應繳視為已繳）；年底預估再加上 12 月為止的預存與實支。2026 年 5 月「投資轉出」算在綜所稅、10 月「信用卡帳單代繳」算在小布丁夏令營。「可調用」＝借出後直到年底都不會透支的金額。</div>';
   el.innerHTML = h;
 }
 // 緊急備用金：日常不夠時優先從這裡動用（不提醒歸還，隔年 2 月年終補回）
@@ -2352,7 +2373,7 @@ function lifeFoot(d, it, isNow) {
   const pays = (d.life && d.life.pays) || [];
   let f = (d.life && d.life.where ? '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px"><b>錢放在：</b>' + esc(d.life.where) + '</div>' : '') +
     '<div class="row" style="margin-top:8px"><span style="font-size:13px">可支付 <b class="' + (it.balance > 0 ? 'ok' : 'done') + '">$' + fmt(Math.max(0, it.balance)) + '</b>（不用歸還）</span>' +
-    (isNow ? '<button class="chip" data-ev="lifepay" data-k="' + esc(it.key) + '" style="height:34px;font-size:12px;border-color:var(--green);color:var(--green)">從生活備用支付</button>' : '') + '</div>';
+    (isNow ? '<button class="tbtn" data-ev="lifepay" data-k="' + esc(it.key) + '" style="color:var(--green)">從生活備用支付</button>' : '') + '</div>';
   if (pays.length) f += '<div style="margin-top:6px">' + pays.map(function (p) {
     return '<div class="row" style="padding:4px 0;border-top:1px solid var(--chip);font-size:12px"><span style="flex:1;min-width:0">' + esc(p.date) + ' ' + esc(p.cat) + (p.reason ? '｜' + esc(p.reason) : '') + '</span><b style="margin:0 8px">$' + fmt(p.amount) + '</b>' +
       '<button class="chip" data-ev="lifedel" data-row="' + p.row + '" style="height:28px;font-size:11px">刪除</button></div>';
@@ -2391,6 +2412,7 @@ $('v-env').addEventListener('click', function (e) {
   if (k === 'back') return show('assets');
   if (k === 'ev-prev' || k === 'ev-next') return openEnv(ymAdd(S.envYM, k === 'ev-prev' ? -1 : 1));
   if (k === 'repay') { if (!confirm('確定已從日常戶轉回？')) return; b.disabled = true; return call('repay', { id: b.dataset.id }).then(function (r) { toast(r.message, 3000); clearCaches(); afterWrite(); openEnv(); }).catch(err); }
+  if (k === 'envtoggle') { S.envOpen = S.envOpen || {}; S.envOpen[b.dataset.k] = !S.envOpen[b.dataset.k]; return renderEnv(); }
   if (k === 'borrow') return openBorrow(b.dataset.k);
   if (k === 'lifepay') return openLifePay(b.dataset.k);
   if (k === 'efuse') return openEfUse(false);

@@ -219,6 +219,10 @@ try {
   await step('預扣信封：調用 100 到日常 → 出現待歸還 → 按已歸還後消失', async () => {
     await page.click('nav [data-view="assets"]');
     await page.click('#v-assets [data-act="env"]');
+    // 信封改成精簡清單：先點開一個可調用的信封，才會出現「調用到日常」
+    await page.locator('#v-env .envrow').first().waitFor();
+    const key = await page.evaluate(() => S.env.accounts[0].items.find(x => x.safe > 0 && !x.life).key);
+    await page.click('#v-env .envrow[data-k="' + key + '"]');
     const btn = page.locator('#v-env [data-ev="borrow"]').first();
     await btn.waitFor();
     await shot('07-預扣信封');
@@ -741,6 +745,41 @@ try {
     await c2.close();
   });
 
+  await step('預扣信封改版：精簡清單、依狀況排序（透支／借出 → 近期要繳 → 今年不用再繳）、點開才有明細與 44px 調用按鈕', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openEnv()); await p2.locator('#v-env .envrow').first().waitFor();
+    // 放入兩個有狀況的信封（虛構），確認排到最前面並有標籤
+    await p2.evaluate(() => { const it = S.env.accounts[0].items; const a = it[it.length - 1], b = it[it.length - 2]; a.balance = -300; a.yearEnd = -100; b.borrowed = 500; renderEnv(); });
+    const m = await p2.evaluate(() => {
+      const items = S.env.accounts[0].items, keyOrder = [...document.querySelectorAll('#v-env .envrow')].map(b => b.dataset.k);
+      const rank = it => it.life ? [-1, 0] : (it.balance < 0 || it.yearEnd < 0 || it.borrowed) ? [0, 0] : it.pending ? [1, S.env.m] : it.next ? [1, it.next.m] : [2, 0];
+      const want = items.map((it, i) => ({ k: it.key, r: rank(it), i })).sort((x, y) => x.r[0] - y.r[0] || x.r[1] - y.r[1] || x.i - y.i).map(x => x.k);
+      const rows = [...document.querySelectorAll('#v-env .envrow')].map(b => b.getBoundingClientRect().height);
+      const first2 = [...document.querySelectorAll('#v-env .envrow')].slice(0, 2).map(b => b.innerText);
+      return { n: items.length, keyOrder, want, rows, first2, borrowVisible: !!document.querySelector('#v-env [data-ev="borrow"]'), back: document.querySelector('#v-env [data-ev="back"]').getBoundingClientRect() };
+    });
+    assert.equal(m.keyOrder.length, m.n, '每個信封一列');
+    assert.deepEqual(m.keyOrder, m.want, '依狀況排序');
+    assert.ok(m.rows.every(h => h >= 44), '每列至少 44px');
+    assert.ok(m.first2.some(t => /透支/.test(t)) && m.first2.some(t => /已借出/.test(t)), '有狀況的排最前面並標示：' + m.first2);
+    assert.ok(!m.borrowVisible, '沒點開時不顯示調用按鈕');
+    assert.ok(m.back.width >= 44 && m.back.height >= 44, '返回按鈕至少 44px');
+    await p2.screenshot({ path: join(OUT, '35-預扣信封.png') });
+    const k = await p2.evaluate(() => S.env.accounts[0].items.find(x => x.safe > 0 && !x.life && !x.borrowed && x.balance >= 0).key);
+    await p2.click('#v-env .envrow[data-k="' + k + '"]');
+    assert.equal(await p2.getAttribute('#v-env .envrow[data-k="' + k + '"]', 'aria-expanded'), 'true');
+    assert.match(await p2.locator('#v-env .envitem.open .envdet').innerText(), /已預存 \$[\d,]+（全年 \$[\d,]+）｜已支出[\s\S]*年底預估/);
+    const bb = await p2.locator('#v-env .envitem.open [data-ev="borrow"]').boundingBox(); assert.ok(bb.height >= 44, '調用按鈕至少 44px');
+    await p2.click('#v-env .envrow[data-k="' + k + '"]');
+    assert.equal(await p2.locator('#v-env [data-ev="borrow"]').count(), 0, '再點一次收起');
+    const tiny = await p2.evaluate(() => [...document.querySelectorAll('#v-env *')].filter(e => e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12).map(e => e.textContent.trim().slice(0, 10)));
+    assert.deepEqual(tiny, [], '沒有小於 12px 的字');
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
@@ -818,6 +857,7 @@ try {
       const use = lastCall('efUse');
       assert.equal(use.args.amount, 3000); assert.equal(use.args.cat, '食物'); assert.ok(use.args.rid, '要帶請求編號');
       await p3.screenshot({ path: join(OUT, '34-緊急備用金-卡片.png') });
+      { const k = await p3.evaluate(() => S.env.accounts.flatMap(a => a.items).find(x => x.safe > 0 && !x.life).key); await p3.click('#v-env .envrow[data-k="' + k + '"]'); }   // 精簡清單：先點開信封
       await p3.locator('#v-env [data-ev="borrow"]').first().click();
       await p3.waitForFunction(() => /建議先從緊急備用金動用/.test(document.getElementById('modalBox').innerText));
       await p3.click('[data-bw="cancel"]');
