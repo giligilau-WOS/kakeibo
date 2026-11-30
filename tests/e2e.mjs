@@ -381,7 +381,7 @@ try {
   // ---------------- 記帳頁改版：一個畫面記完、可以復原 ----------------
   const ledger = () => JSON.stringify([...g.book(2026).getSheetByName('2026年11月').cells].filter(([k]) => +k.split(',')[0] >= 16).sort());
   await step('記帳頁：三種 iPhone 尺寸打開時，16 個數字鍵和「記一筆」都不用捲動就按得到；iPhone 15 以上連科目也看得到', async () => {
-    for (const vp of [{ width: 375, height: 667 }, { width: 390, height: 844 }, { width: 430, height: 932 }]) {
+    for (const vp of [{ width: 375, height: 667 }, { width: 390, height: 844 }, { width: 402, height: 874 }, { width: 430, height: 932 }]) {   // 402×874＝iPhone 17
       const c2 = await browser.newContext({ viewport: vp, deviceScaleFactor: 2 });
       await c2.addInitScript(u => { try { if (!localStorage.getItem('kakeiboCfg')) localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
       const p2 = await c2.newPage(); await p2.route('**/*', handler);
@@ -428,6 +428,35 @@ try {
     assert.equal(lastCall('add').args.note, '測試備註');
     const ov = await page.evaluate(() => { const x = document.querySelector('#v-entry .items.wrap'); return x.scrollWidth - x.clientWidth; });
     assert.ok(ov <= 1, '消費項目不應該橫向溢出：' + ov);
+  });
+
+  // 設計檢查（ui-ux-pro-max）：觸控範圍、輸入框標籤、可縮放、進度條不壓在文字上
+  await step('記帳頁設計：＋備註與摘要可點範圍至少 44px；備註有標籤；允許兩指縮放；進度條是獨立細條', async () => {
+    await page.click('#v-entry [data-act="pay"][data-v="現金"]');
+    await page.click('#v-entry [data-act="cat"][data-v="食物"]');
+    if (await page.locator('#note').count()) { await page.fill('#note', ''); await page.locator('#note').blur(); await page.evaluate(() => { S.e.noteOpen = false; renderEntry(); }); }
+    const hitH = sel => page.evaluate(q => { const e = document.querySelector(q), a = getComputedStyle(e, '::after'); return Math.max(e.getBoundingClientRect().height, parseFloat(a.height) || 0); }, sel);
+    assert.ok(await hitH('#v-entry [data-act="noteopen"]') >= 44, '＋備註可點範圍不足 44px');
+    assert.ok(await hitH('#v-entry .bline') >= 44, '摘要可點範圍不足 44px');
+    // 點在＋備註外框上方 5px 也要點得到（放大的範圍真的能點）
+    const r = await page.locator('#v-entry [data-act="noteopen"]').boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y - 5);
+    await page.locator('#note').waitFor();
+    assert.equal(await page.evaluate(() => document.getElementById('note').closest('label').textContent.trim()), '備註');
+    await page.locator('#note').blur();
+    const vp = await page.evaluate(() => document.querySelector('meta[name=viewport]').content);
+    assert.doesNotMatch(vp, /user-scalable=no|maximum-scale/, '不能禁止縮放：' + vp);
+    for (const k of ['2', '0', '0']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+    const m = await page.evaluate(() => {
+      const bar = document.querySelector('#v-entry .amount .mbar'), v = document.querySelector('#v-entry .amount .v').getBoundingClientRect(), b = bar.getBoundingClientRect(), l = document.querySelector('#v-entry .bline').getBoundingClientRect();
+      return { h: b.height, overlapV: !(b.bottom <= v.top || b.top >= v.bottom), overlapL: b.top < l.bottom - 0.5, label: bar.getAttribute('aria-label'), oldBg: !!document.querySelector('#v-entry .amount > .fill, #v-entry .amount > .tick') };
+    });
+    assert.ok(m.h > 0 && m.h <= 8, '進度條應該是細條：' + m.h);
+    assert.ok(!m.overlapV && !m.overlapL, '進度條不能壓在摘要或金額上');
+    assert.match(m.label, /本月已用 \d+%，這個月時間過了 \d+%/);
+    assert.ok(!m.oldBg, '金額框背景不應該再有進度填色');
+    await shot('24-記帳頁設計');
+    await page.click('#v-entry .keys [data-v="C"]');
   });
 
   await step('記完按「復原」：試算表回到記之前；一卡通連自動加值一起復原、餘額回到原本', async () => {
