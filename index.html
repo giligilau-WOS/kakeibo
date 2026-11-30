@@ -17,7 +17,7 @@
 :root{--bg:#F3F5F8;--card:#FFFFFF;--ink:#1B2430;--sub:#5B6675;--line:#E4E8EE;--blue:#2458C6;--blueSoft:#E6EDFB;--blueInk:#1A3F8F;
 --red:#B42318;--redSoft:#FBE9E7;--redInk:#8A1C12;--green:#1E7A4C;--greenSoft:#E3F4EA;--amber:#C77700;--amberSoft:#FFF4D6;--amberInk:#7A4B00;
 --orange:#D9822B;--gray:#8A94A3;--main:#2458C6;--soft:#E6EDFB;--tint:#1A3F8F;
---chip:#EEF1F5;--line2:var(--line2);--toast:#1B2430;--toastInk:#FFFFFF;--overSoft:#FDE8E6;--greenInk:#145A37;--onMain:#FFFFFF;--cardC:#EAB308;--cardInk:#8A5A00;--cardOn:#1B2430;color-scheme:light}
+--chip:#EEF1F5;--line2:#D5DBE3;--toast:#1B2430;--toastInk:#FFFFFF;--overSoft:#FDE8E6;--greenInk:#145A37;--onMain:#FFFFFF;--cardC:#EAB308;--cardInk:#8A5A00;--cardOn:#1B2430;color-scheme:light}
 html[data-theme="dark"]{color-scheme:dark;--bg:#0F1419;--card:#1A2129;--ink:#E6EAF0;--sub:#9AA5B4;--line:#2A323D;--line2:#3A4452;--chip:#252D37;
 --blue:#5B8DEF;--blueSoft:#1D2C4A;--blueInk:#A9C2F7;--red:#E5675C;--redSoft:#3B2220;--redInk:#F4ADA5;--green:#35A26A;--greenSoft:#17332A;--greenInk:#8FE0B5;
 --amber:#E0A030;--amberSoft:#3A2E14;--amberInk:#F2C46D;--orange:#E59A50;--gray:#7D8796;--main:#5B8DEF;--soft:#1D2C4A;--tint:#A9C2F7;
@@ -114,6 +114,10 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 #toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));background:var(--toast);color:var(--toastInk);border-radius:14px;padding:12px 16px;font-size:15px;display:none;z-index:20}
 #modal{position:fixed;inset:0;background:rgba(27,36,48,.4);display:none;align-items:flex-start;justify-content:center;padding-top:60px;z-index:15}
 #modal .box{background:var(--card);border-radius:20px;padding:16px;width:min(380px,92vw);display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow:auto}
+#modal .box>*{flex-shrink:0}   /* 內容比視窗長時不要把進度條、按鈕壓扁（事故：月底結帳的進度條變 0 高、按鈕剩 25px） */
+.mfoot{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--card);border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:6px}
+.clitem{padding:10px 0;border-top:1px solid var(--chip)}
+.clacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 input.f,select.f{height:44px;border-radius:12px;border:1px solid var(--line2);padding:0 12px;width:100%;background:var(--card)}
 /* 記帳 */
 .entry{--main:var(--blue);--soft:var(--blueSoft);--tint:var(--blueInk);--fillC:#C9D8F6;--pendC:#A9C1F2;--overC:#E58A80;--overP:#F4BDB6}
@@ -284,7 +288,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0030';
+const APP_VERSION = '2026.12.01-0100';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -2158,21 +2162,31 @@ function renderClose(c) {
   const pct = c.total ? Math.round(c.ok / c.total * 100) : 0;
   let h = '<div class="row"><button class="iconbtn" data-cl="prev" aria-label="上個月">' + ICON.left + '</button><b style="font-size:16px">' + c.y + '年' + c.m + '月 月底結帳</b><button class="iconbtn" data-cl="next" aria-label="下個月">' + ICON.right + '</button></div>' +
     '<div class="bar" style="margin:4px 0"><i style="width:' + pct + '%;background:var(--green)"></i></div><div class="sub" style="font-size:12px;text-align:center">完成 ' + c.ok + ' ／ ' + c.total + ' 項' + (c.done ? '｜已於 ' + esc(c.done) + ' 完成結帳 ✓' : '') + '</div>';
-  h += c.items.map(function (x) {
+  h += '<div class="sub" style="font-size:12px;line-height:1.5">App 會自動檢查；有「標記完成」按鈕的項目要自己打勾。</div>';
+  const item = function (x) {
     let act = '';
-    if (x.key === 'cash') act = '<div class="row" style="margin-top:6px"><input class="f" id="clCash" inputmode="numeric" placeholder="實際現金（郵局＋錢包）" style="height:38px"><button class="chip" data-cl="cash" style="height:38px;flex-shrink:0">儲存</button></div>';
-    else if (!x.auto) act = '<button class="chip' + (x.manual ? ' on' : '') + '" data-cl="tick" data-k="' + x.key + '" style="height:32px;font-size:12px;margin-top:6px;--main:var(--green)">' + (x.manual ? '✓ 已完成' : '標記為已完成') + '</button>';
+    if (x.key === 'cash') act = '<div class="row" style="margin-top:8px;gap:8px"><input class="f" id="clCash" inputmode="numeric" aria-label="實際現金（郵局＋錢包）" placeholder="實際現金（郵局＋錢包）" style="border:1px solid var(--line2);background:var(--bg)"><button class="tbtn" data-cl="cash">儲存</button></div>';
+    else if (!x.auto) act = '<button class="tbtn" data-cl="tick" data-k="' + x.key + '" style="' + (x.manual ? 'background:var(--green);color:#fff;border-color:var(--green)' : 'color:var(--green)') + '">' + (x.manual ? '✓ 已完成（點一下取消）' : '標記完成') + '</button>';
     const go = { records: '到紀錄頁', prepaid: '去繳費', bill: '去對帳', invoice: '匯入發票', assets: '去盤點', today: '到今日頁' }[x.action];
-    if (go && !x.ok) act += '<button class="chip" data-cl="go" data-a="' + x.action + '" style="height:32px;font-size:12px;margin:6px 0 0 6px">' + go + ' ›</button>';
-    return '<div style="padding:10px 0;border-top:1px solid var(--chip)"><div class="row" style="align-items:flex-start"><span style="font-size:14px;font-weight:500"><span class="' + (x.ok ? 'ok' : 'fast') + '" style="font-weight:700">' + (x.ok ? '✓' : '○') + '</span> ' + esc(x.title) + '</span>' + (x.auto ? '<span class="sub" style="font-size:11px">自動檢查</span>' : '') + '</div><div class="sub" style="font-size:12px;line-height:1.5;padding-left:18px">' + esc(x.detail) + '</div><div style="padding-left:18px">' + act + '</div></div>';
-  }).join('');
-  h += c.done ? '<button class="chip" data-cl="unfinish" style="align-self:center">取消完成標記</button>' : '<button class="submit" data-cl="finish" style="margin:0;background:var(--green)">完成本月結帳</button>';
-  h += '<button class="chip" data-cl="close" style="align-self:center">關閉</button>';
+    if (go && !x.ok) act += '<button class="tbtn" data-cl="go" data-a="' + x.action + '">' + go + ' ›</button>';
+    return '<div class="clitem"><div style="font-size:14px;font-weight:500"><span class="' + (x.ok ? 'ok' : 'fast') + '" style="font-weight:700">' + (x.ok ? '✓' : '○') + '</span> ' + esc(x.title) + '</div>' +
+      (x.detail ? '<div class="sub" style="font-size:12px;line-height:1.5;margin:2px 0 0 18px">' + esc(x.detail) + '</div>' : '') +
+      (act ? '<div class="clacts" style="margin-left:18px">' + act + '</div>' : '') + '</div>';
+  };
+  // 未完成的照原順序排上面；已完成的收成一列，點了才展開
+  const todo = c.items.filter(function (x) { return !x.ok; }), done = c.items.filter(function (x) { return x.ok; });
+  h += todo.map(item).join('');
+  if (!todo.length) h += '<div class="clitem ok" style="font-weight:700">全部完成 ✓</div>';
+  if (done.length) h += '<button class="chip" data-cl="donetoggle" aria-expanded="' + !!S.closeDoneOpen + '" style="width:100%;display:flex;justify-content:space-between;align-items:center;border-radius:14px"><span class="ok" style="font-weight:700">✓ 已完成 ' + done.length + ' 項</span><span class="sub">' + (S.closeDoneOpen ? '收起 ▴' : '展開 ▾') + '</span></button>' +
+    (S.closeDoneOpen ? done.map(item).join('') : '');
+  h += '<div class="mfoot">' + (c.done ? '<button class="chip" data-cl="unfinish" style="align-self:center">取消完成標記</button>' : '<button class="submit" data-cl="finish" style="margin:0;background:var(--green)">完成本月結帳</button>') +
+    '<button class="chip" data-cl="close" style="align-self:center;border:none;background:none">關閉</button></div>';
   $('modalBox').innerHTML = h;
   $('modalBox').onclick = function (e) {
     const b = e.target.closest('[data-cl]'); if (!b) return;
     const k = b.dataset.cl;
     if (k === 'close') return closeModal();
+    if (k === 'donetoggle') { S.closeDoneOpen = !S.closeDoneOpen; return renderClose(c); }
     if (k === 'prev' || k === 'next') { const n = ymAdd({ y: c.y, m: c.m }, k === 'prev' ? -1 : 1); return openClose(n.y, n.m); }
     const upd = function (args) { b.disabled = true; call('setClose', Object.assign({ y: c.y, m: c.m }, args)).then(function (r) { renderClose(r); afterWrite(); }).catch(err); };
     if (k === 'tick') return upd({ key: b.dataset.k, val: !c.items.filter(function (x) { return x.key === b.dataset.k; })[0].manual });

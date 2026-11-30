@@ -3,6 +3,7 @@
 // 檢查項目：
 //   1. Apps Script 後端（*.gs）語法
 //   2. index.html 內所有 <script> 的語法
+//   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
 //   4. 版本號：改了 .gs／index.html 就要調高 BACKEND_VERSION／APP_VERSION；前端需要的後端版本不能比 repo 的後端新
@@ -36,6 +37,14 @@ for (const f of gsFiles) syntax(f, readFileSync(join(root, f), 'utf8'));
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
+
+// 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
+//     用到它的邊框全部消失（事故：淺色模式下所有按鈕、輸入框的外框都不見）
+{
+  const selfRef = [...html.matchAll(/--([\w-]+)\s*:\s*var\(\s*--\1\s*[,)]/g)].map(m => '--' + m[1]);
+  if (selfRef.length) { failed++; console.log('✘ CSS 變數引用自己：' + [...new Set(selfRef)].join('、')); }
+  else console.log('✔ CSS 變數沒有引用自己');
+}
 
 // 3. 機密外洩掃描（kid-demo.html 屬另一專案「學習面板」，不在家計簿的檢查範圍）
 const SECRET = [

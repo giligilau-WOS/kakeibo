@@ -812,6 +812,42 @@ try {
     await c2.close();
   });
 
+  await step('月底結帳：進度條看得到、完成按鈕固定在底部不被壓扁；未完成排前面、已完成收起；按鈕 44px、現金輸入有框；手動打勾會更新', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler); p2.on('dialog', d => d.dismiss());
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openClose(2026, 11)); await p2.locator('#modalBox .clitem').first().waitFor();
+    const m = await p2.evaluate(() => {
+      const box = document.getElementById('modalBox'), br = box.getBoundingClientRect(), r = e => e.getBoundingClientRect();
+      const bar = box.querySelector('.bar'), fin = box.querySelector('[data-cl="finish"]');
+      const items = S.closeData.items, todo = items.filter(x => !x.ok).map(x => x.title), done = items.filter(x => x.ok).length;
+      const shown = [...box.querySelectorAll('.clitem')].map(e => e.textContent);
+      const small = [...box.querySelectorAll('.clitem button, .mfoot .submit, [data-cl="donetoggle"]')].filter(b => r(b).height < 44).map(b => b.textContent);
+      const cash = document.getElementById('clCash');
+      return { barH: r(bar).height, barW: r(bar).width, finH: r(fin).height, finVisible: r(fin).bottom <= br.bottom + 1 && r(fin).top >= br.top, scrolls: box.scrollHeight > box.clientHeight,
+        todo, done, shownFirst: shown.slice(0, todo.length), shownN: shown.length, small, cashBorder: cash ? getComputedStyle(cash).borderTopWidth : '', cashH: cash ? r(cash).height : 0 };
+    });
+    assert.ok(m.barH >= 8 && m.barW > 100, '進度條要看得到：' + m.barW + '×' + m.barH);
+    assert.ok(m.finH >= 44, '完成按鈕不能被壓扁：' + m.finH);
+    assert.ok(m.scrolls, '測試資料要讓清單比視窗長（不然測不到固定底部）');
+    assert.ok(m.finVisible, '清單很長時，完成按鈕仍在視窗內看得到');
+    assert.equal(m.shownN, m.todo.length, '已完成的先收起來');
+    m.todo.forEach((t, i) => assert.ok(m.shownFirst[i].includes(t), '未完成的照原順序排前面：' + t));
+    assert.deepEqual(m.small, [], '按鈕至少 44px');
+    assert.ok(parseFloat(m.cashBorder) >= 1 && m.cashH >= 44, '現金輸入要有框且 44px：' + m.cashBorder + ' ' + m.cashH);
+    await p2.screenshot({ path: join(OUT, '37-月底結帳.png') });
+    await p2.click('#modalBox [data-cl="donetoggle"]');
+    assert.equal(await p2.locator('#modalBox .clitem').count(), m.todo.length + m.done, '展開後列出已完成的');
+    // 手動打勾（電子發票）
+    await p2.click('#modalBox [data-cl="tick"][data-k="invoice"]');
+    await p2.waitForFunction(() => S.closeData.items.find(x => x.key === 'invoice').ok);
+    assert.match(await p2.locator('#modalBox').innerText(), new RegExp('完成 ' + (m.done + 1) + ' ／'));
+    await p2.click('#modalBox [data-cl="tick"][data-k="invoice"]');
+    await p2.waitForFunction(() => !S.closeData.items.find(x => x.key === 'invoice').ok);
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
