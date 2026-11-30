@@ -281,7 +281,7 @@ try {
     const r = +(await row.getAttribute('data-row')), sh = g.book(2026).getSheetByName('2026年11月');
     assert.equal(sh.val(r, 16), '現金');
     await row.click();
-    await page.selectOption('#edPay', '一卡通');
+    await page.click('#modalBox [data-ed="pay"][data-v="一卡通"]');   // 支付方式改成按鈕
     await page.click('[data-ed="save"]');
     await toastHas(/已更新/);
     assert.equal(lastCall('update').args.pay, '一卡通', '前端送出的付款方式');
@@ -297,7 +297,9 @@ try {
     const r = +(await row.getAttribute('data-row')), sh = g.book(2026).getSheetByName('2026年11月');
     const before = [sh.val(r, 12), sh.val(r, 16)];
     await row.click();
-    assert.equal(await page.inputValue('#edCat'), '一卡通儲值');
+    assert.equal(await page.getAttribute('#modalBox [data-ed="cat"][data-v="一卡通儲值"]', 'aria-pressed'), 'true', '科目維持一卡通儲值');
+    // 沒修改不能儲存，所以改一下備註再存；檢查的重點：科目與付款方式不會被改掉
+    await page.fill('#edNote', '測試備註（一卡通儲值）');
     await page.click('[data-ed="save"]');
     await toastHas(/已更新/);
     assert.deepEqual([sh.val(r, 12), sh.val(r, 16)], before);
@@ -973,6 +975,52 @@ try {
     await p2.click('[data-iv="mtoggle"]');
     assert.ok(await p2.locator('#invMatched').isVisible());
     assert.match(await p2.locator('#invMatched').innerText(), /測試超市 \$1,237/);
+    await c2.close();
+  });
+
+  await step('編輯紀錄：科目／支付方式用按鈕；沒修改不能存；金額可用算式；錯誤顯示在欄位下；刪除在最下面且可以復原', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler); p2.on('dialog', d => d.accept());
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.click('nav [data-view="records"]');
+    const row = p2.locator('#v-records button.li', { hasText: '現金' }).first(); await row.waitFor();
+    const r = +(await row.getAttribute('data-row')), sh = g.book(2026).getSheetByName('2026年11月');
+    const orig = [sh.val(r, 11), sh.val(r, 12), sh.val(r, 13), sh.val(r, 14), sh.val(r, 16)];
+    await row.click(); await p2.locator('#modalBox [data-ed="cat"]').first().waitFor();
+    const m = await p2.evaluate(() => { const box = document.getElementById('modalBox'), r = e => e.getBoundingClientRect();
+      const chips = [...box.querySelectorAll('[data-ed="cat"],[data-ed="pay"]')].map(b => ({ h: r(b).height, inside: r(b).left >= r(box).left && r(b).right <= r(box).right }));
+      const save = box.querySelector('[data-ed="save"]'), del = box.querySelector('[data-ed="del"]');
+      return { chips, selects: box.querySelectorAll('select').length, saveDisabled: save.disabled, saveText: save.textContent, delBelow: r(del).top > r(save).bottom, delH: r(del).height }; });
+    assert.equal(m.selects, 0, '不再用下拉選單');
+    assert.ok(m.chips.length >= 10 && m.chips.every(c => c.h >= 44 && c.inside), '科目與支付方式按鈕都看得到且 44px');
+    assert.ok(m.saveDisabled && /還沒有修改/.test(m.saveText), '沒修改時不能儲存');
+    assert.ok(m.delBelow && m.delH >= 44, '刪除在儲存下面、至少 44px');
+    // 算式
+    await p2.fill('#edAmt', '120+35');
+    assert.equal(await p2.locator('#edCalc').innerText(), '＝ $155');
+    assert.ok(!(await p2.locator('[data-ed="save"]').isDisabled()), '有修改才可以儲存');
+    // 欄位錯誤
+    await p2.fill('#edItem', '');
+    await p2.click('[data-ed="save"]');
+    assert.equal(await p2.locator('#edItemErr').innerText(), '請輸入項目');
+    assert.equal(sh.val(r, 13), orig[2], '有錯誤時不送出');
+    await p2.fill('#edItem', '測試改名');
+    await p2.click('#modalBox [data-ed="cat"][data-v="娛樂"]');
+    await p2.click('[data-ed="save"]');
+    await p2.waitForFunction(() => /已更新/.test(document.getElementById('toast').textContent));
+    assert.deepEqual([sh.val(r, 12), sh.val(r, 13), sh.val(r, 14)], ['娛樂', '測試改名', 155]);
+    assert.equal(lastCall('update').args.amount, 155);
+    // 刪除後復原
+    const n0 = ledgerCount();
+    await p2.locator('#v-records button.li', { hasText: '測試改名' }).first().click();
+    await p2.click('#modalBox [data-ed="del"]');
+    await p2.waitForFunction(() => /已刪除.*測試改名/.test(document.getElementById('toast').textContent));
+    assert.equal(ledgerCount(), n0 - 1);
+    await p2.click('#toast .tact');
+    await p2.waitForFunction(() => /已復原「測試改名」/.test(document.getElementById('toast').textContent));
+    g.nextRequest(); assert.equal(ledgerCount(), n0, '復原後筆數回來');
+    const back = lastCall('add').args; assert.equal(back.item, '測試改名'); assert.equal(back.amount, 155); assert.equal(back.cat, '娛樂'); assert.equal(back.noTopup, true);
     await c2.close();
   });
 

@@ -119,6 +119,7 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 .invcard{padding:12px;margin-bottom:10px;border-radius:14px;background:var(--bg);border:1px solid var(--line2)}
 .invacts{display:grid;grid-template-columns:1fr 1fr auto;gap:6px}
 .invacts .tbtn{padding:0 10px;font-size:14px}
+#modalBox .over:empty{display:none}
 .secbtn{width:100%;display:flex;justify-content:space-between;align-items:center;border-radius:14px;font-size:14px}
 .mfoot{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--card);border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:6px}
 .clitem{padding:10px 0;border-top:1px solid var(--chip)}
@@ -293,7 +294,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0230';
+const APP_VERSION = '2026.12.01-0300';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -1568,25 +1569,67 @@ $('v-records').addEventListener('click', function (e) {
   if (a === 'invoice') openInvoices();
   if (a === 'edit') openEdit(S.rec.rows.filter(function (r) { return r.row === +b.dataset.row; })[0]);
 });
+// 編輯紀錄：科目、支付方式用按鈕（同記帳頁）；金額可用算式；沒修改不能儲存；錯誤顯示在欄位下方；刪除後可復原
 function openEdit(r) {
   const cats = ['奉獻', '食物', '教育', '油料', '娛樂', '其他', '國旅'].concat(r.cat === '一卡通儲值' ? ['一卡通儲值'] : []);
+  const st = { cat: r.cat, pay: r.pay };
+  const chips = function (kind, list, cur) { return list.map(function (c) { return '<button type="button" class="chip' + (c === cur ? ' on' : '') + '" data-ed="' + kind + '" data-v="' + esc(c) + '" aria-pressed="' + (c === cur) + '">' + esc(c) + '</button>'; }).join(''); };
+  const err1 = function (id) { return '<div class="over" id="' + id + '" style="font-size:12px;min-height:0"></div>'; };
   openModal('<b style="font-size:16px">編輯紀錄</b>' +
-    '<label class="sub">日期<input type="date" class="f" id="edDate" value="' + r.date + '"></label>' +
-    '<label class="sub">科目<select class="f" id="edCat">' + cats.map(function (c) { return '<option ' + (c === r.cat ? 'selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
-    '<label class="sub">項目<input class="f" id="edItem" value="' + esc(r.item) + '"></label>' +
-    '<label class="sub">金額<input class="f" id="edAmt" inputmode="numeric" value="' + r.amount + '"></label>' +
-    '<label class="sub">支付方式<select class="f" id="edPay"><option ' + (r.pay === '現金' ? 'selected' : '') + '>現金</option><option ' + (r.pay === '信用卡' ? 'selected' : '') + '>信用卡</option><option ' + (r.pay === '一卡通' ? 'selected' : '') + '>一卡通</option></select></label>' +
+    '<label class="sub">日期<input type="date" class="f" id="edDate" value="' + r.date + '"></label>' + err1('edDateErr') +
+    '<div class="sub">科目</div><div class="rfil cats4" role="group" aria-label="科目" style="margin:-6px 0 0">' + chips('cat', cats, st.cat) + '</div>' +
+    '<label class="sub">項目<input class="f" id="edItem" value="' + esc(r.item) + '"></label>' + err1('edItemErr') +
+    '<label class="sub">金額<div class="row" style="gap:8px;margin-top:4px"><input class="f" id="edAmt" inputmode="text" value="' + r.amount + '" style="flex:1"><span id="edCalc" class="sub" style="font-size:14px;white-space:nowrap"></span></div></label>' + err1('edAmtErr') +
+    '<div class="sub">支付方式</div><div class="rfil" role="group" aria-label="支付方式" style="grid-template-columns:repeat(3,minmax(0,1fr));margin:-6px 0 0">' + chips('pay', ['現金', '信用卡', '一卡通'], st.pay) + '</div>' +
     '<label class="sub">備註<input class="f" id="edNote" value="' + esc(r.note) + '"></label>' +
-    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><button class="submit" style="background:var(--card);color:var(--red);border:1px solid var(--red)" data-ed="del">刪除</button><button class="submit" style="background:var(--blue)" data-ed="save">儲存</button></div>' +
-    '<button class="chip" data-ed="cancel" style="align-self:center;border:none">取消</button>');
+    '<div class="over" id="edErr" style="font-size:13px"></div>' +
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><button class="submit" style="margin:0;background:var(--card);color:var(--ink);border:1px solid var(--line2)" data-ed="cancel">取消</button><button class="submit" style="margin:0;background:var(--blue)" data-ed="save">儲存</button></div>' +
+    '<button class="chip" data-ed="del" style="align-self:center;border:none;background:none;color:var(--red)">刪除這筆紀錄</button>');
+  const vals = function () { return { date: $('edDate').value, cat: st.cat, item: $('edItem').value.trim(), amt: evalExpr($('edAmt').value), pay: st.pay, note: $('edNote').value }; };
+  const refresh = function () {
+    const v = vals(), raw = $('edAmt').value;
+    $('edCalc').textContent = hasOp(raw.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−')) && !isNaN(v.amt) ? '＝ $' + fmt(Math.round(v.amt)) : '';
+    const changed = v.date !== r.date || v.cat !== r.cat || v.item !== r.item || Math.round(v.amt) !== r.amount || v.pay !== r.pay || v.note !== (r.note || '');
+    const sb = document.querySelector('#modalBox [data-ed="save"]');
+    if (!sb.dataset.busy) { sb.disabled = !changed; sb.textContent = changed ? '儲存' : '還沒有修改'; sb.style.opacity = changed ? '' : '.5'; }
+    return changed;
+  };
+  const setErr = function (id, msg) { const e = $(id); if (e) e.textContent = msg || ''; };
+  const busy = function (btn, text) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = text; };
+  const idle = function (btn, text) { delete btn.dataset.busy; btn.disabled = false; btn.textContent = text; refresh(); };
+  $('modalBox').oninput = refresh;
+  refresh();
   $('modalBox').onclick = function (e) {
     const b = e.target.closest('[data-ed]'); if (!b) return;
-    const base = { y: S.rec.y, m: S.rec.m, row: r.row };
-    if (b.dataset.ed === 'cancel') return closeModal();
-    if (b.dataset.ed === 'del') { if (!confirm('確定刪除這筆紀錄？')) return; call('delete', base).then(function () { closeModal(); toast('已刪除'); clearCaches(); loadRecords(); S.dashStale = true; }).catch(err); }
-    if (b.dataset.ed === 'save') {
-      call('update', Object.assign(base, { date: $('edDate').value, cat: $('edCat').value, item: $('edItem').value, amount: $('edAmt').value, pay: $('edPay').value, note: $('edNote').value }))
-        .then(function () { closeModal(); toast('已更新'); clearCaches(); loadRecords(); S.dashStale = true; }).catch(err);
+    const k = b.dataset.ed, base = { y: S.rec.y, m: S.rec.m, row: r.row };
+    if (k === 'cancel') return closeModal();
+    if (k === 'cat' || k === 'pay') {
+      st[k] = b.dataset.v;
+      b.parentNode.querySelectorAll('[data-ed="' + k + '"]').forEach(function (x) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      return refresh();
+    }
+    if (k === 'del') {
+      if (!confirm('確定刪除這筆紀錄？')) return;
+      busy(b, '刪除中…');
+      return call('delete', base).then(function () {
+        closeModal(); clearCaches(); loadRecords(); S.dashStale = true;
+        toast('已刪除 ' + md(r.date) + '「' + r.item + '」$' + fmt(r.amount), 6000, { label: '復原', fn: function () {
+          call('add', { date: r.date, cat: r.cat, item: r.item, amount: r.amount, pay: r.pay, note: r.note || '', rid: newRid(), noTopup: true })
+            .then(function () { toast('已復原「' + r.item + '」'); clearCaches(); loadRecords(); S.dashStale = true; }).catch(err);
+        } });
+      }).catch(function (er) { idle(b, '刪除這筆紀錄'); setErr('edErr', '刪除失敗：' + (er && er.message ? er.message : er)); });
+    }
+    if (k === 'save') {
+      const v = vals(); let bad = false;
+      setErr('edDateErr', v.date ? '' : '請選日期'); bad = bad || !v.date;
+      setErr('edItemErr', v.item ? '' : '請輸入項目'); bad = bad || !v.item;
+      const amtBad = isNaN(v.amt) || Math.round(v.amt) <= 0; setErr('edAmtErr', amtBad ? '金額要大於 0，可以用算式，例如 120+35' : ''); bad = bad || amtBad;
+      setErr('edErr', '');
+      if (bad || !refresh()) return;
+      busy(b, '儲存中…');
+      call('update', Object.assign(base, { date: v.date, cat: v.cat, item: v.item, amount: Math.round(v.amt), pay: v.pay, note: v.note }))
+        .then(function () { closeModal(); toast('已更新'); clearCaches(); loadRecords(); S.dashStale = true; })
+        .catch(function (er) { idle(b, '儲存'); setErr('edErr', '儲存失敗：' + (er && er.message ? er.message : er)); });
     }
   };
 }
@@ -2627,8 +2670,10 @@ $('v-subs').addEventListener('click', function (e) {
 });
 
 // ---------- 視窗 ----------
-function openModal(html) { $('modalBox').innerHTML = html; $('modal').style.display = 'flex'; }
-function closeModal() { $('modal').style.display = 'none'; $('modalBox').onclick = null; }
+// 開、關視窗都清掉上一個視窗留下的事件（事故：編輯紀錄的「輸入時重算」留在下一個視窗，找不到輸入框而出錯）
+function resetModalHandlers() { const b = $('modalBox'); b.onclick = null; b.oninput = null; b.onchange = null; }
+function openModal(html) { resetModalHandlers(); $('modalBox').innerHTML = html; $('modal').style.display = 'flex'; }
+function closeModal() { $('modal').style.display = 'none'; resetModalHandlers(); }
 $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
 
 // ---------- 啟動 ----------
