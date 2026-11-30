@@ -139,6 +139,40 @@ try {
     await c2.close();
   });
 
+  await step('圖表頁改版：6 個分頁都看得到且至少 44px；曲線填滿圖表框、座標字至少 12；沒有＋−，放大後才出現還原；各科目精簡清單可點；有現金／刷卡圖例', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.click('nav [data-view="charts"]'); await p2.locator('#chartbox svg').waitFor();
+    const m = await p2.evaluate(() => {
+      const card = document.querySelector('.ctabs').getBoundingClientRect();
+      const tabs = [...document.querySelectorAll('.ctabs .ctab')].map(b => { const r = b.getBoundingClientRect(); return { h: r.height, inside: r.left >= card.left - 0.5 && r.right <= card.right + 0.5 }; });
+      const box = document.getElementById('chartbox').getBoundingClientRect(), svg = document.querySelector('#chartbox svg').getBoundingClientRect();
+      const axis = [...document.querySelectorAll('#chartbox svg text')].filter(t => /^(0|[\d.]+萬|[\d,]+|1日|15日|31日)$/.test(t.textContent)).map(t => +t.getAttribute('font-size'));
+      const z = document.getElementById('chartbox-z');
+      return { tabs, fill: svg.height / box.height, axis, zin: !!document.querySelector('[data-z="in"],[data-z="out"]'), resetShown: getComputedStyle(z).display !== 'none',
+        rows: [...document.querySelectorAll('#v-charts .catrow')].map(b => b.getBoundingClientRect().height), okTags: [...document.querySelectorAll('#v-charts .catrow .tag')].filter(t => t.textContent === '正常').length,
+        legend: /現金 \$[\d,]+/.test(document.getElementById('v-charts').innerText) && !!document.querySelector('#v-charts .sw'), hint: /按左右按鈕切換月份/.test(document.getElementById('v-charts').innerText) };
+    });
+    assert.equal(m.tabs.length, 6); assert.ok(m.tabs.every(t => t.h >= 44 && t.inside), '分頁要全部在卡片內、至少 44px：' + JSON.stringify(m.tabs));
+    assert.ok(m.fill > 0.9, '曲線圖要填滿圖表框：' + m.fill.toFixed(2));
+    assert.ok(m.axis.length >= 5 && m.axis.every(x => x >= 12), '座標字至少 12：' + m.axis);
+    assert.ok(!m.zin, '不再有＋／−按鈕'); assert.ok(!m.resetShown, '沒放大時不顯示還原');
+    assert.ok(m.rows.length >= 6 && m.rows.every(h => h >= 44), '各科目每列至少 44px：' + m.rows);
+    assert.equal(m.okTags, 0, '「正常」不顯示標籤'); assert.ok(m.legend, '要有現金／刷卡圖例'); assert.ok(!m.hint, '月份下方不再有操作說明');
+    await p2.screenshot({ path: join(OUT, '27-圖表頁.png') });
+    // 放大後出現還原，按了就收起
+    await p2.evaluate(() => { const b = document.getElementById('chartbox'); b.classList.add('zoomed'); });
+    assert.ok(await p2.locator('#chartbox-z [data-z="reset"]').isVisible(), '放大後要出現還原');
+    const rb = await p2.locator('#chartbox-z [data-z="reset"]').boundingBox(); assert.ok(rb.height >= 44);
+    await p2.click('#chartbox-z [data-z="reset"]');
+    assert.ok(!(await p2.locator('#chartbox-z [data-z="reset"]').isVisible()), '還原後按鈕收起');
+    await p2.click('#v-charts .catrow[data-v="食物"]');
+    await p2.waitForFunction(() => document.getElementById('v-cat').offsetParent !== null && /食物/.test(document.getElementById('v-cat').innerText));
+    await c2.close();
+  });
+
   await step('紀錄頁：看得到這筆，刪除後消失、試算表少一筆', async () => {
     await page.click('nav [data-view="records"]');
     const row = page.locator('#v-records button.li', { hasText: '$120' }).first();

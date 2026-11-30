@@ -34,7 +34,9 @@ html[data-theme="dark"] svg [fill="#1E7A4C"]{fill:#35A26A} html[data-theme="dark
 html[data-theme="dark"] svg [fill="#C77700"]{fill:#E0A030} html[data-theme="dark"] svg [stroke="#C77700"]{stroke:#E0A030}
 html[data-theme="dark"] svg [stroke="#1B2430"]{stroke:var(--ink)}
 html[data-theme="dark"] svg [fill="#B8C0CC"]{fill:#56606E} html[data-theme="dark"] svg [stroke="#B8C0CC"]{stroke:#6A7482}
-html[data-theme="dark"] svg [stroke="#8A94A3"]{stroke:#7D8796} html[data-theme="dark"] svg [fill="#8A94A3"]{fill:#7D8796}
+html[data-theme="dark"] svg [stroke="#8A94A3"]{stroke:#7D8796}
+html[data-theme="dark"] svg [stroke="#C8711C"]{stroke:#D47A2C} html[data-theme="dark"] svg [stroke="#00957A"]{stroke:#12A585}
+html[data-theme="dark"] .legend b[style*="#C8711C"]{background:#D47A2C!important} html[data-theme="dark"] .legend b[style*="#00957A"]{background:#12A585!important} html[data-theme="dark"] svg [fill="#8A94A3"]{fill:#7D8796}
 html[data-theme="dark"] .legend b[style*="#1B2430"]{background:var(--ink)!important}
 html[data-theme="dark"] .legend b[style*="#2458C6"]{background:#5B8DEF!important}
 html[data-theme="dark"] .legend b[style*="#B42318"]{background:#E5675C!important}
@@ -218,8 +220,18 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 .chartbox.zoomed{touch-action:none;outline:2px solid var(--blueSoft)}
 .zoomer{width:100%;height:100%;transform-origin:0 0;will-change:transform}
 .zoomer svg{display:block}
+.ctabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.ctabs .chip{padding:0 6px;font-size:14px;width:100%;background:var(--bg)}
+.ctabs .chip.on{background:var(--main,var(--blue))}
+.catrow{display:flex;flex-direction:column;gap:6px;width:100%;border:none;background:none;padding:10px 0;color:var(--ink);text-align:left;border-top:1px solid var(--chip)}
+.catrow:first-child{border-top:none}
+.catrow .row{width:100%;font-size:14px}
+.catrow .v{font-size:13px;font-variant-numeric:tabular-nums;color:var(--sub)}
+.catrow .v b{color:var(--ink);font-weight:600}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .zoomctl{display:flex;justify-content:flex-end;gap:6px;margin-top:6px}
-.zoomctl button{min-width:40px;height:32px;padding:0 10px;border-radius:16px;border:1px solid var(--line2);background:var(--card);font-size:15px;line-height:1;color:var(--sub)}
+.zoomctl button{min-width:44px;height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line2);background:var(--bg);font-size:14px;line-height:1;color:var(--blue);font-weight:600}
+.chartbox:not(.zoomed)+.zoomctl{display:none}   /* 放大後才需要「還原」 */
 .ccap{min-height:58px;margin-top:8px}
 .cdots{display:flex;justify-content:center;gap:5px;margin-top:6px}
 .cdots i{display:block;width:6px;height:6px;border-radius:3px;background:#C9D0DA;transition:width .15s}
@@ -253,7 +265,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-1600';
+const APP_VERSION = '2026.11.30-1800';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-1400';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -341,28 +353,28 @@ function swipe(el, onLeft, onRight) {
 function niceMax(v) { if (v <= 0) return 1000; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? 4 : n <= 5 ? 5 : 10) * p; }
 function lineChart(cv, budget, opts) {
   opts = opts || {};
-  const W = 360, H = 190, X0 = 38, X1 = 350, Y0 = 160, Y1 = 16, days = 31;
+  const W = 360, H = opts.h || 190, X0 = 40, X1 = 350, Y0 = H - 30, Y1 = 16, days = 31;
   const all = [].concat(cv.cur || [], cv.prev || [], cv.last || [], [budget || 0]);
   const ymax = niceMax(Math.max.apply(null, all.concat([1])) * 1.05);
   const X = function (i) { return X0 + i / (days - 1) * (X1 - X0); }, Y = function (v) { return Y0 - v / ymax * (Y0 - Y1); };
   const pl = function (arr) { return arr.map(function (v, i) { return X(i).toFixed(0) + ',' + Y(v).toFixed(0); }).join(' '); };
-  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(opts.aria || '累計花費曲線') + '">';
-  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="10" fill="#5B6675">' + (ymax * f >= 10000 ? (ymax * f / 10000) + '萬' : fmt(ymax * f)) + '</text>'; });
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%"' + (opts.h ? ' height="100%"' : '') + ' role="img" aria-label="' + esc(opts.aria || '累計花費曲線') + '">';
+  [0, 0.5, 1].forEach(function (f) { const yy = Y(ymax * f); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="12" fill="#5B6675">' + (ymax * f >= 10000 ? (ymax * f / 10000) + '萬' : fmt(ymax * f)) + '</text>'; });
   if (budget) s += '<polyline points="' + X0 + ',' + Y0 + ' ' + X(29).toFixed(0) + ',' + Y(budget).toFixed(0) + '" fill="none" stroke="#B8C0CC" stroke-width="2" stroke-dasharray="5 4"/>';
-  if (cv.last && cv.last.length) s += '<polyline points="' + pl(cv.last) + '" fill="none" stroke="#8A94A3" stroke-width="2"/>';
-  if (cv.prev && cv.prev.length) s += '<polyline points="' + pl(cv.prev) + '" fill="none" stroke="#D9822B" stroke-width="2"/>';
+  if (cv.last && cv.last.length) s += '<polyline points="' + pl(cv.last) + '" fill="none" stroke="#00957A" stroke-width="2"/>';
+  if (cv.prev && cv.prev.length) s += '<polyline points="' + pl(cv.prev) + '" fill="none" stroke="#C8711C" stroke-width="2"/>';
   if (cv.cur && cv.cur.length) {
     s += '<polyline points="' + pl(cv.cur) + '" fill="none" stroke="#2458C6" stroke-width="3.5" stroke-linejoin="round"/>';
     const i = cv.cur.length - 1, v = cv.cur[i];
-    s += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="4.5" fill="#2458C6"/><text x="' + Math.min(X(i) + 8, 300) + '" y="' + (Y(v) - 8) + '" font-size="11" font-weight="700" fill="#1B2430">$' + fmt(v) + '</text>';
+    s += '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="4.5" fill="#2458C6"/><text x="' + Math.min(X(i) + 8, 300) + '" y="' + (Y(v) - 8) + '" font-size="12" font-weight="700" fill="#1B2430">$' + fmt(v) + '</text>';
   }
-  s += '<text x="' + (X0 - 4) + '" y="180" font-size="10" fill="#5B6675">1日</text><text x="' + (X(14) - 8) + '" y="180" font-size="10" fill="#5B6675">15日</text><text x="' + (X1 - 22) + '" y="180" font-size="10" fill="#5B6675">31日</text></svg>';
+  s += '<text x="' + (X0 - 4) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">1日</text><text x="' + (X(14) - 10) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">15日</text><text x="' + (X1 - 26) + '" y="' + (H - 8) + '" font-size="12" fill="#5B6675">31日</text></svg>';
   return s;
 }
 function legend(cv, budget) {
   return '<div class="legend"><span><b style="background:#2458C6"></b>本月</span>' +
-    (cv.prev ? '<span><b style="background:#D9822B"></b>上月（' + esc(cv.prevLabel) + '）</span>' : '') +
-    (cv.last ? '<span><b style="background:#8A94A3"></b>去年同期（' + esc(cv.lastLabel) + '）</span>' : '') +
+    (cv.prev ? '<span><b style="background:#C8711C"></b>上月（' + esc(cv.prevLabel) + '）</span>' : '') +
+    (cv.last ? '<span><b style="background:#00957A"></b>去年同期（' + esc(cv.lastLabel) + '）</span>' : '') +
     (budget ? '<span><b style="height:0;border-top:2px dashed #B8C0CC"></b>預算 $' + fmt(budget) + '</span>' : '') + '</div>';
 }
 const ICON = {
@@ -375,7 +387,7 @@ const ICON = {
 };
 function monthHeader(ym, prefix, sub) {
   return '<div class="row" style="margin-bottom:12px"><button class="iconbtn" data-act="' + prefix + '-prev" aria-label="上個月">' + ICON.left + '</button>' +
-    '<div class="col" style="align-items:center"><h1>' + ym.y + '年' + ym.m + '月</h1><span class="sub">' + (sub || '按左右按鈕切換月份') + '</span></div>' +
+    '<div class="col" style="align-items:center"><h1>' + ym.y + '年' + ym.m + '月</h1>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>' +
     '<button class="iconbtn" data-act="' + prefix + '-next" aria-label="下個月">' + ICON.right + '</button></div>';
 }
 
@@ -997,16 +1009,16 @@ function renderCharts() {
   let h = monthHeader(d, 'ch');
   h += '<div class="grid2" style="align-items:start"><div><div class="card"><div class="row"><b style="font-size:15px">本月花費</b><span class="tag ' + st[0] + ' ' + st[1] + '">' + st[2] + '</span></div>' +
     '<div class="row" style="align-items:baseline;margin:6px 0"><span class="mid ' + st[0] + '">$' + fmt(d.spent) + '<span class="sub" style="font-size:13px;font-weight:400">　／ $' + fmt(d.budget) + '</span></span><span class="sub">花費 ' + Math.round(d.spendRatio * 100) + '%｜時間 ' + Math.round(d.timeRatio * 100) + '%</span></div>' +
-    bar(d.cash, d.card, d.budget) + '<div class="sub" style="font-size:12px;margin-top:6px">' + splitText(d.cash, d.card) + '</div></div>';
-  h += '<div class="card"><div class="items" style="margin-bottom:8px">' + CT.map(function (t, i) { return '<button class="chip ctab ' + (i === S.ct ? 'on' : '') + '" data-act="ct" data-v="' + i + '" style="height:36px">' + t.name + '</button>'; }).join('') + '</div>' +
-    chartBoxHTML('chartbox') + '<div class="cdots" id="cdots"></div><div class="ccap" id="ccap"></div><div class="sub" style="font-size:11px;text-align:center">在圖上左右滑動切換圖表｜兩指縮放、拖曳移動｜點兩下還原</div></div>';
-  h += '</div><div><div class="sub" style="margin:0 0 8px">各科目（點進去看明細）</div><div class="grid2">' + d.cats.map(function (c) {
-    const p = PACE[c.pace];
-    return '<button class="card" data-act="opencat" data-v="' + esc(c.name) + '" style="text-align:left;border:none;width:100%;display:flex;flex-direction:column;gap:8px">' +
-      '<div class="row" style="width:100%"><b style="font-size:16px">' + esc(c.name) + '</b><span class="tag ' + p[1] + ' ' + p[1] + 'bg">' + (c.travel ? '不扣預算' : p[0]) + '</span></div>' +
-      '<div class="row" style="width:100%;align-items:baseline"><span style="font-size:20px;font-weight:700" class="' + p[1] + '">$' + fmt(c.total) + (c.budget ? '<span class="sub" style="font-size:12px;font-weight:400"> ／ $' + fmt(c.budget) + '</span>' : '') + '</span>' +
-      (c.budget ? '<b class="' + p[1] + '">' + pct(c.total, c.budget) + '%</b>' : '') + '</div><div style="width:100%">' + bar(c.cash, c.card, c.budget) + '</div><span class="sub" style="font-size:12px">' + splitText(c.cash, c.card) + '</span></button>';
-  }).join('') + '</div></div></div>';
+    bar(d.cash, d.card, d.budget) + '<div class="sub" style="font-size:12px;margin-top:6px"><span class="sw" style="background:var(--blue)"></span>現金 $' + fmt(d.cash) + '　<span class="sw" style="background:var(--cardC)"></span>刷卡 $' + fmt(d.card) + '</div></div>';
+  h += '<div class="card"><div class="ctabs" role="tablist" aria-label="圖表">' + CT.map(function (t, i) { return '<button class="chip ctab ' + (i === S.ct ? 'on' : '') + '" role="tab" aria-selected="' + (i === S.ct) + '" data-act="ct" data-v="' + i + '">' + t.name + '</button>'; }).join('') + '</div>' +
+    chartBoxHTML('chartbox') + '<div class="cdots" id="cdots"></div><div class="ccap" id="ccap"></div><div class="sub" style="font-size:12px;text-align:center">左右滑動換圖｜兩指放大</div></div>';
+  // 各科目：精簡清單（只有偏快、警戒才顯示標籤），點一下看明細
+  h += '</div><div><div class="card"><b style="font-size:15px">各科目</b><div style="margin-top:4px">' + d.cats.map(function (c) {
+    const p = PACE[c.pace] || PACE.ok, tag = c.travel ? '<span class="tag done donebg" style="margin-left:6px">不扣預算</span>' : (c.pace === 'fast' || c.pace === 'over' ? '<span class="tag ' + p[1] + ' ' + p[1] + 'bg" style="margin-left:6px">' + p[0] + '</span>' : '');
+    return '<button class="catrow" data-act="opencat" data-v="' + esc(c.name) + '" aria-label="' + esc(c.name) + '：已花 $' + fmt(c.total) + (c.budget ? '，預算 $' + fmt(c.budget) + '，' + pct(c.total, c.budget) + '%' : '') + (tag ? '，' + (c.travel ? '不扣預算' : p[0]) : '') + '">' +
+      '<div class="row"><span><b>' + esc(c.name) + '</b>' + tag + '</span><span class="v"><b>$' + fmt(c.total) + '</b>' + (c.budget ? ' ／ $' + fmt(c.budget) + '　' + pct(c.total, c.budget) + '%' : '') + ' ›</span></div>' +
+      bar(c.cash, c.card, c.budget) + '</button>';
+  }).join('') + '</div></div></div></div>';
   el.innerHTML = h;
   $('chartbox').querySelector('.zoomer').id = 'zoomer';
   enableZoom($('chartbox'), function (dir) { S.ct = (S.ct + dir + CT.length) % CT.length; renderChartPane(); });
@@ -1059,7 +1071,7 @@ S.ct = 0; S.trendCache = {};
 function svgOpen(label) { return '<svg viewBox="0 0 360 260" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(label) + '">'; }
 function yAxis(ymax, X0, X1, Y0, Y1) {
   let s = '';
-  [0, 0.5, 1].forEach(function (f) { const yy = Y0 - f * (Y0 - Y1); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="10" fill="#5B6675">' + (ymax * f >= 10000 ? (Math.round(ymax * f / 1000) / 10) + '萬' : fmt(ymax * f)) + '</text>'; });
+  [0, 0.5, 1].forEach(function (f) { const yy = Y0 - f * (Y0 - Y1); s += '<line x1="' + X0 + '" y1="' + yy + '" x2="' + X1 + '" y2="' + yy + '" stroke="#EEF1F5"/><text x="0" y="' + (yy + 4) + '" font-size="12" fill="#5B6675">' + (ymax * f >= 10000 ? (Math.round(ymax * f / 1000) / 10) + '萬' : fmt(ymax * f)) + '</text>'; });
   return s;
 }
 function chartCum(d) {
@@ -1276,7 +1288,7 @@ function enableZoom(box, onSwipe) {
 }
 function chartBoxHTML(id) {
   return '<div class="chartbox" id="' + id + '"><div class="zoomer"></div></div>' +
-    '<div class="zoomctl" id="' + id + '-z"><button data-z="in" aria-label="放大">＋</button><button data-z="out" aria-label="縮小">−</button><button data-z="reset" aria-label="還原">⟲ 還原</button></div>';
+    '<div class="zoomctl" id="' + id + '-z"><button data-z="reset" aria-label="還原圖表大小">⟲ 還原</button></div>';
 }
 
 // ---------- 科目明細 ----------
@@ -1416,7 +1428,7 @@ function renderCat() {
     '<div class="sub" style="font-size:12px;margin-top:6px">' + splitText(d.cash, d.card) + (d.budget ? '｜剩 $' + fmt(rem) + (d.daysLeft ? '，每天約 $' + fmt(rem / d.daysLeft) : '') : '') + '</div>' + catCmp(d) +
     (d.budget && d.cat !== '國旅' ? '<button class="chip" data-act="xfer" style="height:34px;margin-top:10px;font-size:13px">⇄ 調撥預算</button>' : '') + '<div id="xferList"></div></div>' +
     '<div class="card"><div class="items" style="margin-bottom:8px">' + CCT.map(function (t, i) { return '<button class="chip cctab ' + (i === S.cct ? 'on' : '') + '" data-act="cct" data-v="' + i + '" style="height:36px">' + t.name + '</button>'; }).join('') + '</div>' +
-    chartBoxHTML('catbox') + '<div class="cdots" id="ccdots"></div><div class="ccap" id="cccap"></div><div class="sub" style="font-size:11px;text-align:center">在圖上左右滑動切換圖表｜兩指縮放、拖曳｜點兩下還原</div></div></div><div>';
+    chartBoxHTML('catbox') + '<div class="cdots" id="ccdots"></div><div class="ccap" id="cccap"></div><div class="sub" style="font-size:12px;text-align:center">左右滑動換圖｜兩指放大</div></div></div><div>';
   if (d.flagged.length) h += '<div class="row" style="margin:4px 0 8px"><b>需要檢討（' + d.flagged.length + ' 筆）</b><span class="sub" style="font-size:12px">與同項目近 3 個月平均比較</span></div><div class="list">' + d.flagged.map(function (r) { return entryRow(r, true); }).join('') + '</div>';
   h += '<b style="display:block;margin:4px 0 8px">全部明細（' + d.entries.length + ' 筆）</b><div class="list">' + (d.entries.length ? d.entries.map(function (r) { return entryRow(r, true); }).join('') : '<div class="li sub">本月尚無紀錄</div>') + '</div></div></div>';
   el.innerHTML = h;
@@ -1696,7 +1708,7 @@ function renderAssets() {
     '<div class="card"><span class="sub">本月資產總計</span><div class="mid">$' + fmt(c.total) + '</div><span style="font-size:12px;font-weight:500" class="' + (c.missing ? 'fast' : 'ok') + '">' + (c.missing ? '還有 ' + c.missing + ' 項未填' : '已填完整') + '</span></div>' +
     '<div class="card ' + (c.missing ? '' : (c.diff >= 0 ? 'okbg' : 'overbg')) + '"><span class="sub">本月資產增減</span><div class="mid ' + (c.missing ? 'done' : (c.diff >= 0 ? 'ok' : 'over')) + '">' + (c.missing ? '—' : (c.diff >= 0 ? '+' : '') + money(c.diff)) + '</div><span class="sub" style="font-size:12px">' + (c.missing ? '填完才計算' : '上月 $' + fmt(d.prevTotal)) + '</span></div></div>' +
     '<div class="card"><div class="items" style="margin-bottom:8px">' + assetTypes().map(function (t, i) { return '<button class="chip atab ' + (i === S.act ? 'on' : '') + '" data-act="at" data-v="' + i + '" style="height:36px">' + t.name + '</button>'; }).join('') + '</div>' +
-    chartBoxHTML('assetbox') + '<div class="cdots" id="adots"></div><div class="ccap" id="acap"></div><div class="sub" style="font-size:11px;text-align:center">在圖上左右滑動切換圖表｜兩指縮放、拖曳移動｜點兩下還原</div></div></div>';
+    chartBoxHTML('assetbox') + '<div class="cdots" id="adots"></div><div class="ccap" id="acap"></div><div class="sub" style="font-size:12px;text-align:center">左右滑動換圖｜兩指放大</div></div></div>';
   h += '<div><div class="sub" style="font-size:12px;margin-bottom:8px">輸入各帳戶月底實際餘額（銀行 App 上看到的數字）</div><div class="list">' + d.accounts.map(function (a) {
     const v = S.assetVals[a.key], empty = v === '' || v == null;
     const ph = a.auto ? '帳面 ' + fmt(a.book) : '輸入金額';
