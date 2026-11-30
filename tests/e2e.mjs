@@ -884,6 +884,49 @@ try {
     await c2.close();
   });
 
+  await step('信用卡對帳：明細框填滿寬度；沒輸入或吻合時收起、對不上自動展開；收合不會清掉輸入；清單不另外捲動；關閉固定在底部', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openBill({ y: 2026, m: 11 })); await p2.locator('#billAmt').waitFor();
+    const vis = sel => p2.locator(sel).isVisible();
+    const st0 = await p2.evaluate(() => S.billMatch);
+    if (await p2.locator('#billAmt').inputValue() === '') {
+      assert.ok(!(await vis('#sec-detail')) && !(await vis('#sec-find')), '還沒輸入帳單金額時，逐筆比對和找差異先收起');
+    }
+    // 輸入一個對不上的金額 → 自動展開
+    const rec = await p2.evaluate(() => +document.querySelector('#modalBox .card b').textContent.replace(/[$,]/g, ''));
+    await p2.fill('#billAmt', String(rec + 123));
+    await p2.click('[data-b="save"]');
+    await p2.waitForFunction(() => /帳單比紀錄多 \$123/.test(document.getElementById('modalBox').innerText));
+    assert.ok(await vis('#sec-detail') && await vis('#sec-find'), '對不上時自動展開');
+    assert.equal(await p2.inputValue('#findAmt'), '123', '找差異預先填好差額');
+    const m = await p2.evaluate(() => { const t = document.getElementById('billText'), c = t.closest('.card'), r = e => e.getBoundingClientRect(), box = document.getElementById('modalBox');
+      const close = box.querySelector('[data-b="close"]'), rows = document.getElementById('billRows');
+      return { ta: r(t).width, inner: c.clientWidth - parseFloat(getComputedStyle(c).paddingLeft) - parseFloat(getComputedStyle(c).paddingRight), border: getComputedStyle(t).borderTopWidth,
+        closeIn: r(close).bottom <= r(box).bottom + 1 && r(close).top >= r(box).top, scrolls: box.scrollHeight > box.clientHeight, rowsOverflow: getComputedStyle(rows).overflowY, rowsMax: getComputedStyle(rows).maxHeight }; });
+    assert.ok(Math.abs(m.ta - m.inner) <= 1, '明細框要填滿卡片寬度：' + m.ta + ' / ' + m.inner);
+    assert.ok(parseFloat(m.border) >= 1, '明細框要有框線');
+    assert.ok(m.scrolls && m.closeIn, '視窗很長時，關閉仍在底部看得到');
+    assert.ok(m.rowsOverflow !== 'auto' && m.rowsMax === 'none', '刷卡清單不另外捲動');
+    // 收合不會清掉打到一半的明細
+    await p2.fill('#billText', '10/07 停車 594');
+    await p2.click('[data-b="sec"][data-s="detail"]'); assert.ok(!(await vis('#sec-detail')));
+    await p2.click('[data-b="sec"][data-s="detail"]'); assert.equal(await p2.inputValue('#billText'), '10/07 停車 594', '收合再展開，輸入還在');
+    // 逐筆比對後，刷卡清單自動展開
+    assert.ok(!(await vis('#billRows')) || st0, '比對前刷卡清單收起');
+    await p2.click('[data-b="match"]');
+    await p2.waitForFunction(() => !document.getElementById('billRows').hidden);
+    await p2.screenshot({ path: join(OUT, '39-信用卡對帳.png') });
+    // 輸入吻合的金額 → 收起
+    await p2.fill('#billAmt', String(rec));
+    await p2.click('[data-b="save"]');
+    await p2.waitForFunction(() => /完全吻合/.test(document.getElementById('modalBox').innerText));
+    assert.ok(!(await vis('#sec-detail')) && !(await vis('#sec-find')), '吻合時收起');
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;

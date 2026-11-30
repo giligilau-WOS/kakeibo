@@ -115,10 +115,12 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 #modal{position:fixed;inset:0;background:rgba(27,36,48,.4);display:none;align-items:flex-start;justify-content:center;padding-top:60px;z-index:15}
 #modal .box{background:var(--card);border-radius:20px;padding:16px;width:min(380px,92vw);display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow:auto}
 #modal .box>*{flex-shrink:0}   /* 內容比視窗長時不要把進度條、按鈕壓扁（事故：月底結帳的進度條變 0 高、按鈕剩 25px） */
+.secbody[hidden]{display:none!important}
+.secbtn{width:100%;display:flex;justify-content:space-between;align-items:center;border-radius:14px;font-size:14px}
 .mfoot{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--card);border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:6px}
 .clitem{padding:10px 0;border-top:1px solid var(--chip)}
 .clacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-input.f,select.f{height:44px;border-radius:12px;border:1px solid var(--line2);padding:0 12px;width:100%;background:var(--card)}
+input.f,select.f,textarea.f{height:44px;border-radius:12px;border:1px solid var(--line2);padding:0 12px;width:100%;background:var(--card)}
 /* 記帳 */
 .entry{--main:var(--blue);--soft:var(--blueSoft);--tint:var(--blueInk);--fillC:#C9D8F6;--pendC:#A9C1F2;--overC:#E58A80;--overP:#F4BDB6}
 .entry.ecard-mode{--main:#6B4FA0;--soft:#EFEAF8;--tint:#4B347A;--fillC:#DCD2F0;--pendC:#B9A6E0;--overC:#B42318;--overP:#F4BDB6;--onMain:#FFFFFF}
@@ -288,7 +290,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0130';
+const APP_VERSION = '2026.12.01-0200';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -1893,28 +1895,40 @@ function openBill(ym) {
   openModal('<div class="loading">讀取帳單期間的刷卡紀錄…</div>');
   call('bill', ym).then(function (b) { renderBill(b); }).catch(function (e) { closeModal(); err(e); });
 }
+// 對帳步驟：先輸入帳單總額；對不上時「逐筆比對」「找差異」自動展開，吻合時收起（可手動展開）
+function secHead(key, title, open) {
+  return '<button class="chip secbtn" data-b="sec" data-s="' + key + '" aria-expanded="' + open + '" aria-controls="' + (key === 'rows' ? 'billRows' : 'sec-' + key) + '"><b>' + title + '</b><span class="sub">' + (open ? '收起 ▴' : '展開 ▾') + '</span></button>';
+}
+function setSec(key, open) {
+  const btn = document.querySelector('#modalBox [data-b="sec"][data-s="' + key + '"]'), body = $(key === 'rows' ? 'billRows' : 'sec-' + key);
+  if (!btn || !body) return;
+  body.hidden = !open; btn.setAttribute('aria-expanded', open); btn.querySelector('span').textContent = open ? '收起 ▴' : '展開 ▾';
+}
 function renderBill(b) {
+  const matched = S.billMatch && S.billMatch.y === b.y && S.billMatch.m === b.m ? S.billMatch : null;
+  const openD = b.bill != null && b.diff !== 0, openR = !!matched;
   const diffTxt = b.bill == null ? '' : (b.diff === 0 ? '<span class="ok"><b>完全吻合 ✓</b></span>' : (b.diff > 0 ? '<span class="over"><b>帳單比紀錄多 $' + fmt(b.diff) + '</b>，可能有漏記</span>' : '<span class="fast"><b>紀錄比帳單多 $' + fmt(-b.diff) + '</b>，可能有重複或尚未入帳</span>'));
   $('modalBox').innerHTML = '<div class="row"><button class="iconbtn" data-b="prev" aria-label="上一期">' + ICON.left + '</button><b style="font-size:16px">' + b.y + '年' + b.m + '月6日帳單</b><button class="iconbtn" data-b="next" aria-label="下一期">' + ICON.right + '</button></div>' +
     '<div class="sub" style="font-size:12px;text-align:center">消費期間 ' + md(b.from) + '～' + md(b.to) + '</div>' +
     '<div class="card" style="background:var(--bg);margin:0"><div class="row"><span>App 記錄的刷卡</span><b>$' + fmt(b.recorded) + '</b></div>' + (b.fixed ? '<div class="sub" style="font-size:12px">含固定訂閱／分期 $' + fmt(b.fixed) + '</div>' : '') +
     (b.subs && b.subs.length ? '<div class="sub" style="font-size:12px;line-height:1.6">本期固定訂閱：' + b.subs.map(function (x) { return esc(x.name) + ' $' + fmt(x.amount); }).join('、') + '</div>' : '') +
-    '<div class="row" style="margin-top:8px"><span>本期應繳金額<br><span class="sub" style="font-size:11px">（帳單上的總額，你輸入的）</span></span><input class="f" id="billAmt" inputmode="numeric" style="width:140px;text-align:right" value="' + (b.bill == null ? '' : b.bill) + '" placeholder="例如 21345"></div>' +
+    '<div class="row" style="margin-top:8px"><span>本期應繳金額<br><span class="sub" style="font-size:12px">（帳單上的總額，你輸入的）</span></span><input class="f" id="billAmt" inputmode="numeric" style="width:140px;text-align:right" value="' + (b.bill == null ? '' : b.bill) + '" placeholder="例如 21345"></div>' +
     (b.detailTotal != null ? '<div class="sub" style="font-size:12px;margin-top:4px">上次貼上的明細合計 $' + fmt(b.detailTotal) + '（只用來逐筆比對，不會取代上面的應繳金額）</div>' : '') +
     (diffTxt ? '<div style="margin-top:8px;font-size:14px">' + diffTxt + '</div>' : '') + '</div>' +
     '<button class="submit" data-b="save" style="margin:0">儲存帳單金額並比對</button>' +
-    '<div class="card" style="background:var(--bg);margin:0"><b style="font-size:14px">逐筆比對帳單明細</b><div class="sub" style="font-size:12px;line-height:1.5;margin:4px 0 8px">從銀行 App 或電子帳單複製明細貼上，或一行打一筆金額（可含日期、店名）。</div>' +
-    '<textarea class="f" id="billText" rows="5" style="height:auto;padding:10px 12px;line-height:1.5;font-size:16px" placeholder="例如：\n09/24 小北百貨 799\n10/04 全聯 164">' + esc((b.detail || []).map(function (L) { return (L.date ? L.date + ' ' : '') + (L.desc ? L.desc + ' ' : '') + L.amount; }).join('\n')) + '</textarea>' +
+    secHead('detail', '逐筆比對帳單明細', openD) + '<div class="card secbody" id="sec-detail" style="background:var(--bg);margin:0"' + (openD ? '' : ' hidden') + '><div class="sub" style="font-size:12px;line-height:1.5;margin:0 0 8px">從銀行 App 或電子帳單複製明細貼上，或一行打一筆金額（可含日期、店名）。</div>' +
+    '<textarea class="f" id="billText" rows="5" aria-label="帳單明細" style="height:auto;padding:10px 12px;line-height:1.5;font-size:16px" placeholder="例如：\n09/24 小北百貨 799\n10/04 全聯 164">' + esc((b.detail || []).map(function (L) { return (L.date ? L.date + ' ' : '') + (L.desc ? L.desc + ' ' : '') + L.amount; }).join('\n')) + '</textarea>' +
     '<button class="submit" data-b="match" style="margin:8px 0 0">逐筆比對</button><div id="matchRes"></div></div>' +
-    '<div class="card" style="background:var(--bg);margin:0"><b style="font-size:14px">找差異</b><div class="sub" style="font-size:12px;line-height:1.5;margin:4px 0 8px">輸入帳單上對不到的那筆金額（或差額），會在期間前後 3 天的所有紀錄裡找：金額相同、或藏在某天某科目算式裡的。</div>' +
+    secHead('find', '找差異', openD) + '<div class="card secbody" id="sec-find" style="background:var(--bg);margin:0"' + (openD ? '' : ' hidden') + '><div class="sub" style="font-size:12px;line-height:1.5;margin:0 0 8px">輸入帳單上對不到的那筆金額（或差額），會在期間前後 3 天的所有紀錄裡找：金額相同、或藏在某天某科目算式裡的。</div>' +
     '<div class="row"><input class="f" id="findAmt" inputmode="numeric" placeholder="例如 799" value="' + (b.diff ? Math.abs(b.diff) : '') + '"><button class="chip" data-b="find" style="height:44px;flex-shrink:0">搜尋</button></div><div id="findRes"></div></div>' +
-    '<div class="sub" style="font-size:12px">這期記錄的刷卡（' + b.rows.length + ' 筆）：</div>' +
-    '<div class="list" style="margin:0;max-height:38vh;overflow:auto" id="billRows">' + billRowsHTML(b.rows, S.billMatch && S.billMatch.y === b.y && S.billMatch.m === b.m ? S.billMatch : null) + '</div>' +
-    '<button class="chip" data-b="close" style="align-self:center">關閉</button>';
+    secHead('rows', '這期記錄的刷卡（' + b.rows.length + ' 筆）', openR) +
+    '<div class="list secbody" style="margin:0" id="billRows"' + (openR ? '' : ' hidden') + '>' + billRowsHTML(b.rows, matched) + '</div>' +
+    '<div class="mfoot"><button class="chip" data-b="close" style="align-self:center;border:none;background:none">關閉</button></div>';
   $('modalBox').onclick = function (e) {
     const x = e.target.closest('[data-b]'); if (!x) return;
     const k = x.dataset.b;
     if (k === 'close') return closeModal();
+    if (k === 'sec') return setSec(x.dataset.s, x.getAttribute('aria-expanded') !== 'true');
     if (k === 'prev' || k === 'next') return openBill(ymAdd({ y: b.y, m: b.m }, k === 'prev' ? -1 : 1));
     if (k === 'find') {
       const v = evalExpr($('findAmt').value); if (isNaN(v) || v <= 0) return toast('請輸入金額');
@@ -1924,7 +1938,7 @@ function renderBill(b) {
           const warn = x.pay === '現金' || x.kind === 'term' || !x.inPeriod;
           return '<div style="padding:8px 10px;margin-bottom:6px;border-radius:10px;background:' + (warn ? 'var(--amberSoft)' : 'var(--card)') + '"><div class="row" style="font-size:14px"><span>' + md(x.date) + '・' + esc(x.cat) + '・' + esc(x.item) + '</span><b class="' + (x.pay === '現金' ? 'amt-c' : 'amt-k') + '">$' + fmt(x.amount) + '</b></div>' +
             '<div style="font-size:12px;color:' + (warn ? 'var(--amberInk)' : 'var(--sub)') + ';line-height:1.5">' + esc(x.pay) + (x.note ? '｜' + esc(x.note) : '') + '<br>' + x.hints.map(esc).join('；') + '</div></div>';
-        }).join('') + '<div class="sub" style="font-size:11px;line-height:1.5">要修正的話，到「紀錄」頁找到那筆，改支付方式、科目或金額即可。</div>'
+        }).join('') + '<div class="sub" style="font-size:12px;line-height:1.5">要修正的話，到「紀錄」頁找到那筆，改支付方式、科目或金額即可。</div>'
           : '<div class="sub" style="font-size:12px;margin-top:8px">期間內沒有找到 $' + fmt(r.amount) + ' 的紀錄，也不在任何算式裡，很可能是漏記了這筆。</div>';
       }).catch(err);
       return;
@@ -1940,7 +1954,7 @@ function renderBill(b) {
       const t = $('billText').value; if (!t.trim()) return toast('請先貼上帳單明細');
       S.billText = t;
       x.disabled = true; x.textContent = '比對中…';
-      call('matchBill', { y: b.y, m: b.m, text: t }).then(function (r) { S.billMatch = r; x.disabled = false; x.textContent = '逐筆比對'; renderMatch(r); $('billRows').innerHTML = billRowsHTML(b.rows, r); })
+      call('matchBill', { y: b.y, m: b.m, text: t }).then(function (r) { S.billMatch = r; x.disabled = false; x.textContent = '逐筆比對'; renderMatch(r); $('billRows').innerHTML = billRowsHTML(b.rows, r); setSec('rows', true); })
         .catch(function (e) { x.disabled = false; x.textContent = '逐筆比對'; err(e); });
       return;
     }
@@ -2026,7 +2040,7 @@ function billRowsHTML(rows, mr) {
   const only = mr ? mr.appOnly.map(function (x) { return x.row + '|' + x.date; }) : [];
   return rows.map(function (r) {
     const k = only.indexOf(r.row + '|' + r.date), miss = mr && k >= 0, ok = mr && !miss;
-    return '<div class="li" style="padding:8px 12px;flex-wrap:wrap;' + (miss ? 'background:var(--amberSoft)' : '') + '"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:14px">' + (ok ? '<span class="ok">✓ </span>' : '') + esc(r.item) + '</span><span class="sub" style="font-size:11px">' + md(r.date) + '・' + esc(r.cat) + (miss ? '｜<b class="fast">帳單上沒有這筆</b>' : '') + '</span></div><span class="amt-k">$' + fmt(r.amount) + '</span>' +
+    return '<div class="li" style="padding:8px 12px;flex-wrap:wrap;' + (miss ? 'background:var(--amberSoft)' : '') + '"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:14px">' + (ok ? '<span class="ok">✓ </span>' : '') + esc(r.item) + '</span><span class="sub" style="font-size:12px">' + md(r.date) + '・' + esc(r.cat) + (miss ? '｜<b class="fast">帳單上沒有這筆</b>' : '') + '</span></div><span class="amt-k">$' + fmt(r.amount) + '</span>' +
       (miss ? '<div style="display:flex;gap:6px;width:100%;margin-top:6px"><button class="chip" data-b="fix" data-k="cash" data-i="' + k + '" style="height:32px;font-size:12px">改成現金</button><button class="chip" data-b="fix" data-k="amt" data-i="' + k + '" style="height:32px;font-size:12px">改金額</button><button class="chip" data-b="fix" data-k="del" data-i="' + k + '" style="height:32px;font-size:12px;color:var(--red)">刪除</button></div>' : '') + '</div>';
   }).join('');
 }
