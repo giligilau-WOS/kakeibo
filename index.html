@@ -102,6 +102,12 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 .li{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--chip)}
 .li:last-child{border-bottom:none}
 .flag{background:var(--overSoft)}
+.rfil{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.rfil.cats4{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}
+.rfil .chip{width:100%;padding:0 4px;font-size:14px}
+.rsum{background:var(--card);border-radius:14px;padding:4px 4px 4px 14px;margin-bottom:10px;font-size:14px}
+.chev{color:var(--sub);font-size:18px;margin-left:2px}
+.ltag{font-size:12px;font-weight:700;padding:2px 6px;border-radius:6px;background:var(--chip);color:var(--sub);margin-right:6px;vertical-align:1px}
 .amt-c{color:var(--blue);font-weight:700} .amt-k{color:var(--cardInk);font-weight:700}
 .tip{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5;margin-top:10px}
 .loading{color:var(--sub);text-align:center;padding:40px 0}
@@ -265,12 +271,12 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-2000';
+const APP_VERSION = '2026.11.30-2200';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.11.30-1400';
+const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
-const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recSearch: '', assetYM: null,
+const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
   e: { amt: '', cat: '食物', item: '', custom: false, customText: '', pay: '現金', date: null } };
 try { S.e.showInfo = localStorage.getItem('kakeiboInfo') === '1'; } catch (e) {}   // 記帳頁「詳細資訊」展開與否
 
@@ -1457,31 +1463,70 @@ function loadRecords() {
 }
 function renderRecords() {
   const d = S.rec, el = $('v-records');
-  const q = S.recSearch.trim(), fl = S.recFilter;
+  const q = S.recSearch.trim(), fl = S.recFilter, pay = S.recPay, other = pay === '其他紀錄';
+  let h = monthHeader(d, 'rc', '共 ' + d.rows.length + ' 筆｜$' + fmt(d.total)) +
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:10px"><button class="chip" data-act="bill" style="width:100%;border:1px solid var(--cardC);color:var(--cardInk);font-weight:700">信用卡帳單對帳</button>' +
+    '<button class="chip" data-act="invoice" style="width:100%;border:1px solid var(--blue);color:var(--blue);font-weight:700">電子發票比對</button></div>';
+  h += '<input class="f" id="recSearch" type="search" aria-label="搜尋紀錄" placeholder="' + (other ? '搜尋名稱或備註' : '搜尋項目或備註') + '" value="' + esc(q) + '" style="border-radius:22px;margin-bottom:10px">';
+  // 付款方式（可和科目一起篩）；「其他紀錄」切到收入、繳費、調撥、調用
+  h += '<div class="rfil" role="group" aria-label="付款方式">' + ['全部', '現金', '信用卡', '一卡通', '其他紀錄'].map(function (c) { return '<button class="chip ' + (pay === c ? 'on' : '') + '" data-act="rpay" data-v="' + c + '" aria-pressed="' + (pay === c) + '">' + c + '</button>'; }).join('') + '</div>';
+  if (!other) h += '<div class="rfil cats4" role="group" aria-label="科目">' + ['全部', '奉獻', '食物', '教育', '油料', '娛樂', '其他', '國旅'].map(function (c) { return '<button class="chip ' + (fl === c ? 'on' : '') + '" data-act="filter" data-v="' + c + '" aria-pressed="' + (fl === c) + '">' + c + '</button>'; }).join('') + '</div>';
+  if (other) { el.innerHTML = h + renderOtherLogs(d, q); bindRecSearch(); return; }
   const rows = d.rows.filter(function (r) {
-    if (fl === '只看信用卡' && r.pay !== '信用卡') return false;
-    if (fl !== '全部' && fl !== '只看信用卡' && r.cat !== fl) return false;
+    if (pay !== '全部' && r.pay !== pay) return false;
+    if (fl !== '全部' && r.cat !== fl) return false;
     if (q && (r.item + r.note).indexOf(q) < 0) return false;
     return true;
   });
-  let h = monthHeader(d, 'rc', '共 ' + d.rows.length + ' 筆｜$' + fmt(d.total)) +
-    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:10px"><button class="chip" data-act="bill" style="width:100%;height:42px;border:1px solid var(--cardC);color:var(--cardInk);font-weight:700">信用卡帳單對帳</button>' +
-    '<button class="chip" data-act="invoice" style="width:100%;height:42px;border:1px solid var(--blue);color:var(--blue);font-weight:700">電子發票比對</button></div>';
-  h += '<input class="f" id="recSearch" type="search" placeholder="搜尋項目或備註" value="' + esc(q) + '" style="border-radius:22px;margin-bottom:10px">';
-  h += '<div class="items" style="margin-bottom:12px">' + ['全部', '奉獻', '食物', '教育', '油料', '娛樂', '其他', '國旅', '只看信用卡'].map(function (c) { return '<button class="chip ' + (fl === c ? 'on' : '') + '" data-act="filter" data-v="' + c + '" style="height:36px">' + c + '</button>'; }).join('') + '</div>';
+  // 有篩選或搜尋：顯示符合的筆數與合計（一卡通儲值只是轉帳，不算進合計）
+  if (q || fl !== '全部' || pay !== '全部') {
+    const sum = rows.reduce(function (a, r) { return r.cat === '一卡通儲值' ? a : a + r.amount; }, 0);
+    h += '<div class="row rsum" role="status"><span>符合 <b>' + rows.length + '</b> 筆｜<b>$' + fmt(sum) + '</b></span><button class="tbtn" data-act="rclear" style="font-size:13px;padding:0 14px">清除</button></div>';
+  }
   const groups = {};
   rows.forEach(function (r) { (groups[r.date] = groups[r.date] || []).push(r); });
   Object.keys(groups).sort().reverse().forEach(function (day) {
     const sum = groups[day].reduce(function (s, r) { return r.cat === '一卡通儲值' ? s : s + r.amount; }, 0);   // 儲值只是轉帳
     h += '<div class="sub" style="font-size:12px;font-weight:500;margin:4px 0 6px">' + md(day) + '（' + wk(day) + '）　$' + fmt(sum) + '</div><div class="list">' +
       groups[day].map(function (r) {
-        return '<button class="li" data-act="edit" data-row="' + r.row + '" style="width:100%;border-left:none;border-right:none;border-top:none;background:var(--card);text-align:left"><div class="col" style="flex:1;gap:1px"><span style="font-size:15px;font-weight:500">' + esc(r.item) + '</span><span class="sub" style="font-size:12px">' + esc(r.cat) + '・' + r.pay + (r.note ? '・' + esc(r.note) : '') + '</span></div><span class="' + (r.pay === '現金' ? 'amt-c' : (r.pay === '一卡通' ? 'amt-e' : 'amt-k')) + '">$' + fmt(r.amount) + '</span></button>';
+        return '<button class="li" data-act="edit" data-row="' + r.row + '" aria-label="編輯：' + esc(r.item) + ' $' + fmt(r.amount) + '" style="width:100%;border-left:none;border-right:none;border-top:none;background:var(--card);text-align:left"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:15px;font-weight:500">' + esc(r.item) + '</span><span class="sub" style="font-size:12px">' + esc(r.cat) + '・' + r.pay + (r.note ? '・' + esc(r.note) : '') + '</span></div><span class="' + (r.pay === '現金' ? 'amt-c' : (r.pay === '一卡通' ? 'amt-e' : 'amt-k')) + '">$' + fmt(r.amount) + '</span><span class="chev" aria-hidden="true">›</span></button>';
       }).join('') + '</div>';
   });
   if (!rows.length) h += '<div class="loading">沒有符合的紀錄</div>';
   h += '<div class="sub" style="text-align:center;font-size:12px;margin:8px 0">本月已用 ' + d.rows.length + ' ／ ' + d.capacity + ' 筆</div>';
   el.innerHTML = h;
+  bindRecSearch();
+}
+function bindRecSearch() {
   const s = $('recSearch'); s.oninput = function () { S.recSearch = s.value; clearTimeout(s._t); s._t = setTimeout(function () { renderRecords(); const n = $('recSearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+}
+// 其他紀錄：App紀錄裡這個月的收入、繳費、調撥、調用（後端 logs）
+const LOG_DESC = {
+  '收入': function (x) { return (x.note && x.note !== x.name ? x.note + '・' : '') + x.name + (x.cat ? '・加到' + x.cat : ''); },
+  '繳費': function (x) { return '預扣繳費・' + x.acct + (x.note ? '・' + x.note : ''); },
+  '調撥': function (x) { return x.acct + ' → ' + x.target + (x.note ? '・' + x.note : ''); },
+  '調用': function (x) { return '從' + x.acct + '借到日常・' + (x.cat || x.note); },
+  '調用歸還': function (x) { return '轉回' + x.acct; },
+  '生活備用': function (x) { return '生活備用支付・' + (x.cat || x.note); },
+  '備用金動用': function (x) { return '緊急備用金・' + (x.cat || x.note); },
+  '備用金補回': function (x) { return '補回緊急備用金'; }
+};
+function renderOtherLogs(d, q) {
+  const key = d.y + '-' + d.m, c = S.recLogs[key];
+  if (c === undefined) {
+    S.recLogs[key] = null;
+    call('logs', { y: d.y, m: d.m }).then(function (r) { S.recLogs[key] = r; if (S.recPay === '其他紀錄' && S.rec === d) renderRecords(); })
+      .catch(function (e) { delete S.recLogs[key]; err(e); });
+  }
+  if (!c) return '<div class="loading">讀取中…</div>';
+  const list = c.list.filter(function (x) { return !q || (x.name + x.note + x.type).indexOf(q) >= 0; }).slice().reverse();
+  if (!list.length) return '<div class="loading">這個月沒有' + (q ? '符合的' : '') + '收入、繳費、調撥或調用紀錄</div>';
+  return '<div class="list">' + list.map(function (x) {
+    const desc = (LOG_DESC[x.type] || function () { return ''; })(x);
+    return '<div class="li" style="gap:8px"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:15px;font-weight:500"><span class="ltag">' + esc(x.type) + '</span>' + esc(x.type === '調撥' ? '科目調撥' : x.name) + '</span>' +
+      '<span class="sub" style="font-size:12px">' + md(x.date) + '・' + esc(desc) + '</span></div><b style="' + (x.type === '收入' ? 'color:var(--green)' : '') + '">' + (x.type === '收入' ? '+' : '') + '$' + fmt(x.amount) + '</b>' +
+      (x.canDelete ? '<button class="tbtn" data-act="logdel" data-row="' + x.row + '" aria-label="刪除' + esc(x.type) + '：' + esc(x.name) + '" style="font-size:13px;padding:0 12px;color:var(--red)">刪除</button>' : '<span class="sub" style="font-size:12px;width:64px;text-align:center">到信封處理</span>') + '</div>';
+  }).join('') + '</div><div class="sub" style="font-size:12px;margin:6px 0 10px">刪除時，試算表的金額會一起還原。調用和歸還要到資產頁的預扣信封處理。</div>';
 }
 $('v-records').addEventListener('click', function (e) {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -1489,6 +1534,14 @@ $('v-records').addEventListener('click', function (e) {
   if (a === 'rc-prev') { S.recYM = ymAdd(S.recYM, -1); loadRecords(); }
   if (a === 'rc-next') { S.recYM = ymAdd(S.recYM, 1); loadRecords(); }
   if (a === 'filter') { S.recFilter = b.dataset.v; renderRecords(); }
+  if (a === 'rpay') { S.recPay = b.dataset.v; renderRecords(); }
+  if (a === 'rclear') { S.recFilter = '全部'; S.recPay = '全部'; S.recSearch = ''; renderRecords(); }
+  if (a === 'logdel') {
+    if (!confirm('刪除這筆紀錄？試算表的金額會一起還原。')) return;
+    b.disabled = true;
+    call('deleteLog', { y: S.rec.y, row: +b.dataset.row }).then(function (r) { toast(r.message); delete S.recLogs[S.rec.y + '-' + S.rec.m]; S.incCache = {}; afterWrite(); renderRecords(); })
+      .catch(function (er) { b.disabled = false; err(er); });
+  }
   if (a === 'bill') openBill();
   if (a === 'invoice') openInvoices();
   if (a === 'edit') openEdit(S.rec.rows.filter(function (r) { return r.row === +b.dataset.row; })[0]);

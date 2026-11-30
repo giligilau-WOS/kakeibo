@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.11.30-1400';
+const BACKEND_VERSION = '2026.11.30-2200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -247,6 +247,7 @@ function route_(method, args) {
     case 'lifePay': return lifePay_(args);
     case 'addIncome': return addIncome_(args);
     case 'incomes': return getIncomes_(+args.y, +args.m);
+    case 'logs': return getMonthLogs_(+args.y, +args.m);
     case 'lifeSetup': return setupLife_(+args.y, args.monthly);
     case 'lifeUndo': return undoLife_(+args.y);
     case 'efSetup': return setupEf_(+args.y);
@@ -2087,6 +2088,19 @@ function undoIncomeCell_(y, r) {
   if ((cell.getFormula() || '') !== d.after) throw new Error('收入表這一格在這筆之後又改過（' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的收入，或直接到試算表修改');
   if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
   cell.setNote(d.prevNote || '');
+}
+// 紀錄頁「其他紀錄」：列出這個月 App 記的收入、繳費、調撥、調用等（只讀）。
+// canDelete＝deleteLog_ 刪除時會把試算表一起還原的類型；調用／調用歸還刪除不會還原借出格，所以不給刪。
+const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回'];
+const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true };
+function getMonthLogs_(y, m) {
+  if (!ss_(y)) return { y: y, m: m, list: [] };
+  const list = readLog_(y).filter(function (l) { return l.m === m && MONTH_LOG_TYPES.indexOf(l.type) >= 0; }).map(function (l) {
+    let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {}
+    return { row: l.row, type: l.type, date: l.date, name: l.name, amount: l.amount, acct: l.acct, target: l.target, note: l.note,
+             cat: (d && d.cat) || '', canDelete: !!MONTH_LOG_DELETABLE[l.type] };
+  });
+  return { y: y, m: m, list: list };
 }
 function getIncomes_(y, m) {
   if (!ss_(y)) return { y: y, m: m, types: INCOME_TYPES.map(function (x) { return x[0]; }), list: [] };

@@ -642,6 +642,47 @@ try {
     await page.click('#v-entry [data-act="pay"][data-v="現金"]');
   });
 
+  await step('紀錄頁改版：篩選按鈕全看得到且 44px；科目＋付款方式可一起篩，顯示符合筆數與合計、可清除；其他紀錄列出收入／調撥，可刪除並還原', async () => {
+    // 先準備一筆收入、一筆調撥（直接寫假試算表，像是之前用 App 記的）
+    g.nextRequest(); g.call('addIncome_', { date: '2026-11-15', type: '其他收入', amount: 321, note: '測試代墊款' });
+    g.nextRequest(); g.call('transferBudget_', { y: 2026, m: 11, from: '食物', to: '娛樂', amount: 77 });
+    const inc = g.book(2026).getSheetByName('收入'), fInc = inc.cell(9, 12).f;
+    await page.click('nav [data-view="records"]'); await page.locator('#v-records .rfil').first().waitFor();
+    await page.evaluate(() => { S.recCache = {}; S.recLogs = {}; }); await page.click('#v-records [data-act="rc-prev"]'); await page.click('#v-records [data-act="rc-next"]');
+    await page.locator('#v-records .rfil').first().waitFor();
+    const m = await page.evaluate(() => [...document.querySelectorAll('#v-records .rfil .chip, #v-records [data-act="bill"], #v-records [data-act="invoice"]')].map(b => { const r = b.getBoundingClientRect(); return { t: b.textContent, h: r.height, inside: r.left >= 0 && r.right <= innerWidth }; }));
+    assert.equal(m.length, 15); assert.ok(m.every(x => x.h >= 44 && x.inside), '篩選與對帳按鈕都要在畫面內且 44px：' + JSON.stringify(m.filter(x => x.h < 44 || !x.inside)));
+    // 食物＋現金
+    await page.click('#v-records [data-act="filter"][data-v="食物"]');
+    await page.click('#v-records [data-act="rpay"][data-v="現金"]');
+    g.nextRequest(); const rec = g.call('getRecords_', 2026, 11);
+    const want = rec.rows.filter(r => r.cat === '食物' && r.pay === '現金');
+    const sumText = await page.locator('#v-records .rsum').innerText();
+    assert.match(sumText, new RegExp('符合 ' + want.length + ' 筆｜\\$' + want.reduce((a, r) => a + r.amount, 0).toLocaleString('en-US')));
+    assert.equal(await page.locator('#v-records .li[data-act="edit"]').count(), want.length);
+    assert.equal(await page.locator('#v-records .li[data-act="edit"] .chev').count(), want.length, '每筆都有 ›');
+    await page.click('#v-records [data-act="rclear"]');
+    assert.equal(await page.locator('#v-records .rsum').count(), 0, '清除後不再顯示符合合計');
+    assert.equal(await page.locator('#v-records .li[data-act="edit"]').count(), rec.rows.length);
+    // 其他紀錄
+    await page.click('#v-records [data-act="rpay"][data-v="其他紀錄"]');
+    await page.waitForFunction(() => /測試代墊款/.test(document.getElementById('v-records').innerText));
+    assert.equal(await page.locator('#v-records [data-act="filter"]').count(), 0, '其他紀錄不顯示科目篩選');
+    const txt = await page.locator('#v-records').innerText();
+    assert.match(txt, /收入[\s\S]*\+\$321/); assert.match(txt, /食物 → 娛樂/);
+    await shot('28-紀錄頁其他紀錄');
+    const incRow = await page.locator('#v-records .li', { hasText: '測試代墊款' }).locator('[data-act="logdel"]');
+    await incRow.click();
+    await toastHas(/已刪除紀錄/);
+    g.nextRequest(); assert.equal(inc.cell(9, 12).f, fInc.replace(/\+321$/, ''), '刪除收入後收入表還原');
+    await page.waitForFunction(() => !/測試代墊款/.test(document.getElementById('v-records').innerText));
+    await page.locator('#v-records .li', { hasText: '食物 → 娛樂' }).locator('[data-act="logdel"]').click();
+    await toastHas(/已刪除紀錄/);
+    g.nextRequest(); assert.equal(g.call('transfersFor_', 2026, 11).length, 0);
+    await page.click('#v-records [data-act="rpay"][data-v="全部"]');
+    await page.click('nav [data-view="entry"]');
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
