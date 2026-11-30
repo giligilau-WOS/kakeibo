@@ -106,6 +106,13 @@ html[data-theme="dark"] .seg.ecb.on{background:#A88BE0;color:#0B1016}
 .amt-e{color:#6B4FA0;font-weight:700} html[data-theme="dark"] .amt-e{color:#CDB9F2}
 .entry.pre-mode{--main:var(--green);--soft:var(--greenSoft);--tint:var(--greenInk);--onMain:#FFFFFF}
 html[data-theme="dark"] .entry.pre-mode{--onMain:#0B1016}
+.entry.inc-mode{--main:#0F766E;--soft:#E6F4F1;--tint:#0B5A54;--onMain:#FFFFFF}
+html[data-theme="dark"] .entry.inc-mode{--main:#2DD4BF;--soft:#12302C;--tint:#99F6E4;--onMain:#0B1016}
+.seg.incb.on{border:none;background:#0F766E;color:#FFFFFF;font-weight:700}
+html[data-theme="dark"] .seg.incb.on{background:#2DD4BF;color:#0B1016}
+.inclist{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.inclist .r{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:12px;padding:6px 6px 6px 12px;font-size:14px}
+.inclist .r span{flex:1;min-width:0}
 .seg.preb.on{border:none;background:var(--green);color:var(--onMain);font-weight:700}
 html[data-theme="dark"] .seg.preb.on{color:#0B1016}
 .ppgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -236,9 +243,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.11.30-1200';
+const APP_VERSION = '2026.11.30-1400';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.11.24-1200';
+const NEED_BACKEND = '2026.11.30-1400';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recSearch: '', assetYM: null,
@@ -528,6 +535,7 @@ function renderEntry() {
   const pre = E.pay === '預扣';
   el.classList.toggle('card-mode', E.pay === '信用卡');
   el.classList.toggle('pre-mode', pre);
+  el.classList.toggle('inc-mode', E.pay === '收入');
   el.classList.toggle('ecard-mode', E.pay === '一卡通');
   const isToday = E.date === f.today;
   const leftTxt = S.dash ? '$' + fmt(S.dash.left) : '…';
@@ -535,12 +543,14 @@ function renderEntry() {
   if (S.queue && S.queue.length) h += '<div class="qbar">' + S.queue.length + ' 筆離線記帳等待上傳<button class="chip" data-act="flush" style="height:32px">立即上傳</button></div>';
   h += '<div class="row"><div class="col"><span class="sub">' + (S.dash ? S.dash.y + '年' + S.dash.m + '月｜' : '') + '本月還能花</span><span style="font-size:20px;font-weight:700">' + leftTxt + '</span></div>' +
     '<div style="display:flex;gap:6px;align-items:center">' + themeBtn(44) + '<button class="datebtn ' + (isToday ? '' : 'past') + '" data-act="date">' + (isToday ? '今天 ' : '補記 ') + md(E.date) + '（' + wk(E.date) + '）</button></div></div>';
-  h += '<div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px;gap:6px">' +
+  h += '<div class="grid3" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:12px;gap:6px">' +
     '<button class="seg cash ' + (E.pay === '現金' ? 'on' : '') + '" data-act="pay" data-v="現金">現金</button>' +
     '<button class="seg cardb ' + (E.pay === '信用卡' ? 'on' : '') + '" data-act="pay" data-v="信用卡">信用卡</button>' +
     '<button class="seg ecb ' + (E.pay === '一卡通' ? 'on' : '') + '" data-act="pay" data-v="一卡通">一卡通</button>' +
-    '<button class="seg preb ' + (pre ? 'on' : '') + '" data-act="pay" data-v="預扣">預扣</button></div>';
+    '<button class="seg preb ' + (pre ? 'on' : '') + '" data-act="pay" data-v="預扣">預扣</button>' +
+    '<button class="seg incb ' + (E.pay === '收入' ? 'on' : '') + '" data-act="pay" data-v="收入">收入</button></div>';
   if (pre) return renderPrepaidEntry(el, h);
+  if (E.pay === '收入') return renderIncomeEntry(el, h);
   const items = f.items[E.cat] || [];
   const bi = catBudgetInfo();
   // 一行摘要（放在下方金額框裡）＋詳細資訊（點摘要展開，放在上方）
@@ -618,6 +628,43 @@ function entryKeypadHTML() {
     return '<button data-act="key" data-v="' + k + '" class="' + (OPS.indexOf(k) >= 0 || k === 'C' ? 'op' : '') + '"' + (k === 'C' ? ' aria-label="清除"' : '') + '>' + k + '</button>';
   }).join('') + '</div>';
 }
+// 收入模式：記到「收入」表那個月的格子；可選一個科目把預算加上去
+function incomesFor(y, m) {
+  S.incCache = S.incCache || {};
+  const k = y + '-' + m;
+  if (S.incCache[k] === undefined) {
+    S.incCache[k] = null;
+    call('incomes', { y: y, m: m }).then(function (d) { S.incCache[k] = d; if (S.e.pay === '收入') renderEntry(); })
+      .catch(function (e) { delete S.incCache[k]; if (S.e.pay === '收入') err(e); });
+  }
+  return S.incCache[k];
+}
+function renderIncomeEntry(el, h) {
+  const E = S.e, y = +E.date.slice(0, 4), m = +E.date.slice(5, 7), d = incomesFor(y, m);
+  const types = d ? d.types : ['其他收入', '股息收入', '不休假獎金'];
+  if (types.indexOf(E.incType) < 0) E.incType = types[0];
+  if (E.incCat === undefined) E.incCat = '';
+  h += '<div class="lbl">收入類別（記到 ' + y + ' 年「收入」表 ' + m + ' 月）</div><div class="cats" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
+    types.map(function (t) { return '<button class="chip ' + (E.incType === t ? 'on' : '') + '" data-act="inctype" data-v="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>';
+  const cats = ['奉獻', '食物', '教育', '油料', '娛樂', '其他'].filter(function (c) { return S.form.cats.indexOf(c) >= 0; });
+  h += '<div class="lbl" style="margin-top:10px">加到科目預算（例如代墊款回來，選原本花掉的科目）</div><div class="cats">' +
+    ['', ].concat(cats).map(function (c) { return '<button class="chip ' + (E.incCat === c ? 'on' : '') + '" data-act="inccat" data-v="' + esc(c) + '">' + (c ? esc(c) : '不加') + '</button>'; }).join('') + '</div>';
+  h += '<label class="flbl">說明<input class="f" id="note" placeholder="例如：主日學代墊款" value="' + esc(E.note || '') + '"></label>';
+  h += '<div class="lbl" style="margin-top:12px">' + m + ' 月 App 記的收入</div>';
+  if (!d) h += '<div class="sub" style="font-size:13px">讀取中…</div>';
+  else if (!d.list.length) h += '<div class="sub" style="font-size:13px">還沒有。之前直接在試算表輸入的收入不會列在這裡。</div>';
+  else h += '<div class="inclist">' + d.list.map(function (x) {
+    return '<div class="r"><span>' + md(x.date) + '｜' + esc(x.type) + (x.note && x.note !== x.type ? '｜' + esc(x.note) : '') + (x.cat ? '｜加到' + esc(x.cat) : '') + '</span><b>$' + fmt(x.amount) + '</b>' +
+      '<button class="chip" data-act="incdel" data-y="' + y + '" data-m="' + m + '" data-row="' + x.row + '" style="height:44px;font-size:13px">刪除</button></div>';
+  }).join('') + '</div>';
+  const line = '收入｜' + esc(E.incType) + (E.incCat ? '｜' + esc(E.incCat) + '預算會增加' : '｜不加到科目預算');
+  h += '<div class="dock"><div class="amount"><div class="bline">' + line + '</div>' +
+    '<div class="amtrow"><div class="expr" style="flex:1;text-align:left;min-height:0">' + esc(exprDisplay(E.amt).small) + '</div><div class="v" style="flex:none">$' + exprDisplay(E.amt).big + '</div>' +
+    '<button class="bsp" data-act="key" data-v="⌫" aria-label="刪除"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11v12H9l-5-6z"/><path d="M13 10l4 4M17 10l-4 4"/></svg></button></div></div>' +
+    entryKeypadHTML() +
+    '<button class="submit" data-act="submit">記一筆收入</button></div>';
+  el.innerHTML = h;
+}
 function renderPrepaidEntry(el, h) {
   const E = S.e, pp = ppFor(E.date, renderEntry);
   if (!pp) { el.innerHTML = h + '<div class="loading">讀取預扣項目…</div>'; return; }
@@ -655,13 +702,21 @@ $('v-entry').addEventListener('click', function (e) {
   const E = S.e, a = b.dataset.act, v = b.dataset.v;
   const keepNote = function () { const n = $('note'); if (n) E.note = n.value; const c = $('customItem'); if (c) E.customText = c.value; };
   keepNote();
-  if (a === 'pay') { if ((v === '預扣') !== (E.pay === '預扣')) { E.amt = ''; E.ppTouched = false; } E.pay = v; }
+  if (a === 'pay') { const grp = function (p) { return p === '預扣' ? 1 : (p === '收入' ? 2 : 0); }; if (grp(v) !== grp(E.pay)) { E.amt = ''; E.ppTouched = false; } E.pay = v; }
   else if (a === 'cat') { E.cat = v; E.item = (S.form.items[v] || [])[0] || v; E.custom = false; E.moreItems = false; }
   else if (a === 'item') E.item = v;
   else if (a === 'custom') E.custom = true;
   else if (a === 'nocustom') E.custom = false;
   else if (a === 'key') { E.amt = pressKey(E.amt, v); E.ppTouched = true; }
   else if (a === 'pp') { E.ppKey = v; E.amt = ''; E.ppTouched = false; }
+  else if (a === 'inctype') E.incType = v;
+  else if (a === 'inccat') E.incCat = v;
+  else if (a === 'incdel') {
+    if (!confirm('刪除這筆收入？收入表那一格和科目預算會一起還原。')) return;
+    b.disabled = true;
+    return call('deleteLog', { y: +b.dataset.y, row: +b.dataset.row }).then(function (r) { toast(r.message); delete S.incCache[b.dataset.y + '-' + b.dataset.m]; afterWrite(); renderEntry(); })
+      .catch(function (er) { b.disabled = false; err(er); });
+  }
   else if (a === 'quick') { const q = S.quickList[+b.dataset.i].d; E.cat = q.cat; E.item = q.item; E.pay = q.pay; E.amt = String(q.amount); E.custom = (S.form.items[q.cat] || []).indexOf(q.item) < 0; E.customText = E.custom ? q.item : ''; toast('已帶入：' + q.item + ' $' + fmt(q.amount) + '，確認後按「記一筆」', 1800); }
   else if (a === 'flush') return flushQueue(true);
   else if (a === 'info') { E.showInfo = !E.showInfo; try { localStorage.setItem('kakeiboInfo', E.showInfo ? '1' : ''); } catch (er) {} }
@@ -728,6 +783,20 @@ function submitEntry() {
   const amt = Math.round(val);
   if (amt <= 0) return toast('請先輸入金額');
   const btn = document.querySelector('#v-entry .submit');
+  if (E.pay === '收入') {
+    btn.disabled = true; btn.textContent = '記錄中…';
+    const y = +E.date.slice(0, 4), m = +E.date.slice(5, 7);
+    const args = { date: E.date, type: E.incType, amount: amt, note: (E.note || '').trim(), cat: E.incCat || '', rid: newRid() };
+    call('addIncome', args).then(function (r) {
+      E.amt = ''; E.note = ''; delete S.incCache[y + '-' + m]; afterWrite(); renderEntry();
+      toast(r.message, 6000, { label: '復原', fn: function () {
+        call('deleteLog', { y: r.y, row: r.row }).then(function (x) { toast('已復原這筆收入'); delete S.incCache[y + '-' + m]; afterWrite(); renderEntry(); }).catch(err);
+      } });
+    }).catch(function (e) {   // 收入不做離線暫存：失敗就保留畫面上的金額，請使用者連線後再按一次
+      err(isNetErr(e) ? new Error('目前離線，收入沒有記錄，連線後再按一次') : e); renderEntry();
+    });
+    return;
+  }
   if (E.pay === '預扣') {
     if (!E.ppKey) return toast('請先選擇預扣項目');
     btn.disabled = true; btn.textContent = '記錄中…';

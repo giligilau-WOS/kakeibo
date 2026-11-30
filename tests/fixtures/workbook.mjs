@@ -55,7 +55,10 @@ export function buildWorkbook2026(g, opt = {}) {
       sh.set(7, 8, budgets.reduce((s, x) => s + x, 0));
       book.readHooks.push((s, rg) => {
         if (s !== sh || rg.r > 14) return;
-        const tw = book.getSheetByName('台銀帳戶(預扣及攤平)'), cash = opt.cut.base + (Number(tw && tw.val(37, 1 + m)) || 0);
+        const tw = book.getSheetByName('台銀帳戶(預扣及攤平)'), inc = book.getSheetByName('收入');
+        // 收入表「其他收入」那格（第 9 列）也算進可支配現金；假試算表不算公式，這裡只認 App 寫的「=數字+數字」
+        const incCell = inc ? inc.cell(9, 1 + m) : { v: '', f: '' }, incAdd = incCell.f ? incCell.f.slice(1).split('+').reduce((a, x) => a + (Number(x) || 0), 0) - (Number(incCell.v) || 0) : 0;
+        const cash = opt.cut.base + (Number(tw && tw.val(37, 1 + m)) || 0) + incAdd;
         sh.set(4, 2, cash);
         cutBudgets(budgets, cash, opt.cut.floors || { 食物: 0, 娛樂: 0, 其他: 0 }).forEach((b, i) => sh.set(8, 2 + i, b));
       });
@@ -90,7 +93,13 @@ export function buildWorkbook2026(g, opt = {}) {
   for (let m = 1; m <= 12; m++) { tw.set(4, 16 + m, 60000); tw.set(7, 1 + m, 80000 + m * 1000); tw.set(37, 1 + m, 0); }
   buildCardSheets(g);
   // 其他會被讀到的表
-  book.sheet('收入'); book.sheet('總表'); book.sheet('滿月記帳'); book.sheet('永豐銀行準備金定期定額'); book.sheet('郵局優存帳戶');
+  // 收入表：版面照 2026 真實試算表（A 欄標題、第 2 列總計、B:M＝1～12 月），金額虛構
+  const inc = book.sheet('收入');
+  [[3, '月份'], [4, '薪資'], [5, '年終獎金'], [6, '考績獎金'], [7, '不休假獎金'], [8, '股息收入'], [9, '其他收入（獎金、補助等）'], [10, '上年度結餘']].forEach(([r, t]) => inc.set(r, 1, t));
+  for (let m = 1; m <= 12; m++) inc.set(4, 1 + m, 50000);
+  inc.put(9, 11, { v: 900, f: '=400+500' }); inc.put(9, 12, { v: 300, f: '=300' });   // 10 月、11 月已有使用者手動輸入的公式
+  inc.notes.set('9,12', '代墊款 300');
+  book.sheet('總表'); book.sheet('滿月記帳'); book.sheet('永豐銀行準備金定期定額'); book.sheet('郵局優存帳戶');
   // 一卡通、試算表升級旗標（ensureSchema2_ 只跑一次；測試裡視為已升級）
   g.props.set('SCHEMA2_2026', '2026-11-01 00:00');
   if (opt.ecard !== false) g.props.set('ECARD', JSON.stringify({ bal: 320, date: '2026-11-01', seen: [] }));

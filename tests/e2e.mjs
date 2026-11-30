@@ -527,6 +527,41 @@ try {
     await page.fill('#note', ''); await page.locator('#note').blur();
   });
 
+  await step('收入：記一筆其他收入 500 加到「其他」→ 收入表那格加上 +500、其他預算多 500；清單看得到；按復原後全部回到原狀；刪除也一樣', async () => {
+    const inc = g.book(2026).getSheetByName('收入'), f0 = inc.cell(9, 12).f, note0 = inc.getRange(9, 12).getNote();
+    g.nextRequest(); const b0 = g.call('readTopRaw_', 2026, 11).cats.find(c => c.name === '其他').budget;
+    await page.click('#v-entry [data-act="pay"][data-v="收入"]');
+    await page.locator('#v-entry .inclist, #v-entry [data-act="inctype"]').first().waitFor();
+    await page.click('#v-entry [data-act="inctype"][data-v="其他收入"]');
+    await page.click('#v-entry [data-act="inccat"][data-v="其他"]');
+    await page.fill('#note', '主日學代墊款'); await page.locator('#note').blur();
+    for (const k of ['5', '0', '0']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+    assert.match(await page.locator('#v-entry .bline').innerText(), /收入｜其他收入｜其他預算會增加/);
+    await shot('25-記收入');
+    await page.click('#v-entry .submit');
+    await toastHas(/已記錄收入 11\/18 主日學代墊款 \$500，其他預算 \+\$500/);
+    assert.equal(lastCall('addIncome').args.cat, '其他');
+    g.nextRequest();
+    assert.equal(inc.cell(9, 12).f, f0 + '+500');
+    assert.equal(g.call('readTopRaw_', 2026, 11).cats.find(c => c.name === '其他').budget, b0 + 500);
+    await page.waitForFunction(() => /主日學代墊款/.test(document.querySelector('#v-entry .inclist') ? document.querySelector('#v-entry .inclist').innerText : ''));
+    await page.click('#toast .tact');
+    await toastHas(/已復原這筆收入/);
+    g.nextRequest();
+    assert.equal(inc.cell(9, 12).f, f0); assert.equal(inc.getRange(9, 12).getNote(), note0);
+    assert.equal(g.call('readTopRaw_', 2026, 11).cats.find(c => c.name === '其他').budget, b0);
+    // 再記一筆（不加科目），從清單刪除
+    for (const k of ['3', '2']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+    await page.click('#v-entry [data-act="inccat"][data-v=""]');
+    await page.click('#v-entry .submit');
+    await toastHas(/已記錄收入 11\/18 其他收入 \$32/);
+    await page.locator('#v-entry [data-act="incdel"]').waitFor();
+    await page.click('#v-entry [data-act="incdel"]');
+    await toastHas(/已刪除紀錄/);
+    g.nextRequest(); assert.equal(inc.cell(9, 12).f, f0);
+    await page.click('#v-entry [data-act="pay"][data-v="現金"]');
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;

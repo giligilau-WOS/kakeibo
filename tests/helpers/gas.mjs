@@ -66,7 +66,8 @@ class FakeRange {
   // 假實作不計算公式：公式存起來，值保持原樣
   setFormula(f) { this.each((r, c) => this.sh.put(r, c, { v: this.sh.cell(r, c).v, f })); return this; }
   clearContent() { this.each((r, c) => this.sh.put(r, c, { v: '', f: '' })); this.sh.book.afterWrite(this.sh); return this; }
-  setNote(n) { this.sh.notes.set(this.r + ',' + this.c, n); return this; }
+  setNote(n) { if (n) this.sh.notes.set(this.r + ',' + this.c, n); else this.sh.notes.delete(this.r + ',' + this.c); return this; }
+  getNote() { return this.sh.notes.get(this.r + ',' + this.c) || ''; }
   setFontWeight() { return this; } setBackground() { return this; } setNumberFormat() { return this; } setDataValidation() { return this; }
 }
 export class FakeBook {

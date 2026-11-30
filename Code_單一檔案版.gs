@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.11.24-1200';
+const BACKEND_VERSION = '2026.11.30-1400';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -177,7 +177,7 @@ function api(k, method, args) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true };
+const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true };
 const RID_KEEP = 200;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -245,6 +245,8 @@ function route_(method, args) {
     case 'borrow': return borrowEnvelope_(args);
     case 'repay': return repayBorrow_(args);
     case 'lifePay': return lifePay_(args);
+    case 'addIncome': return addIncome_(args);
+    case 'incomes': return getIncomes_(+args.y, +args.m);
     case 'lifeSetup': return setupLife_(+args.y, args.monthly);
     case 'lifeUndo': return undoLife_(+args.y);
     case 'efSetup': return setupEf_(+args.y);
@@ -1120,6 +1122,7 @@ function deleteLog_(y, row) {
   if (row < 2 || row > sh.getLastRow()) throw new Error('紀錄不存在');
   const r = readLog_(+y).filter(function (x) { return x.row === row; })[0];
   if (r && r.type === '繳費' && r.data) replayPrepaid_(+y, sh, r);   // 還原攤平表
+  if (r && r.type === INCOME_LOG) undoIncomeCell_(+y, r);   // 還原收入表那一格（之後又有修改就擋下）
   if (r && r.type === LIFE_LOG && LIFE[+y]) { const L = LIFE[+y]; addBorrowCell_(+y, r.m, { sheet: L.sheet, row: L.payRow, col0: L.col0 }, -r.amount); }   // 還原生活備用支付
   if (r && (r.type === EF_LOG || r.type === EF_REPAY_LOG) && EFUSE[+y]) { const E = EFUSE[+y]; addBorrowCell_(+y, r.m, { sheet: E.sheet, row: E.row, col0: E.col0 }, r.type === EF_LOG ? -r.amount : r.amount); }   // 還原備用金動用／補回
   sh.deleteRow(row);
@@ -1863,8 +1866,9 @@ function borrowEnvelope_(a) {
 // 新紀錄有 deltas：把公式自動補回的金額從原科目扣掉，借入金額全部加到選的科目。
 // 舊紀錄（沒有 deltas）維持舊算法：只把 extra 加到選的科目。
 function borrowExtra_(y, m) {
-  return readLog_(y).filter(function (l) { return (l.type === '調用' || l.type === LIFE_LOG || l.type === EF_LOG) && l.m === m; }).map(function (l) {
+  return readLog_(y).filter(function (l) { return (l.type === '調用' || l.type === LIFE_LOG || l.type === EF_LOG || l.type === INCOME_LOG) && l.m === m; }).map(function (l) {
     let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {}
+    if (l.type === INCOME_LOG && CATS.indexOf(d.cat) < 0) return null;   // 收入沒選科目：只算收入，不調整科目預算
     const cat = d.cat || l.note, adj = {};
     if (d.deltas && typeof d.deltas === 'object') {
       let sum = 0;
@@ -1874,7 +1878,7 @@ function borrowExtra_(y, m) {
     }
     adj[cat] = num_(d.extra);
     return { cat: cat, adj: adj, extra: num_(d.extra) };
-  });
+  }).filter(function (b) { return b; });
 }
 function repayBorrow_(a) {
   const t = parseDate_(todayStr_()), y = t.y, m = t.m;
@@ -2037,6 +2041,61 @@ function 啟用緊急備用金動用() { Logger.log(setupEf_(2027).message); }
 function 還原緊急備用金動用() { Logger.log(undoEf_(2027).message); }
 function 建立生活備用信封() { Logger.log(setupLife_(2027).message); }
 function 還原生活備用信封() { Logger.log(undoLife_(2027).message); }
+// ---- 收入（App 記到「收入」表那個月的格子）----
+// 照使用者原本的習慣：格子是公式時在後面加「+金額」（例如 =1732 → =1732+500），說明附加到儲存格備註。
+// 每筆記在 App紀錄（類型「收入」），存改動前的公式／值／備註，刪除時還原；之後同一格又有修改就不准刪（避免蓋掉較新的收入）。
+// 選了科目（cat）：收入會讓可支配現金變多、試算表公式可能自動補回被刪減的科目，做法同調用：記下 deltas，App 顯示時把錢全部算到選的科目。
+const INCOME_LOG = '收入';
+const INCOME_TYPES = [['其他收入', /^其他收入/], ['股息收入', /^股息/], ['不休假獎金', /^不休假/]];
+function incomeRow_(y, type) {
+  const t = INCOME_TYPES.filter(function (x) { return x[0] === type; })[0];
+  if (!t) throw new Error('不認得的收入類別：' + type);
+  const sh = ss_(y) && ss_(y).getSheetByName('收入');
+  if (!sh) throw new Error(y + ' 年的試算表沒有「收入」工作表');
+  const a = sh.getRange(1, 1, 30, 1).getValues();
+  for (let i = 0; i < a.length; i++) if (t[1].test(String(a[i][0] || '').trim())) return { sh: sh, row: i + 1 };
+  throw new Error(y + ' 年「收入」表找不到「' + type + '」那一列，沒有寫入');
+}
+function addIncome_(a) {
+  const amt = Math.round(num_(a.amount)), dt = String(a.date || todayStr_()), p = parseDate_(dt), y = p.y, m = p.m;
+  if (!amt || amt <= 0) throw new Error('請輸入收入金額');
+  if (!(m >= 1 && m <= 12) || !ss_(y)) throw new Error('沒有 ' + y + ' 年的試算表');
+  const type = a.type || '其他收入', loc = incomeRow_(y, type), cell = loc.sh.getRange(loc.row, 1 + m);
+  const prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue(), prevNote = cell.getNote() || '';
+  const base = prevF || (num_(prevV) ? '=' + num_(prevV) : '');
+  const after = base ? base + '+' + amt : '=' + amt;
+  const what = String(a.note || '').trim() || type;
+  const note = (prevNote ? prevNote + '\n' : '') + m + '/' + p.d + ' ' + what + ' ' + amt;
+  const cat = CATS.indexOf(a.cat) >= 0 ? a.cat : '';
+  const b0 = cat && ss_(y).getSheetByName(y + '年' + m + '月') ? readTopRaw_(y, m) : null;   // 沒有月表（例如明年還沒建）就只記收入
+  cell.setFormula(after); cell.setNote(note);
+  SpreadsheetApp.flush(); bumpVer_();
+  const data = { sheet: '收入', row: loc.row, col: 1 + m, prevF: prevF, prevV: prevV, prevNote: prevNote, after: after, cat: cat };
+  if (b0) {
+    const b1 = readTopRaw_(y, m), deltas = {}; let absorbed = 0;
+    CATS.forEach(function (c, i) { const d = Math.round(b1.cats[i].budget - b0.cats[i].budget); if (d) { deltas[c] = d; absorbed += d; } });
+    data.deltas = deltas; data.absorbed = absorbed; data.extra = amt - absorbed;
+  }
+  appendLog_(y, { type: INCOME_LOG, date: dt, m: m, name: type, amount: amt, acct: '收入', target: '收入!' + String.fromCharCode(65 + m) + loc.row, note: what, data: JSON.stringify(data) });
+  const logRow = logSheet_(y).getLastRow();
+  return { ok: true, y: y, row: logRow, message: '已記錄收入 ' + m + '/' + p.d + ' ' + what + ' $' + fmt_(amt) + (cat ? '，' + cat + '預算 +$' + fmt_(amt) : '') };
+}
+function undoIncomeCell_(y, r) {
+  let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (e) {}
+  if (!d.row || !d.col) return;
+  const sh = ss_(y).getSheetByName(d.sheet || '收入'), cell = sh.getRange(d.row, d.col);
+  if ((cell.getFormula() || '') !== d.after) throw new Error('收入表這一格在這筆之後又改過（' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的收入，或直接到試算表修改');
+  if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
+  cell.setNote(d.prevNote || '');
+}
+function getIncomes_(y, m) {
+  if (!ss_(y)) return { y: y, m: m, types: INCOME_TYPES.map(function (x) { return x[0]; }), list: [] };
+  const list = readLog_(y).filter(function (l) { return l.type === INCOME_LOG && l.m === m; }).map(function (l) {
+    let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {}
+    return { row: l.row, date: l.date, type: l.name, amount: l.amount, note: l.note, cat: d.cat || '' };
+  });
+  return { y: y, m: m, types: INCOME_TYPES.map(function (x) { return x[0]; }), list: list };
+}
 function lifePay_(a) {
   const t = parseDate_(todayStr_()), y = t.y, m = t.m, amt = Math.round(num_(a.amount));
   const L = LIFE[y];
