@@ -780,6 +780,38 @@ try {
     await c2.close();
   });
 
+  await step('固定訂閱改版：顯示下一期、每筆有 ›、沒扣款的用 44px 按鈕展開；編輯視窗是月曆並即時預覽會改哪幾個月', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler); p2.on('dialog', d => d.dismiss());
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.evaluate(() => openSubs()); await p2.locator('#v-subs [data-sb="edit"]').first().waitFor();
+    const d = await p2.evaluate(() => ({ m: S.subs.m, totals: S.subs.totals, on: S.subs.rows.filter(r => r.values[S.subs.m - 1]).length, off: S.subs.rows.filter(r => !r.values[S.subs.m - 1]).length }));
+    const txt = await p2.locator('#v-subs').innerText();
+    assert.match(txt, new RegExp('下一期（' + (d.m + 1) + ' 月 6 日帳單）\\$' + d.totals[d.m].toLocaleString('en-US')));
+    assert.equal(await p2.locator('#v-subs [data-sb="edit"] .chev').count(), d.on, '每筆都有 ›');
+    const tg = await p2.locator('#v-subs [data-sb="offtoggle"]').boundingBox(); assert.ok(tg.height >= 44);
+    await p2.click('#v-subs [data-sb="offtoggle"]');
+    assert.equal(await p2.locator('#v-subs [data-sb="edit"]').count(), d.on + d.off, '展開後列出沒扣款的');
+    const small = await p2.evaluate(() => [...document.querySelectorAll('#v-subs button')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim()));
+    assert.deepEqual(small, [], '按鈕至少 44px');
+    // 編輯：月曆＋預覽
+    const name = await p2.evaluate(() => S.subs.rows.find(r => r.values[S.subs.m - 1]).name);
+    await p2.click('#v-subs [data-sb="edit"][data-n="' + name + '"]');
+    await p2.locator('#modalBox .mgrid').waitFor();
+    assert.equal(await p2.locator('#modalBox .mgrid > div').count(), 12, '12 個月的月曆');
+    assert.equal(await p2.locator('#modalBox .mgrid .chg').count(), 0, '還沒改之前沒有標色');
+    const minFrom = await p2.evaluate(() => S.subs.minFrom);
+    await p2.fill('#sbAmt', '999');
+    await p2.selectOption('#sbFrom', String(minFrom));
+    const chg = await p2.locator('#modalBox .mgrid .chg').count();
+    assert.equal(chg, 13 - minFrom, '從 ' + minFrom + ' 月起到 12 月都標成新金額');
+    assert.match(await p2.locator('#sbSum').innerText(), new RegExp('會改 ' + minFrom + '～12 月，共 ' + (13 - minFrom) + ' 期'));
+    await p2.screenshot({ path: join(OUT, '36-訂閱編輯預覽.png') });
+    await p2.click('[data-se="cancel"]');
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
