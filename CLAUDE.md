@@ -22,6 +22,7 @@
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |
 | `REVIEW.md` | Code review 規範與依 diff 觸發的檢查表 |
 | `.claude/skills/verify/` | 提交前驗證技能（`/verify`） |
+| `.claude/skills/ui-ux-pro-max/` | 外部 UI/UX 設計技能（MIT，來源見資料夾內 `SOURCE.txt`），改介面時參考；原樣複製，更新時整個資料夾換新，不要在裡面改 |
 
 **使用者只用 GitHub 版前端（`index.html`）。** `.gs` 裡的 `APP_HTML` 是舊的 Apps Script 網頁版，已不維護：改 UI 只改 `index.html`，不需要同步 `APP_HTML`，除非使用者明確要求。
 

@@ -1,0 +1,1 @@
+來源：https://github.com/nextlevelbuilder/ui-ux-pro-max-skill（commit 8dcc92c，2026-11-30 複製，內容未修改；省略 scripts/tests）
