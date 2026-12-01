@@ -1069,6 +1069,45 @@ try {
     await c3.close();
   });
 
+  await step('深色模式：記帳、今日、圖表、紀錄、資產與彈出視窗，所有文字對比都達標（一般字 4.5:1、大字 3:1）', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, colorScheme: 'dark' });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); localStorage.setItem('kakeiboTheme', 'dark'); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler); p2.on('dialog', d => d.dismiss());
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    const audit = sel => p2.evaluate(sel => {
+      const parse = c => { const m = String(c).match(/rgba?\(([^)]+)\)/); if (!m) return null; const a = m[1].split(',').map(parseFloat); return { r: a[0], g: a[1], b: a[2], a: a.length > 3 ? a[3] : 1 }; };
+      const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+      const blend = (t, b) => ({ r: t.r * t.a + b.r * (1 - t.a), g: t.g * t.a + b.g * (1 - t.a), b: t.b * t.a + b.b * (1 - t.a), a: 1 });
+      const bgOf = el => { const st = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c && c.a > 0) { st.push(c); if (c.a >= 0.99) break; } } let base = st.length && st[st.length - 1].a >= 0.99 ? st.pop() : parse(getComputedStyle(document.body).backgroundColor); while (st.length) base = blend(st.pop(), base); return base; };
+      const op = el => { let o = 1; for (let e = el; e; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
+      const bad = [], w = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT); let n;
+      while ((n = w.nextNode())) {
+        const t = n.textContent.trim(), el = n.parentElement; if (!t || !el) continue;
+        const r = el.getBoundingClientRect(); if (!r.width || !r.height || el.closest('[hidden],button[disabled],.past')) continue;
+        const cs = getComputedStyle(el), svg = el instanceof SVGElement; let fg = parse(svg ? cs.fill : cs.color); if (!fg) continue;
+        const bg = bgOf(svg ? el.ownerSVGElement : el); if (fg.a < 1) fg = blend(fg, bg); const o = op(el); if (o < 1) fg = blend({ ...fg, a: o }, bg);
+        const fs = parseFloat(cs.fontSize) * (svg ? el.ownerSVGElement.getBoundingClientRect().width / (el.ownerSVGElement.viewBox.baseVal.width || 1) : 1);
+        const x = lum(fg), y = lum(bg), c = (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05), need = fs >= 18.66 || (fs >= 14 && +cs.fontWeight >= 700) ? 3 : 4.5;
+        if (c < need) bad.push(t.slice(0, 16) + ' ' + c.toFixed(2));
+      }
+      return [...new Set(bad)];
+    }, sel);
+    const pages = [
+      ['記帳（超支）', async () => { for (let k = 0; k < 4; k++) await p2.click('#v-entry .keys [data-v="9"]'); }, '#v-entry'],
+      ['記帳（信用卡）', async () => { await p2.click('#v-entry [data-act="pay"][data-v="信用卡"]'); }, '#v-entry'],
+      ['今日', async () => { await p2.evaluate(() => { S.e.amt = ''; }); await p2.click('nav [data-view="today"]'); await p2.locator('#v-today .verse').waitFor(); }, '#v-today'],
+      ['圖表', async () => { await p2.click('nav [data-view="charts"]'); await p2.locator('#chartbox svg').waitFor(); await p2.click('.ctabs [data-v="1"]'); }, '#v-charts'],
+      ['紀錄', async () => { await p2.click('nav [data-view="records"]'); await p2.locator('#v-records .rfil').first().waitFor(); }, '#v-records'],
+      ['資產', async () => { await p2.click('nav [data-view="assets"]'); await p2.locator('#v-assets .tools').waitFor(); }, '#v-assets'],
+      ['月底結帳視窗', async () => { await p2.evaluate(() => openClose(2026, 11)); await p2.locator('#modalBox .clitem').first().waitFor(); }, '#modalBox'],
+    ];
+    const fails = [];
+    for (const [name, go, sel] of pages) { await go(); const b = await audit(sel); if (b.length) fails.push(name + '：' + b.join('、')); }
+    await p2.screenshot({ path: join(OUT, '42-深色模式.png') });
+    assert.deepEqual(fails, [], '深色模式對比不足');
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
