@@ -233,9 +233,22 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
   aside#v-entry{display:block!important;height:100%;overflow-y:auto;background:var(--card);border-left:1px solid var(--line)}
   aside#v-entry .keys button{background:var(--bg)}
   aside#v-entry .dock{background:var(--card)}
+  aside#v-entry .seg{font-size:14px;padding:0 2px}   /* 寬版右欄比較窄：「信用卡」「一卡通」不要被折成兩行 */
   .wide-only{display:block!important}
 }
 .wide-only{display:none}
+/* iPhone 橫向時瀏海在左右兩側：內容不要被蓋住 */
+.view{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+/* 手機橫向（畫面很矮）：記帳頁改左右兩欄，右欄是金額＋數字鍵＋記一筆，固定在上方；原本的固定區會蓋住整個畫面 */
+@media (orientation:landscape) and (max-height:520px) and (max-width:999px){
+  aside#v-entry.view.active{padding-right:calc(46% + 12px)}
+  aside#v-entry.view.active>.dock{position:fixed;top:calc(12px + env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));width:calc(46% - 12px);margin:0;padding:0;overflow-y:auto;box-shadow:none;background:transparent}
+  .dock .amount{padding:4px 10px 4px 12px;margin-bottom:6px}
+  .dock .amount .v{font-size:26px}
+  .dock .keys{gap:5px}
+  .dock .keys button{height:40px}
+  .dock .submit{margin-top:6px;height:46px}
+}
 .nav-theme{display:none}
 @media (min-width:1000px){nav#nav .nav-theme{display:flex}}
 .chartbox{position:relative;height:260px;overflow:hidden;touch-action:pan-y;border-radius:12px;background:var(--card)}
@@ -256,7 +269,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 .tool{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-size:15px;font-weight:600;text-align:left}
 .tool svg{color:var(--green);flex-shrink:0}
 .ctabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
-.ctabs .chip{padding:0 6px;font-size:14px;width:100%;background:var(--bg)}
+.ctabs .chip{padding:0 6px;font-size:14px;width:100%;background:var(--bg);white-space:normal;line-height:1.2}
 .ctabs .chip.on{background:var(--main,var(--blue))}
 .catrow{display:flex;flex-direction:column;gap:6px;width:100%;border:none;background:none;padding:10px 0;color:var(--ink);text-align:left;border-top:1px solid var(--chip)}
 .catrow:first-child{border-top:none}
@@ -300,7 +313,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-1100';
+const APP_VERSION = '2026.12.01-1230';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();

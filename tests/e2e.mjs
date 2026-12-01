@@ -1128,6 +1128,45 @@ try {
     await c2.close();
   });
 
+  await step('橫向與平板：手機橫向記帳頁每個按鈕都點得到、能記一筆；iPad 與電腦沒有橫向捲動、文字不被切掉', async () => {
+    const open = async vp => { const c = await browser.newContext({ viewport: vp, hasTouch: true }); await c.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL); const pg = await c.newPage(); await pg.route('**/*', handler); await pg.goto(BASE + '/index.html'); await pg.locator('#v-entry .submit').waitFor(); return { c, pg }; };
+    // 手機橫向：上方按鈕沒被固定區蓋住（點下去的位置就是按鈕本身）
+    const L = await open({ width: 874, height: 402 });
+    const cover = await L.pg.evaluate(() => [...document.querySelectorAll('#v-entry .seg, #v-entry [data-act="cat"], #v-entry .dock .keys button, #v-entry .dock .submit')].filter(b => {
+      const r = b.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= innerHeight) return false;   // 要往下捲才看到的不算
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, innerHeight - r.top - 2)); return !(e && (e === b || b.contains(e)));
+    }).map(b => b.textContent.trim()));
+    assert.deepEqual(cover, [], '手機橫向時被蓋住的按鈕');
+    const sb = await L.pg.evaluate(() => { const r = document.querySelector('#v-entry .dock .submit').getBoundingClientRect(), n = document.getElementById('nav').getBoundingClientRect(); return { bottom: r.bottom, nav: n.top }; });
+    assert.ok(sb.bottom <= sb.nav + 1, '「記一筆」要在底部導覽列上方');
+    const before = ledgerCount();
+    await L.pg.click('#v-entry [data-act="pay"][data-v="信用卡"]');
+    await L.pg.click('#v-entry [data-act="cat"][data-v="油料"]');
+    for (const k of ['4', '2']) await L.pg.click('#v-entry .keys [data-v="' + k + '"]');
+    await L.pg.click('#v-entry .dock .submit');
+    await L.pg.waitForFunction(() => /已記錄/.test(document.getElementById('toast').textContent));
+    g.nextRequest(); assert.equal(ledgerCount(), before + 1, '手機橫向可以記一筆');
+    assert.equal(lastCall('add').args.amount, 42); assert.equal(lastCall('add').args.pay, '信用卡');
+    await L.pg.screenshot({ path: join(OUT, '44-手機橫向記帳.png') });
+    await L.c.close();
+    // iPad／電腦：沒有橫向捲動、分頁與付款方式文字不被切掉
+    for (const vp of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }, { width: 1440, height: 900 }]) {
+      const T = await open(vp);
+      for (const [view, sel] of [['today', '#v-today'], ['charts', '#v-charts'], ['records', '#v-records'], ['assets', '#v-assets']]) {
+        await T.pg.click('nav [data-view="' + view + '"]'); await T.pg.waitForTimeout(400);
+        const m = await T.pg.evaluate(sel => ({ h: document.scrollingElement.scrollWidth - innerWidth,
+          clip: [...document.querySelectorAll(sel + ' button, #v-entry .seg')].filter(b => b.getBoundingClientRect().width && (b.scrollWidth > b.clientWidth + 2 || b.scrollHeight > b.clientHeight + 2)).map(b => b.textContent.trim()) }), sel);
+        assert.ok(m.h <= 1, vp.width + '×' + vp.height + ' ' + view + ' 有橫向捲動 ' + m.h);
+        assert.deepEqual(m.clip, [], vp.width + '×' + vp.height + ' ' + view + ' 文字被切掉');
+      }
+      if (vp.width >= 1000) {   // 寬版右欄的付款方式只有一行
+        const lines = await T.pg.evaluate(() => [...document.querySelectorAll('#v-entry .seg')].map(b => { const rg = document.createRange(); rg.selectNodeContents(b); return rg.getClientRects().length; }));
+        assert.ok(lines.every(n => n === 1), '寬版付款方式不能折行：' + lines);
+      }
+      await T.c.close();
+    }
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
