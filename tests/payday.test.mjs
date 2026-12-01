@@ -3,7 +3,7 @@ process.env.TZ = 'Asia/Taipei';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGas, rng, RUNS } from './helpers/gas.mjs';
-import { buildWorkbook2026, SUBS_2026 } from './fixtures/workbook.mjs';
+import { buildWorkbook2026, buildWorkbook2027, SUBS_2026 } from './fixtures/workbook.mjs';
 
 const N = Math.max(80, Math.floor(RUNS / 4));
 function fresh(seed, now) {
@@ -201,4 +201,51 @@ test('圈存：同一個請求送兩次（逾時重送）只加一次', () => {
   g.call('api', 't', 'circle', { y: 2026, m: 11, amount: 200, rid: 'r-circle-1' }); g.nextRequest();
   assert.equal(Number(wb.month(11).val(4, 14)), before + 200);
   assert.equal(logs(g, '圈存').length, 1);
+});
+
+test('發薪日台銀拆兩筆：房貸 → 台銀房貸戶、其餘 → 台銀 B 帳戶，兩筆加起來＝原本轉台銀的總額；房貸照台銀預留表「房貸」那一列', () => {
+  for (let i = 0; i < N; i++) {
+    const R = rng(24000 + i), { g, wb } = payWorkbook(24000 + i);
+    const tw = g.book(2026).getSheetByName('台銀帳戶(預扣及攤平)');
+    const loanRow = [...Array(40).keys()].map(k => k + 1).find(r => String(tw.val(r, 16)).trim() === '房貸');
+    assert.ok(loanRow, '假試算表要有「房貸」標題');
+    const loan = R.int(0, 40000), total = R.int(0, 60000);
+    tw.set(loanRow, 16 + 12, loan); wb.month(12).set(2, 4, total); g.nextRequest();
+    const list = g.call('getAllocation_', 2026, 12).list, get = k => (list.find(x => x.key === k) || { amount: 0 }).amount;
+    assert.equal(get('twLoan'), Math.min(loan, total), '房貸戶＝房貸預留，不超過總額');
+    assert.equal(get('twLoan') + get('twB'), total, '兩筆加起來＝月表 D2');
+    assert.ok(!list.some(x => x.key === '郵局日常戶>台銀 B 帳戶'), '不再出現合併的那一筆');
+    if (get('twLoan')) assert.equal(list.find(x => x.key === 'twLoan').to, '台銀房貸戶');
+    if (get('twB')) assert.equal(list.find(x => x.key === 'twB').to, '台銀 B 帳戶');
+  }
+  // 找不到「房貸」標題：全部歸 B 帳戶，總額不變
+  const { g } = payWorkbook(5), tw = g.book(2026).getSheetByName('台銀帳戶(預扣及攤平)');
+  for (let r = 1; r <= 40; r++) if (String(tw.val(r, 16)).trim() === '房貸') tw.set(r, 16, '');
+  g.nextRequest();
+  const list = g.call('getAllocation_', 2026, 12).list;
+  assert.ok(!list.some(x => x.key === 'twLoan')); assert.equal(list.find(x => x.key === 'twB').amount, 5000);
+});
+
+test('發薪日台銀拆兩筆：拆開前已按「已轉」的合併那一筆，兩筆都算完成；之後改其中一筆，另一筆維持完成', () => {
+  const { g } = payWorkbook(6), tw = g.book(2026).getSheetByName('台銀帳戶(預扣及攤平)');
+  const loanRow = [...Array(40).keys()].map(k => k + 1).find(r => String(tw.val(r, 16)).trim() === '房貸');
+  tw.set(loanRow, 28, 3000); g.nextRequest();
+  g.props.set('ALLOC_2026_12', JSON.stringify({ items: { '郵局日常戶>台銀 B 帳戶': { at: '12/2 08:00', actual: 5000 } } }));
+  let a = g.call('getAllocation_', 2026, 12);
+  const pick = k => a.list.find(x => x.key === k);
+  assert.equal(pick('twLoan').amount, 3000); assert.equal(pick('twB').amount, 2000);
+  assert.equal(pick('twLoan').done, '12/2 08:00'); assert.equal(pick('twB').done, '12/2 08:00');
+  g.nextRequest(); a = g.call('setAllocItem_', { y: 2026, m: 12, key: 'twLoan', done: false });
+  assert.equal(pick('twLoan').done, ''); assert.equal(pick('twB').done, '12/2 08:00'); assert.equal(pick('twB').actual, 2000);
+  assert.ok(!('郵局日常戶>台銀 B 帳戶' in JSON.parse(g.props.get('ALLOC_2026_12')).items), '舊的合併 key 展開後移除');
+});
+
+test('發薪日台銀拆兩筆（2027）：房貸讀「【每月標準預扣平攤表】」下面那一列，不會讀到上面實際支出的「房貸」', () => {
+  const g = loadGas({ props: { TOKEN: 't' } });
+  buildWorkbook2027(g, rng(1));
+  const tw = g.book(2027).getSheetByName('台銀帳戶_預扣及攤平');
+  tw.set(7, 1 + 3, 99999); tw.set(11, 1 + 3, 25318);
+  assert.equal(g.call('twLoanAlloc_', 2027, 3), 25318);
+  tw.set(10, 1, '其他');
+  assert.equal(g.call('twLoanAlloc_', 2027, 3), 0, '找不到平攤表標題就不拆');
 });

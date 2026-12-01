@@ -93,6 +93,7 @@ export function buildWorkbook2026(g, opt = {}) {
       tw.set(row - 6, 16 + m, Math.ceil(amt * months.length / 12 / 100) * 100 + 200);   // 每月多存一點，信封才有可調用的餘額
     }
     tw.set(row, 1, PREPAID.items.find(x => x[0] === row)[1]);
+    tw.set(row - 6, 16, PREPAID.items.find(x => x[0] === row)[1]);   // 右側預留表的標題（P 欄）
   });
   for (let m = 1; m <= 12; m++) { tw.set(4, 16 + m, 60000); tw.set(7, 1 + m, 80000 + m * 1000); tw.set(37, 1 + m, 0); }
   buildCardSheets(g);
@@ -170,6 +171,7 @@ export function buildWorkbook2027(g, R) {
   book.readHooks.push(s => { if (s === top) efRow().forEach((v, i) => top.put(18, 3 + i, { v, f: top.cell(18, 3 + i).f })); });
   const tw = book.sheet('台銀帳戶_預扣及攤平');
   for (let m = 1; m <= 12; m++) { tw.set(7, 1 + m, 25318); tw.set(11, 1 + m, 25318); tw.set(5, 1 + m, 3000); tw.set(14, 1 + m, 0); }
+  tw.set(6, 1, '【實際支出明細】').set(7, 1, '房貸').set(10, 1, '【每月標準預扣平攤表】').set(11, 1, '房貸');
   g.props.set('SCHEMA2_2027', '2026-11-01 00:00');
   return { book, yf, inc, top, month: m => book.getSheetByName('2027年' + m + '月') };
 }

@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.01-1800';
+const BACKEND_VERSION = '2026.12.02-0900';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -754,6 +754,23 @@ function setDebtDone_(y, row) {
 }
 
 // ===== 6-1. 發薪日分配 =====
+// 台銀表裡「房貸」當月的預留金額（用標題找列，不寫死列號）：
+//   2026：右側「固定支出」預留表（P 欄標題、Q:AB＝1～12 月）；2027：「【每月標準預扣平攤表】」底下的「房貸」列（B:M＝1～12 月）。找不到就是 0（整筆都算 B 帳戶）。
+function twLoanAlloc_(y, m) {
+  return safe_(function () {
+    if (y >= 2027) {
+      const sh = ss_(y).getSheetByName('台銀帳戶_預扣及攤平'); if (!sh) return 0;
+      const a = sh.getRange(1, 1, Math.min(60, Math.max(1, sh.getLastRow())), 1).getValues();
+      let after = false;
+      for (let i = 0; i < a.length; i++) { const t = String(a[i][0] || '').trim(); if (/每月標準預扣平攤表/.test(t)) after = true; else if (after && t === '房貸') return num_(sh.getRange(i + 1, 1 + m).getValue()); }
+      return 0;
+    }
+    const sh = ss_(y).getSheetByName('台銀帳戶(預扣及攤平)'); if (!sh) return 0;
+    const p = sh.getRange(1, 16, Math.min(60, Math.max(1, sh.getLastRow())), 1).getValues();
+    for (let i = 0; i < p.length; i++) if (String(p[i][0] || '').trim() === '房貸') return num_(sh.getRange(i + 1, 16 + m).getValue());
+    return 0;
+  }) || 0;
+}
 // m 月 6 日帳單＝(m-2) 月 23 日～(m-1) 月 22 日的刷卡＋固定訂閱。
 // 帳單金額：App 輸入的優先；沒輸入用卡費表「聯邦預留繳款」（2026）或「應繳帳單總額」（2027）。
 // 已圈存：只算 App 記錄過的圈存（月表 N4），依各月圈存比例攤到屬於這張帳單的刷卡（(m-2) 月 23 日後、(m-1) 月 22 日前）。
@@ -814,6 +831,8 @@ function setAllocItem_(a) {   // 單筆：done＝true 記實際金額與時間�
   if (key.indexOf('repay:') === 0) throw new Error('歸還調用請用「歸還」按鈕');
   const st = allocState_(y, m); delete st.legacy;
   if (cur.legacy) cur.list.forEach(function (x) { if (x.key.indexOf('repay:') !== 0) st.items[x.key] = st.items[x.key] || { at: cur.legacy, actual: x.planned }; });
+  const oldTW = st.items['郵局日常戶>台銀 B 帳戶'];   // 拆開前的合併那一筆：展開成房貸戶、B 帳戶兩筆，之後各自改
+  if (oldTW) { cur.list.forEach(function (x) { if (x.key === 'twLoan' || x.key === 'twB') st.items[x.key] = st.items[x.key] || { at: oldTW.at, actual: x.planned }; }); delete st.items['郵局日常戶>台銀 B 帳戶']; }
   if (a.done === false) delete st.items[key];
   else {
     const actual = a.actual === undefined || a.actual === '' ? it.planned : Math.round(num_(a.actual));
@@ -837,7 +856,10 @@ function getAllocation_(y, m) {
   const pay = num_(ss_(y).getSheetByName('收入').getRange(salaryRow, 1 + m).getValue());
   const add = function (from, to, amount, note, key) { amount = Math.round(amount); if (amount > 0) list.push({ key: key || (from + '>' + to), from: from, to: to, amount: amount, note: note || '' }); };
   let toSino = 0, sinoNote = '', twRefill = 0;
-  add('郵局日常戶', '台銀 B 帳戶', toTW, '房貸、電費等預扣');
+  // 台銀拆兩筆：房貸 → 台銀房貸戶；其餘預扣平攤 → 台銀 B 帳戶（2027 的 B 帳戶只剩電費預留平攤，其他預扣改到永豐）
+  const loan = Math.min(toTW, twLoanAlloc_(y, m));
+  add('郵局日常戶', '台銀房貸戶', loan, '房貸', 'twLoan');
+  add('郵局日常戶', '台銀 B 帳戶', toTW - loan, y >= 2027 ? '電費預留平攤' : '房貸以外的預扣平攤（保險、稅費、學費等）', 'twB');
   // 信用卡：預設「沒有先圈存」，要轉整張帳單；只有 App 記錄過的圈存，才扣掉屬於這張帳單的部分（使用者確認的規則）
   const cb = cardBillPlan_(y, m), prepaidTW = cb.twPaid + prepaid;
   const cardAmt = Math.max(0, cb.bill - cb.circled - prepaidTW);
@@ -888,7 +910,8 @@ function getAllocation_(y, m) {
   const st = allocState_(y, m);
   list.forEach(function (x) {
     x.planned = x.amount;
-    const s0 = st.items[x.key] || (st.legacy && x.key.indexOf('repay:') !== 0 ? { at: st.legacy, actual: x.amount } : null);
+    const oldTW = (x.key === 'twLoan' || x.key === 'twB') && st.items['郵局日常戶>台銀 B 帳戶'];   // 拆開前已按「已轉」的合併那一筆
+    const s0 = st.items[x.key] || (oldTW ? { at: oldTW.at, actual: x.amount } : null) || (st.legacy && x.key.indexOf('repay:') !== 0 ? { at: st.legacy, actual: x.amount } : null);
     x.done = s0 ? s0.at : ''; x.actual = s0 ? s0.actual : null;
   });
   const todo = list.filter(function (x) { return !x.info && x.key.indexOf('repay:') !== 0; });
