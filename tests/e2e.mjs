@@ -42,7 +42,7 @@ try {
   await ctx.addInitScript(u => { try { if (!localStorage.getItem('kakeiboCfg')) localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
   const page = await ctx.newPage();
   const consoleErrors = [], external = [], calls = [];
-  let offline = false, dropResponse = false, oldBackend = false, noSelfUpdate = false, htmlOnce = null, htmlLeft = 0;
+  let offline = false, dropResponse = false, oldBackend = false, noSelfUpdate = false, selfUpdate503 = 0, htmlOnce = null, htmlLeft = 0;
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
   page.on('dialog', d => d.accept());
@@ -57,6 +57,10 @@ try {
       if (htmlOnce === parsed.method) {   // 模擬 Google 在執行程式前就擋下（部署切換中、需要授權），回傳網頁
         if (--htmlLeft <= 0) htmlOnce = null;
         return route.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><html><body><p>Sorry, unable to open the file at this time.</p></body></html>' });
+      }
+      if (selfUpdate503 > 0 && parsed.method === 'selfUpdate') {   // 模擬 Google 端暫時無法使用
+        selfUpdate503--;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Apps Script API 錯誤（HTTP 503）：The service is currently unavailable.' }) });
       }
       if (noSelfUpdate && parsed.method === 'selfUpdate')   // 模擬還沒有自我更新功能的舊後端
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: '未知的功能：selfUpdate' }) });
@@ -1239,6 +1243,21 @@ try {
     g.nextRequest(); g.call('deleteLog_', 2026, g.call('readLog_', 2026).filter(l => l.type === '圈存').pop().row); g.nextRequest();
     assert.equal(n4(), before, '還原');
     await c3.close();
+  });
+
+  await step('立即更新遇到 Google 暫時無法使用（503）：附原文與重試說明、按鈕恢復；重試時清掉舊的失敗訊息', async () => {
+    await page.evaluate(() => { const b = document.getElementById('backendBar'); if (b) b.remove(); checkBackend('2000.01.01'); });
+    selfUpdate503 = 1;
+    await page.click('#backendBar [data-bk="update"]');
+    await page.waitForFunction(() => /HTTP 503/.test(document.getElementById('bkMsg').textContent));
+    const t = await page.locator('#bkMsg').innerText();
+    assert.match(t, /The service is currently unavailable/, '要附上原文'); assert.match(t, /等幾分鐘再按一次/);
+    assert.equal(await page.locator('#backendBar [data-bk="update"]').innerText(), '立即更新', '失敗後按鈕恢復');
+    // 重試：舊訊息要先清掉（這次成功）
+    oldBackend = false;
+    const right = await page.evaluate(() => { document.querySelector('#backendBar [data-bk="update"]').click(); return document.getElementById('bkMsg').textContent; });
+    assert.doesNotMatch(right, /HTTP 503/, '按下重試的同一刻就要清掉舊的失敗訊息');
+    await page.waitForFunction(() => !document.getElementById('backendBar'));
   });
 
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
