@@ -233,7 +233,10 @@ try {
     await page.locator('#v-env [data-ev="repay"]').first().waitFor();
     assert.equal(g.call('borrowsOpen_', 2026).length, 1);
     await shot('08-待歸還');
-    await page.click('#v-env [data-ev="repay"]');
+    await page.click('#v-env [data-ev="repay"]');   // 打開「歸還／延後／不歸還」視窗
+    await page.locator('#modalBox [data-rp="repay"]').waitFor();
+    assert.equal(await page.inputValue('#rpAmt'), '100', '預設整筆歸還');
+    await page.click('#modalBox [data-rp="repay"]');
     await toastHas(/已記錄歸還/);
     await page.waitForFunction(() => !document.querySelector('#v-env [data-ev="repay"]'));
     g.nextRequest(); assert.equal(g.call('borrowsOpen_', 2026).length, 0);
@@ -1165,6 +1168,76 @@ try {
       }
       await T.c.close();
     }
+  });
+
+  await step('發薪日分配：每筆可改實際金額並按已轉；信用卡沒輸入帳單時可去輸入；待歸還可延後；圈存可輸入金額', async () => {
+    // 先在 11 月借一筆，之後切到 12/3（發薪日）
+    g.nextRequest();
+    const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0 && !x.life);
+    g.call('borrowEnvelope_', { key: it.key, amount: 50, cat: '食物' });
+    const bid = g.call('borrowsOpen_', 2026).find(b => b.amount === 50).id;
+    const m12 = g.book(2026).getSheetByName('2026年12月');
+    m12.set(1, 2, 70000).set(2, 4, 5000).set(2, 5, 8000).set(2, 6, 3000).set(2, 7, 2000);
+    g.setNow('2026-12-03T09:00:00+08:00');
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 } });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler); p2.on('dialog', d => d.accept());
+    try {
+      await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+      await p2.click('nav [data-view="today"]'); await p2.locator('.payrow').first().waitFor();
+      const txt = await p2.locator('#v-today').innerText();
+      assert.match(txt, /發薪日分配｜12月/); assert.match(txt, /12 月 6 日帳單 還沒輸入，用卡費表預估/);
+      assert.ok(await p2.locator('[data-act="paybill"]').isVisible(), '信用卡沒輸入帳單時有「去輸入帳單」');
+      const small = await p2.evaluate(() => [...document.querySelectorAll('.payrow button, .payrow input')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent));
+      assert.deepEqual(small, [], '按鈕與輸入框至少 44px');
+      // 第一筆少轉 500
+      const key = await p2.getAttribute('.payrow [data-act="paydone"] >> nth=0', 'data-k');
+      const planned = +(await p2.inputValue('[data-payamt="' + key + '"]'));
+      await p2.fill('[data-payamt="' + key + '"]', String(planned - 500));
+      await p2.click('[data-act="paydone"][data-k="' + key + '"]');
+      await p2.waitForFunction(() => /少轉 \$500/.test(document.getElementById('v-today').innerText));
+      g.nextRequest(); const st = g.call('getAllocation_', 2026, 12).list.find(x => x.key === key);
+      assert.equal(st.actual, planned - 500); assert.ok(st.done);
+      await p2.screenshot({ path: join(OUT, '45-發薪日分配.png') });
+      await p2.click('[data-act="payundo"][data-k="' + key + '"]');
+      await p2.waitForFunction(k => !!document.querySelector('[data-act="paydone"][data-k="' + k + '"]'), key);
+      // 待歸還：延後
+      await p2.click('[data-act="payrepay"][data-id="' + bid + '"]');
+      await p2.locator('#rpUntil').waitFor();
+      await p2.selectOption('#rpUntil', '2027-02');
+      await p2.click('#modalBox [data-rp="defer"]');
+      await p2.waitForFunction(id => !document.querySelector('[data-act="payrepay"][data-id="' + id + '"]'), bid);
+      g.nextRequest(); assert.equal(g.call('borrowsOpen_', 2026).find(b => b.id === bid).until, '2027-02');
+      // 全部標記完成 → 收起成一行；查看 → 全部取消
+      await p2.click('[data-act="allocdone"]');
+      await p2.waitForFunction(() => /已完成 12 月薪資分配/.test(document.getElementById('v-today').innerText));
+      await p2.click('[data-act="payopen"]'); await p2.click('[data-act="allocundo"]');
+      await p2.waitForFunction(() => !!document.querySelector('[data-act="allocdone"]'));
+      // 去輸入帳單 → 打開對帳
+      await p2.click('[data-act="paybill"]');
+      await p2.waitForFunction(() => /2026年12月6日帳單/.test(document.getElementById('modalBox').innerText));
+      await p2.evaluate(() => closeModal());
+    } finally {
+      await c2.close();
+      g.setNow('2026-11-18T10:00:00+08:00'); g.nextRequest();
+      const lg = g.call('readLog_', 2026).filter(l => l.type === '調用延後' || (l.type === '調用' && l.amount === 50));
+      lg.reverse().forEach(l => { try { g.call('deleteLog_', 2026, l.row); g.nextRequest(); } catch (e) {} });   // 還原，避免影響後面的步驟
+    }
+    // 圈存：輸入金額（11 月）
+    const c3 = await browser.newContext({ viewport: { width: 402, height: 874 } });
+    await c3.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p3 = await c3.newPage(); await p3.route('**/*', handler);
+    await p3.goto(BASE + '/index.html'); await p3.locator('#v-entry .submit').waitFor();
+    await p3.click('nav [data-view="today"]'); await p3.locator('#v-today [data-act="circle"]').waitFor();
+    const n4 = () => Number(g.book(2026).getSheetByName('2026年11月').val(4, 14)) || 0, before = n4();
+    await p3.click('#v-today [data-act="circle"]'); await p3.locator('#ciAmt').waitFor();
+    assert.ok(+(await p3.inputValue('#ciAmt')) > 0, '預設＝尚未圈存的金額');
+    await p3.fill('#ciAmt', '123'); await p3.click('#modalBox [data-ci="ok"]');
+    await p3.waitForFunction(() => /已記錄圈存 \$123/.test(document.getElementById('toast').textContent));
+    assert.equal(n4(), before + 123);
+    g.nextRequest(); g.call('deleteLog_', 2026, g.call('readLog_', 2026).filter(l => l.type === '圈存').pop().row); g.nextRequest();
+    assert.equal(n4(), before, '還原');
+    await c3.close();
   });
 
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {

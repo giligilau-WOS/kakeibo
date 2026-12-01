@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.11.30-2200';
+const BACKEND_VERSION = '2026.12.01-1500';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -177,7 +177,7 @@ function api(k, method, args) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true };
+const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true };   // 圈存是「加上」金額：重送只能算一次
 const RID_KEEP = 200;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -222,10 +222,11 @@ function route_(method, args) {
     case 'records': return getRecords_(args.y, args.m);
     case 'monthly': return getMonthly_(args.y, args.m);
     case 'saveMonthly': return saveMonthly_(args);
-    case 'circle': return setCircled_(args.y, args.m);
+    case 'circle': return setCircled_(args.y, args.m, args.amount);
     case 'trend': return getTrend_(args.y, args.m);
     case 'catMore': return getCategoryMore_(args.y, args.m, args.cat);
     case 'allocDone': return setAllocDone_(args.y, args.m, args.done !== false);
+    case 'allocItem': return setAllocItem_(args);
     case 'debtDone': return setDebtDone_(args.y, args.row);
     case 'prepaid': return getPrepaid_(args.y, args.m);
     case 'payPrepaid': return recordPrepaid_(args);
@@ -244,6 +245,8 @@ function route_(method, args) {
     case 'envelopes': return getEnvelopes_(args.y, args.m);
     case 'borrow': return borrowEnvelope_(args);
     case 'repay': return repayBorrow_(args);
+    case 'borrowDefer': return deferBorrow_(args);
+    case 'borrowForgive': return forgiveBorrow_(args);
     case 'lifePay': return lifePay_(args);
     case 'addIncome': return addIncome_(args);
     case 'incomes': return getIncomes_(+args.y, +args.m);
@@ -595,11 +598,27 @@ function undoAdd_(a) {
   return { ok: true, left: top.left, ecard: safe_(function () { return ecardBalance_(); }), message: '已復原：' + rows[0].item + ' $' + fmt_(rows[0].amount) + (rows.length > 1 ? '（含一卡通自動加值 ' + (rows.length - 1) + ' 筆）' : '') };
 }
 
-function setCircled_(y, m) {
-  const top = readTop_(y, m);
-  monthSheet_(y, m).getRange('N4').setValue(top.cardTotal);
-  bumpVer_();
-  return { ok: true, message: '已記錄圈存 $' + fmt_(top.cardTotal) };
+// 圈存：把實際轉進待繳戶的金額加到月表 N4（已轉入待繳戶）；不給金額＝補足尚未圈存的部分（舊版行為）。
+// 每次記在 App紀錄（類型「圈存」），存改動前的值，刪除時還原；N4 之後又被改過就不准刪。
+const CIRCLE_LOG = '圈存';
+function setCircled_(y, m, amount) {
+  y = +y; m = +m;
+  const top = readTopRaw_(y, m), cell = monthSheet_(y, m).getRange('N4');
+  const prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue();
+  const amt = amount === undefined || amount === null || amount === '' ? Math.max(0, Math.round(top.toCircle)) : Math.round(num_(amount));
+  if (!(amt > 0)) throw new Error('請輸入圈存金額');
+  const after = Math.round(num_(top.circled)) + amt;
+  cell.setValue(after); SpreadsheetApp.flush(); bumpVer_();
+  appendLog_(y, { type: CIRCLE_LOG, date: todayStr_(), m: m, name: m + '月刷卡圈存', amount: amt, acct: '郵局日常戶', target: '信用卡待繳戶', note: '',
+                  data: JSON.stringify({ sheet: y + '年' + m + '月', a1: 'N4', prevF: prevF, prevV: prevV, after: after }) });
+  return { ok: true, message: '已記錄圈存 $' + fmt_(amt) + '（本月已圈存 $' + fmt_(after) + '）' };
+}
+function undoCircle_(y, r) {
+  let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (e) {}
+  if (!d.sheet) return;
+  const cell = ss_(y).getSheetByName(d.sheet).getRange(d.a1);
+  if (cell.getFormula() || num_(cell.getValue()) !== num_(d.after)) throw new Error('「已轉入待繳戶」這一格在這筆之後又改過（現在 ' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的圈存紀錄');
+  if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
 }
 
 // ===== 6. 今日看板 =====
@@ -646,7 +665,7 @@ function getDashboard_(todayS) {
       (time.daysLeft ? '，每天約 $' + fmt_(rem / time.daysLeft) : '') + '。' });
   }
   // 3 圈存
-  if (top.toCircle > 0) tips.push({ level: 'info', action: 'circle', text: '本月刷卡還有 $' + fmt_(top.toCircle) + ' 尚未圈存，記得轉到待繳戶。' });
+  if (top.toCircle > 0) tips.push({ level: 'info', action: 'circle', amount: Math.round(top.toCircle), text: '本月刷卡還有 $' + fmt_(top.toCircle) + ' 尚未圈存，記得轉到待繳戶。' });
   // 4 卡費扣款
   if (t.d <= 6) {
     const due = PROFILE[t.y] && PROFILE[t.y].cardDue.type === 'sheet' ? num_(rowValue_(t.y, PROFILE[t.y].cardDue, t.m)) : top.cardBillCell;
@@ -668,7 +687,8 @@ function getDashboard_(todayS) {
   const closeInfo = closeYM && ss_(closeYM.y) ? safe_(function () { const c = getClose_(closeYM.y, closeYM.m); return { y: c.y, m: c.m, ok: c.ok, total: c.total, done: c.done }; }) : null;
   if (t.m === 5) tips.push({ level: 'info', text: '5 月報稅季：到「資產」頁查看去年度的報稅資料彙整。' });
   const openB = safe_(function () { return borrowsOpen_(t.y); }) || [];
-  openB.filter(function (b) { return b.y < t.y || b.m < t.m; }).reverse().forEach(function (b) {
+  const nowYM = t.y + '-' + String(t.m).padStart(2, '0');
+  openB.filter(function (b) { return (b.y < t.y || b.m < t.m) && (!b.until || b.until <= nowYM); }).reverse().forEach(function (b) {
     tips.unshift({ level: 'warn', action: 'repay', id: b.id, amount: b.amount, text: '待歸還調用：' + b.name + ' $' + fmt_(b.amount) + '（' + b.y + '/' + b.m + ' 從' + b.acct + '借到日常，' + b.cat + '）。從日常戶轉回後按「已歸還」。' });
   });
   const debts = getDebts_(t.y);
@@ -686,7 +706,8 @@ function getDashboard_(todayS) {
     : { mode: 'emergency', current: emergency, target: target, shortfall: target - emergency, canTopUp: spare,
         text: '緊急備用金還差 $' + fmt_(target - emergency) + '，補滿 ' + fmt_(target) + ' 後才會顯示可投資金額。' };
   const check = prof.check ? String(rowValue_(t.y, prof.check, t.m) || '') : '';
-  const payday = t.d <= 5 ? safe_(function () { return getAllocation_(t.y, t.m); }) : null;
+  const payday0 = t.d <= 15 ? safe_(function () { return getAllocation_(t.y, t.m); }) : null;
+  const payday = payday0 && (t.d <= 5 || !payday0.done) ? payday0 : null;   // 1～5 號一定顯示；之後沒完成就一直顯示到 15 號
   const pmd = prevMonth_(t.y, t.m);
   const sameAt = function (arr) { return arr && arr.length ? arr[Math.min(t.d, arr.length) - 1] : null; };
   const cmp = { prev: sameAt(safe_(function () { return dailyCum_(pmd.y, pmd.m); })), last: sameAt(safe_(function () { return dailyCum_(t.y - 1, t.m); })), prevLabel: pmd.m + '月', lastLabel: (t.y - 1) + '/' + t.m };
@@ -734,12 +755,41 @@ function setDebtDone_(y, row) {
 
 // ===== 6-1. 發薪日分配 =====
 function allocKey_(y, m) { return 'ALLOC_' + y + '_' + m; }
-function allocDoneAt_(y, m) { return PropertiesService.getScriptProperties().getProperty(allocKey_(y, m)); }
-function setAllocDone_(y, m, done) {
+// 每筆轉帳的狀態存在 Script Property ALLOC_年_月：{"items":{key:{at,actual}}}；舊格式（只有一個時間字串）視為全部完成
+function allocState_(y, m) {
+  const raw = PropertiesService.getScriptProperties().getProperty(allocKey_(y, m));
+  if (!raw) return { items: {} };
+  try { const j = JSON.parse(raw); if (j && typeof j === 'object' && j.items) return j; } catch (e) {}
+  return { items: {}, legacy: raw };
+}
+function saveAllocState_(y, m, st) {
   const props = PropertiesService.getScriptProperties();
-  if (done) props.setProperty(allocKey_(y, m), Utilities.formatDate(new Date(), CONFIG.timezone, 'M/d HH:mm'));
-  else props.deleteProperty(allocKey_(y, m));
-  return getAllocation_(+y, +m);
+  if (!st.legacy && !Object.keys(st.items).length) props.deleteProperty(allocKey_(y, m)); else props.setProperty(allocKey_(y, m), JSON.stringify(st));
+}
+function allocNow_() { return Utilities.formatDate(new Date(), CONFIG.timezone, 'M/d HH:mm'); }
+function allocDoneAt_(y, m) { const a = safe_(function () { return getAllocation_(y, m); }); return a && a.done ? a.done : ''; }
+function setAllocDone_(y, m, done) {   // 全部標記完成／全部取消（實際金額＝預設金額）
+  y = +y; m = +m;
+  const st = { items: {} };
+  if (done) getAllocation_(y, m).list.forEach(function (x) { if (x.key.indexOf('repay:') !== 0) st.items[x.key] = { at: allocNow_(), actual: x.planned }; });
+  saveAllocState_(y, m, st);
+  return getAllocation_(y, m);
+}
+function setAllocItem_(a) {   // 單筆：done＝true 記實際金額與時間；false 取消
+  const y = +a.y, m = +a.m, key = String(a.key || '');
+  const cur = getAllocation_(y, m), it = cur.list.filter(function (x) { return x.key === key; })[0];
+  if (!it) throw new Error('找不到這筆轉帳');
+  if (key.indexOf('repay:') === 0) throw new Error('歸還調用請用「歸還」按鈕');
+  const st = allocState_(y, m); delete st.legacy;
+  if (cur.legacy) cur.list.forEach(function (x) { if (x.key.indexOf('repay:') !== 0) st.items[x.key] = st.items[x.key] || { at: cur.legacy, actual: x.planned }; });
+  if (a.done === false) delete st.items[key];
+  else {
+    const actual = a.actual === undefined || a.actual === '' ? it.planned : Math.round(num_(a.actual));
+    if (!(actual >= 0)) throw new Error('實際金額不正確');
+    st.items[key] = { at: allocNow_(), actual: actual };
+  }
+  saveAllocState_(y, m, st);
+  return getAllocation_(y, m);
 }
 function getAllocation_(y, m) {
   y = +y; m = +m;
@@ -753,10 +803,22 @@ function getAllocation_(y, m) {
   const prepaid = num_(adj.cardPaidByTW);
   const salaryRow = y >= 2027 ? 3 : 4;
   const pay = num_(ss_(y).getSheetByName('收入').getRange(salaryRow, 1 + m).getValue());
-  const add = function (from, to, amount, note) { amount = Math.round(amount); if (amount > 0) list.push({ from: from, to: to, amount: amount, note: note || '' }); };
+  const add = function (from, to, amount, note, key) { amount = Math.round(amount); if (amount > 0) list.push({ key: key || (from + '>' + to), from: from, to: to, amount: amount, note: note || '' }); };
   let toSino = 0, sinoNote = '', twRefill = 0;
   add('郵局日常戶', '台銀 B 帳戶', toTW, '房貸、電費等預扣');
-  add('郵局日常戶', '信用卡待繳戶', toCard - prepaid, prepaid ? '6 號扣卡費（帳單 $' + fmt_(toCard) + '，其中 $' + fmt_(prepaid) + ' 已由台銀代繳）' : (y >= 2027 ? '6 號扣款（訂閱、分期等固定費用）' : '6 號扣卡費（上期帳單）'));
+  // 信用卡：帳單金額以 App 輸入為準（2026 已同步到卡費表，月表 E2 會跟著變）；2027 的 E2 只有固定訂閱，帳單比「固定＋記錄的刷卡」多的部分要補轉
+  const bill = safe_(function () { return getBill_(y, m); });
+  const billAmt = bill && bill.bill != null ? bill.bill : null;
+  let cardAmt = toCard - prepaid, cardNote;
+  if (y >= 2027) {
+    const extra = billAmt != null ? Math.round(billAmt - bill.recorded) : 0;
+    if (extra > 0) cardAmt += extra;
+    cardNote = '6 號扣款：固定訂閱 $' + fmt_(toCard) + (billAmt != null ? '；' + m + ' 月 6 日帳單 $' + fmt_(billAmt) + (extra > 0 ? '，比記錄的刷卡多 $' + fmt_(extra) + '（一起轉）' : '（刷卡已在當月圈存）') : '；帳單還沒輸入');
+  } else {
+    cardNote = m + ' 月 6 日帳單 ' + (billAmt != null ? '$' + fmt_(billAmt) + '（App 輸入，已同步卡費表）' : '還沒輸入，用卡費表預估') + (prepaid ? '；其中 $' + fmt_(prepaid) + ' 已由台銀代繳' : '');
+  }
+  add('郵局日常戶', '信用卡待繳戶', cardAmt, cardNote, 'card');
+  if (list.length && list[list.length - 1].key === 'card') { list[list.length - 1].billEntered = billAmt != null; list[list.length - 1].billM = m; }
   if (y >= 2027) {
     const tcol = 3 + m - 1, tsh = ss_(y).getSheetByName('總表');
     const post = num_(tsh.getRange(9, tcol).getValue()), emer = num_(tsh.getRange(10, tcol).getValue());
@@ -777,7 +839,7 @@ function getAllocation_(y, m) {
     const postNet = f2 - postRefill;
     if (postNet > 0) add('郵局日常戶', '郵局公教優存', postNet, '定海神針' + (postRefill ? '（已扣掉本月從優存回補的 $' + fmt_(postRefill) + '）' : ''));
     else if (postNet < 0) add('郵局公教優存', '郵局日常戶', -postNet, '優存回補');
-    else if (postRefill) list.push({ from: '郵局公教優存', to: '郵局日常戶', amount: 0, note: '本月存入 $' + fmt_(f2) + ' 與回補 $' + fmt_(postRefill) + ' 互抵，不用轉帳' });
+    else if (postRefill) list.push({ key: 'post0', info: true, from: '郵局公教優存', to: '郵局日常戶', amount: 0, note: '本月存入 $' + fmt_(f2) + ' 與回補 $' + fmt_(postRefill) + ' 互抵，不用轉帳' });
     toSino = g2; sinoNote = '0050 定期定額';
     refill = sinoRefill;
   }
@@ -790,11 +852,22 @@ function getAllocation_(y, m) {
   }
   if (twRefill > 0) add('台銀 B 帳戶', '郵局日常戶', twRefill, '台銀回補日常戶');
   safe_(function () {
-    borrowsOpen_(y).filter(function (b) { return b.y < y || b.m < m; }).forEach(function (b) {
-      add('郵局日常戶', b.y < y ? '永豐／台銀' : b.acct, b.amount, '歸還調用：' + b.name + '（' + b.y + '/' + b.m + ' 借出），轉完到今日頁按「已歸還」');
+    const ym = y + '-' + String(m).padStart(2, '0');
+    borrowsOpen_(y).filter(function (b) { return (b.y < y || b.m < m) && (!b.until || b.until <= ym); }).forEach(function (b) {
+      add('郵局日常戶', b.y < y ? '永豐／台銀' : b.acct, b.amount, '歸還調用：' + b.name + '（' + b.y + '/' + b.m + ' 借出）', 'repay:' + b.id);
     });
   });
-  return { debts: getDebts_(y), y: y, m: m, salary: pay || salary, spendable: spendable, refill: refill, list: list, done: allocDoneAt_(y, m) || '' };
+  // 每筆的完成狀態與實際金額
+  const st = allocState_(y, m);
+  list.forEach(function (x) {
+    x.planned = x.amount;
+    const s0 = st.items[x.key] || (st.legacy && x.key.indexOf('repay:') !== 0 ? { at: st.legacy, actual: x.amount } : null);
+    x.done = s0 ? s0.at : ''; x.actual = s0 ? s0.actual : null;
+  });
+  const todo = list.filter(function (x) { return !x.info && x.key.indexOf('repay:') !== 0; });
+  const allDone = todo.length > 0 && todo.every(function (x) { return x.done; }) && !list.some(function (x) { return x.key.indexOf('repay:') === 0; });
+  const lastAt = todo.map(function (x) { return x.done; }).filter(Boolean).sort().pop() || '';
+  return { debts: getDebts_(y), y: y, m: m, salary: pay || salary, spendable: spendable, refill: refill, list: list, done: allDone ? (st.legacy || lastAt) : '', legacy: st.legacy || '' };
 }
 
 // ===== 6-2. 圖表額外資料 =====
@@ -1123,7 +1196,9 @@ function deleteLog_(y, row) {
   if (row < 2 || row > sh.getLastRow()) throw new Error('紀錄不存在');
   const r = readLog_(+y).filter(function (x) { return x.row === row; })[0];
   if (r && r.type === '繳費' && r.data) replayPrepaid_(+y, sh, r);   // 還原攤平表
-  if (r && r.type === INCOME_LOG) undoIncomeCell_(+y, r);   // 還原收入表那一格（之後又有修改就擋下）
+  if (r && r.type === INCOME_LOG) undoIncomeCell_(+y, r);
+  if (r && r.type === '帳單') undoBillSync_(+y, r);
+  if (r && r.type === CIRCLE_LOG) undoCircle_(+y, r);   // 還原收入表那一格（之後又有修改就擋下）
   if (r && r.type === LIFE_LOG && LIFE[+y]) { const L = LIFE[+y]; addBorrowCell_(+y, r.m, { sheet: L.sheet, row: L.payRow, col0: L.col0 }, -r.amount); }   // 還原生活備用支付
   if (r && (r.type === EF_LOG || r.type === EF_REPAY_LOG) && EFUSE[+y]) { const E = EFUSE[+y]; addBorrowCell_(+y, r.m, { sheet: E.sheet, row: E.row, col0: E.col0 }, r.type === EF_LOG ? -r.amount : r.amount); }   // 還原備用金動用／補回
   sh.deleteRow(row);
@@ -1258,8 +1333,9 @@ function getBill_(y, m) {
   if (y >= 2027) fixed = num_(safe_(function () { return readTop_(y, m).cardBillCell; }));
   recorded += fixed;
   const logs = readLog_(y).filter(function (r) { return r.type === '帳單' && r.m === m; });
-  const bill = logs.filter(function (r) { return !r.data; }).pop() || null;      // 你輸入的帳單金額
-  const detail = logs.filter(function (r) { return r.data; }).pop();            // 最後一次貼上的明細
+  const isDetail = function (r) { return String(r.data || '').charAt(0) === '['; };
+  const bill = logs.filter(function (r) { return !isDetail(r); }).pop() || null;      // 你輸入的帳單金額（data 是空的或 {sync}）
+  const detail = logs.filter(isDetail).pop();                                          // 最後一次貼上的明細
   const subs = safe_(function () { return subsForBill_(y, m); }) || [];
   return { y: y, m: m, subs: subs, from: p2.y + '-' + String(p2.m).padStart(2, '0') + '-23', to: p1.y + '-' + String(p1.m).padStart(2, '0') + '-22',
            rows: rows, fixed: fixed, detail: detail ? safe_(function () { return JSON.parse(detail.data); }) : null, detailTotal: detail ? detail.amount : null, recorded: recorded, bill: bill ? bill.amount : null, billRow: bill ? bill.row : null, diff: bill ? bill.amount - recorded : null };
@@ -1419,9 +1495,39 @@ function matchBill_(a) {
   return { y: y, m: m, from: b.from, to: b.to, lines: lines.length, parsed: lines, billTotal: billTotal, billInput: b.bill, recorded: b.recorded, fixed: b.fixed,
            matched: matched, billOnly: billOnly, appOnly: appOnly, refunds: refunds, cancelled: cancelled };
 }
+// 輸入帳單金額：記在 App紀錄（類型「帳單」），並把卡費表「非固定消費」那個月改成「帳單 − 固定訂閱」。
+// 只有「非固定消費」是手打的那一年（2026）才同步；2027 那一列是公式自動連動，不改。
+// 改動前的公式／值存在紀錄的 data.sync，刪除紀錄時還原；那一格之後又被改過就不准刪（避免蓋掉手改的內容）。
+function cardNonFixedCell_(y, m) {
+  const sh = ss_(y) && ss_(y).getSheetByName('卡費'); if (!sh) return null;
+  const a = sh.getRange(1, 1, Math.min(80, Math.max(1, sh.getLastRow())), 1).getValues();
+  for (let i = 0; i < a.length; i++) if (String(a[i][0] || '').trim() === '非固定消費') return { sh: sh, row: i + 1, col: 1 + m };
+  return null;
+}
 function setBill_(a) {
-  appendLog_(+a.y, { type: '帳單', date: todayStr_(), m: +a.m, name: (+a.m) + '月6日帳單', amount: Math.round(num_(a.amount)), acct: '信用卡', note: a.note || '' });
-  return getBill_(a.y, a.m);
+  const y = +a.y, m = +a.m, amt = Math.round(num_(a.amount));
+  if (!(amt > 0)) throw new Error('請輸入帳單金額');
+  let data = '', synced = null;
+  const c = cardNonFixedCell_(y, m);
+  if (c) {
+    const fixed = (subsForBill_(y, m) || []).reduce(function (s0, x) { return s0 + num_(x.amount); }, 0);
+    const cell = c.sh.getRange(c.row, c.col), prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue();
+    const after = '=' + amt + (fixed ? '-' + fixed : '');
+    cell.setFormula(after); SpreadsheetApp.flush();
+    synced = { sheet: '卡費', row: c.row, col: c.col, prevF: prevF, prevV: prevV, after: after, fixed: fixed };
+    data = JSON.stringify({ sync: synced });
+  }
+  appendLog_(y, { type: '帳單', date: todayStr_(), m: m, name: m + '月6日帳單', amount: amt, acct: '信用卡', note: a.note || '', data: data });
+  const r = getBill_(y, m);
+  r.message = '已記錄 ' + m + ' 月 6 日帳單 $' + fmt_(amt) + (synced ? '，卡費表非固定消費改成 $' + fmt_(amt - synced.fixed) + '（帳單 − 固定訂閱 $' + fmt_(synced.fixed) + '）' : '');
+  return r;
+}
+function undoBillSync_(y, r) {
+  let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (e) {}
+  const sy = d && d.sync; if (!sy) return;
+  const cell = ss_(y).getSheetByName(sy.sheet).getRange(sy.row, sy.col);
+  if ((cell.getFormula() || '') !== sy.after) throw new Error('卡費表這一格在這筆之後又改過（' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的帳單紀錄，或直接到試算表修改');
+  if (sy.prevF) cell.setFormula(sy.prevF); else cell.setValue(sy.prevV === undefined ? '' : sy.prevV);
 }
 
 // ---- 報稅資料彙整 ----
@@ -1722,16 +1828,24 @@ function envName_(y, acct, row) {
   return it ? it.name : '';
 }
 function envKeyName_(n) { return String(n || '').replace(/（.*?）|\(.*?\)|／.*$/g, '').replace(/平攤|攤提/g, '').trim(); }
-function borrowsOpen_(y) {
-  const out = [], repaid = {};
-  [y - 1, y].forEach(function (yy) { if (ss_(yy)) readLog_(yy).forEach(function (l) { if (l.type === '調用歸還') repaid[l.data] = (repaid[l.data] || 0) + l.amount; }); });
+// 待歸還的調用。「調用不還」＝當作花掉：不再列為待歸還，但信封照樣少這筆錢（getEnvelopes_ 用 withForgiven 取得）。
+// 「調用延後」：until（YYYY-MM）之前不出現在發薪日清單與提醒。
+const BORROW_FORGIVE_LOG = '調用不還', BORROW_DEFER_LOG = '調用延後';
+function borrowsOpen_(y, withForgiven) {
+  const out = [], repaid = {}, forgiven = {}, until = {};
+  [y - 1, y].forEach(function (yy) { if (ss_(yy)) readLog_(yy).forEach(function (l) {
+    if (l.type === '調用歸還') repaid[l.data] = (repaid[l.data] || 0) + l.amount;
+    if (l.type === BORROW_FORGIVE_LOG) forgiven[l.data] = true;
+    if (l.type === BORROW_DEFER_LOG) { let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {} if (d.id) until[d.id] = d.until || ''; }
+  }); });
   [y - 1, y].forEach(function (yy) {
     if (!ss_(yy)) return;
     const log = readLog_(yy);
     log.forEach(function (l) {
       if (l.type !== '調用') return;
       const id = yy + ':' + l.row, back = repaid[id] || 0;
-      if (l.amount - back > 0) out.push({ id: id, y: yy, m: l.m, date: l.date, name: l.name, acct: l.acct, key: l.target, amount: l.amount - back, cat: l.note });
+      if (forgiven[id] && !withForgiven) return;
+      if (l.amount - back > 0) out.push({ id: id, y: yy, m: l.m, date: l.date, name: l.name, acct: l.acct, key: l.target, amount: l.amount - back, cat: l.note, forgiven: !!forgiven[id], until: until[id] || '' });
     });
   });
   return out;
@@ -1770,23 +1884,25 @@ function getEnvelopes_(y, m) {
   }
   const unpaid = {};
   safe_(function () { getPrepaid_(y, m).due.forEach(function (x) { if (x.due && !x.paid) unpaid[x.key] = true; }); });
-  const borrows = borrowsOpen_(y);
+  const borrows = borrowsOpen_(y, true);   // 含「不還」的：信封照樣少這筆錢
   const crossRepaid = {};
   readLog_(y).forEach(function (l) { if (l.type === '調用歸還' && String(l.data).indexOf((y - 1) + ':') === 0) crossRepaid[l.acct] = (crossRepaid[l.acct] || 0) + l.amount; });
   const accounts = raw.map(function (a) {
     const items = a.items.map(function (it) {
       const c = a.carryIn ? Math.round(carry[envKeyName_(it.name)] || 0) : 0;
       const out = it.pay.map(function (p, i) { return p + it.attr.reduce(function (s, x) { return s + x.pay[i]; }, 0); });
-      const borrowed = borrows.filter(function (b) { return b.key === it.key && b.y === y; }).reduce(function (s, b) { return s + b.amount; }, 0);
-      const balance = c + sumTo(it.alloc, m) - sumTo(out, m) - borrowed;               // 本月底（本月應繳視為已繳）
-      const yearEnd = c + sumTo(it.alloc, 12) - sumTo(out, 12) - borrowed;
+      const mine = borrows.filter(function (b) { return b.key === it.key && b.y === y; });
+      const borrowed = mine.filter(function (b) { return !b.forgiven; }).reduce(function (s, b) { return s + b.amount; }, 0);
+      const forgivenAmt = mine.filter(function (b) { return b.forgiven; }).reduce(function (s, b) { return s + b.amount; }, 0);
+      const balance = c + sumTo(it.alloc, m) - sumTo(out, m) - borrowed - forgivenAmt;               // 本月底（本月應繳視為已繳）
+      const yearEnd = c + sumTo(it.alloc, 12) - sumTo(out, 12) - borrowed - forgivenAmt;
       let run = balance, low = balance, next = null;
       const pend = unpaid[it.key] ? it.pay[m - 1] : 0;
       if (pend > 0) next = { m: m, amount: pend };
       for (let k = m; k < 12; k++) { run += it.alloc[k] - out[k]; if (run < low) low = run; if (!next && it.pay[k] > 0) next = { m: k + 1, amount: it.pay[k] }; }
       const attrNote = it.attr.map(function (x) { const t = sumTo(x.pay, m); return t ? x.name + ' $' + fmt_(t) : ''; }).filter(Boolean);
       return { key: it.key, acct: it.acct, name: it.name, life: it.life, carry: c, allocYear: sumTo(it.alloc, 12), allocYTD: sumTo(it.alloc, m),
-               paidYTD: sumTo(out, m), attrNote: attrNote, pending: pend, borrowed: borrowed, balance: balance, yearEnd: yearEnd,
+               paidYTD: sumTo(out, m), attrNote: attrNote, pending: pend, borrowed: borrowed, forgiven: forgivenAmt, balance: balance, yearEnd: yearEnd,
                nextAlloc: m < 12 ? it.alloc[m] : 0, nextPay: m < 12 ? out[m] : 0, safe: Math.max(0, Math.min(low, balance)), next: next };
     });
     const openThis = borrows.filter(function (b) { return b.y === y && b.acct === a.acct; }).reduce(function (s, b) { return s + b.amount; }, 0);
@@ -1825,7 +1941,7 @@ function getEnvelopes_(y, m) {
       return { row: l.row, date: l.date, m: l.m, amount: l.type === EF_LOG ? l.amount : -l.amount, cat: l.note, reason: d.reason || '' };
     })
   } : null;
-  return { y: y, m: m, accounts: accounts, borrows: borrows, life: life, ef: ef };
+  return { y: y, m: m, accounts: accounts, borrows: borrows.filter(function (b) { return !b.forgiven; }), life: life, ef: ef };   // 不還的不列為待歸還
 }
 // ---- 調用與歸還 ----
 function borrowRowFor_(y, key) {
@@ -1881,11 +1997,30 @@ function borrowExtra_(y, m) {
     return { cat: cat, adj: adj, extra: num_(d.extra) };
   }).filter(function (b) { return b; });
 }
+function findOpenBorrow_(id) {
+  const t = parseDate_(todayStr_()), b = borrowsOpen_(t.y).filter(function (x) { return x.id === id; })[0];
+  if (!b) throw new Error('這筆調用已經歸還或設為不歸還');
+  return { t: t, b: b };
+}
+function deferBorrow_(a) {
+  const f = findOpenBorrow_(a.id), until = String(a.until || '');
+  if (!/^\d{4}-\d{2}$/.test(until)) throw new Error('請選擇要延後到哪個月');
+  const now = f.t.y + '-' + String(f.t.m).padStart(2, '0');
+  if (until <= now) throw new Error('延後的月份要在這個月之後');
+  appendLog_(f.t.y, { type: BORROW_DEFER_LOG, date: todayStr_(), m: f.t.m, name: f.b.name, amount: f.b.amount, acct: f.b.acct, target: f.b.key, note: until.replace('-', '/') + ' 再歸還', data: JSON.stringify({ id: f.b.id, until: until }) });
+  return { ok: true, message: '「' + f.b.name + '」$' + fmt_(f.b.amount) + ' 延後到 ' + (+until.slice(5)) + ' 月再歸還' };
+}
+function forgiveBorrow_(a) {
+  const f = findOpenBorrow_(a.id);
+  appendLog_(f.t.y, { type: BORROW_FORGIVE_LOG, date: todayStr_(), m: f.t.m, name: f.b.name, amount: f.b.amount, acct: f.b.acct, target: f.b.key, note: '不歸還，當作花掉', data: f.b.id });
+  return { ok: true, message: '「' + f.b.name + '」$' + fmt_(f.b.amount) + ' 不歸還，信封直接少這筆錢；不再提醒' };
+}
 function repayBorrow_(a) {
   const t = parseDate_(todayStr_()), y = t.y, m = t.m;
   const b = borrowsOpen_(y).filter(function (x) { return x.id === a.id; })[0];
   if (!b) throw new Error('這筆調用已經歸還');
   const amt = Math.round(num_(a.amount || b.amount));
+  if (!(amt > 0) || amt > b.amount) throw new Error('歸還金額要在 $1～$' + fmt_(b.amount) + ' 之間');
   ensureSchema2_(y);
   let cfg = borrowRowFor_(y, b.key);
   if (b.y !== y) {   // 跨年度：歸還到今年這個項目所在的帳戶
@@ -2091,11 +2226,11 @@ function undoIncomeCell_(y, r) {
 }
 // 紀錄頁「其他紀錄」：列出這個月 App 記的收入、繳費、調撥、調用等（只讀）。
 // canDelete＝deleteLog_ 刪除時會把試算表一起還原的類型；調用／調用歸還刪除不會還原借出格，所以不給刪。
-const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回'];
-const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true };
+const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回', '帳單', '圈存', '調用延後', '調用不還'];
+const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true, '帳單': true, '圈存': true, '調用延後': true, '調用不還': true };
 function getMonthLogs_(y, m) {
   if (!ss_(y)) return { y: y, m: m, list: [] };
-  const list = readLog_(y).filter(function (l) { return l.m === m && MONTH_LOG_TYPES.indexOf(l.type) >= 0; }).map(function (l) {
+  const list = readLog_(y).filter(function (l) { return l.m === m && MONTH_LOG_TYPES.indexOf(l.type) >= 0 && (l.type !== '帳單' || String(l.data || '').indexOf('"sync"') >= 0); }).map(function (l) {   // 帳單只列有同步卡費表的（明細、舊紀錄不列）
     let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {}
     return { row: l.row, type: l.type, date: l.date, name: l.name, amount: l.amount, acct: l.acct, target: l.target, note: l.note,
              cat: (d && d.cat) || '', canDelete: !!MONTH_LOG_DELETABLE[l.type] };

@@ -1,0 +1,178 @@
+// 發薪日分配、帳單同步卡費表、圈存金額、調用延後／不還的屬性測試。全程只用假試算表。
+process.env.TZ = 'Asia/Taipei';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadGas, rng, RUNS } from './helpers/gas.mjs';
+import { buildWorkbook2026, SUBS_2026 } from './fixtures/workbook.mjs';
+
+const N = Math.max(80, Math.floor(RUNS / 4));
+function fresh(seed, now) {
+  const g = loadGas({ props: { TOKEN: 't' }, now });
+  const wb = buildWorkbook2026(g, { seed });
+  return { g, wb, card: g.book(2026).getSheetByName('卡費'), card27: g.book(2027).getSheetByName('卡費') };
+}
+const snap = sh => JSON.stringify([[...sh.cells].sort(), [...sh.notes].sort()]);
+const logs = (g, type) => g.call('readLog_', 2026).filter(l => l.type === type);
+const nonFixedRow = sh => { for (let r = 1; r <= 40; r++) if (String(sh.val(r, 1)).trim() === '非固定消費') return r; return 0; };
+const fixedOf = m => SUBS_2026.reduce((s, [, v]) => s + (v[m - 1] || 0), 0);
+
+test('帳單同步：卡費表「非固定消費」＝帳單 − 固定訂閱；訂閱列不動；照任意順序刪到全刪完，卡費表一格不差；之後又改過的不准刪', () => {
+  for (let i = 0; i < N; i++) {
+    const R = rng(21000 + i), { g, card, card27 } = fresh(21000 + i), s0 = snap(card), s27 = snap(card27), row = nonFixedRow(card);
+    const subRows = () => JSON.stringify(SUBS_2026.map((_, k) => [...Array(12)].map((__, c) => card.cell(7 + k, 2 + c))));
+    const sub0 = subRows();
+    for (let k = 0, n = R.int(1, 5); k < n; k++) {
+      const m = R.pick([1, 2, 11, 12, 12]), amt = R.int(1, 60000);
+      g.nextRequest(); g.call('setBill_', { y: 2026, m, amount: amt });
+      const f = fixedOf(m);
+      assert.equal(card.cell(row, 1 + m).f, '=' + amt + (f ? '-' + f : ''), m + ' 月非固定消費');
+      g.nextRequest(); assert.equal(g.call('getBill_', 2026, m).bill, amt, '帳單金額以最後輸入的為準');
+    }
+    assert.equal(subRows(), sub0, '訂閱列不能被動到');
+    // 隨機刪：只有「這格最後一次修改」能刪
+    let guard = 0;
+    while (logs(g, '帳單').length && guard++ < 60) {
+      const l = R.pick(logs(g, '帳單')), before = snap(card), n0 = logs(g, '帳單').length;
+      g.nextRequest();
+      try { g.call('deleteLog_', 2026, l.row); } catch (e) { assert.match(e.message, /之後又改過/); assert.equal(snap(card), before); assert.equal(logs(g, '帳單').length, n0); }
+    }
+    assert.equal(snap(card), s0, '全部刪除後卡費表回到原狀');
+    // 手改過就擋下
+    g.nextRequest(); g.call('setBill_', { y: 2026, m: 12, amount: 9999 });
+    card.put(row, 13, { v: 1, f: '=1' });
+    g.nextRequest(); assert.throws(() => g.call('deleteLog_', 2026, logs(g, '帳單').pop().row), /之後又改過/);
+    // 2027 的非固定那一列是公式自動連動：不改
+    g.nextRequest(); g.call('setBill_', { y: 2027, m: 3, amount: 5000 });
+    assert.equal(snap(card27), s27, '2027 卡費表不改');
+  }
+});
+
+test('帳單同步：貼上的明細不會被當成帳單金額；帳單紀錄在「其他紀錄」列出且可刪', () => {
+  const { g } = fresh(7);
+  g.call('setBill_', { y: 2026, m: 12, amount: 12345 }); g.nextRequest();
+  g.call('appendLog_', 2026, { type: '帳單', date: '2026-11-18', m: 12, name: '12月6日帳單（明細）', amount: 999, acct: '信用卡', data: JSON.stringify([{ amount: 999 }]) }); g.nextRequest();
+  const b = g.call('getBill_', 2026, 12);
+  assert.equal(b.bill, 12345); assert.equal(b.detailTotal, 999);
+  const list = Array.from(g.call('getMonthLogs_', 2026, 12).list).filter(x => x.type === '帳單');
+  assert.equal(list.length, 1, '只列有同步卡費表的帳單'); assert.equal(list[0].canDelete, true);
+});
+
+test('圈存：N4 加上輸入的金額；不給金額就補足尚未圈存；照新到舊刪完 N4 回原值；之後又改過的不准刪', () => {
+  for (let i = 0; i < N; i++) {
+    const R = rng(22000 + i), { g, wb } = fresh(22000 + i), sh = wb.month(11);
+    g.call('readTopRaw_', 2026, 11); g.nextRequest();
+    const n4 = () => Number(sh.val(4, 14)) || 0, start = n4(); let sum = 0;
+    for (let k = 0, n = R.int(1, 4); k < n; k++) {
+      const amt = R.bool(0.3) ? undefined : R.int(1, 3000);
+      g.nextRequest(); const before = n4(), toC = g.call('readTopRaw_', 2026, 11).toCircle;
+      if (amt === undefined && !(toC > 0)) continue;
+      g.call('setCircled_', 2026, 11, amt);
+      const add = amt === undefined ? Math.round(toC) : amt; sum += add;
+      assert.equal(n4(), before + add);
+    }
+    assert.equal(n4(), start + sum);
+    logs(g, '圈存').reverse().forEach(l => { g.nextRequest(); g.call('deleteLog_', 2026, l.row); });
+    assert.equal(n4(), start, '全部刪除後 N4 回原值');
+  }
+  const { g, wb } = fresh(5); g.call('setCircled_', 2026, 11, 100); wb.month(11).set(4, 14, 7);
+  g.nextRequest(); assert.throws(() => g.call('deleteLog_', 2026, logs(g, '圈存').pop().row), /之後又改過/);
+});
+
+// 發薪日清單：在假月表放入各筆金額
+function payWorkbook(seed) {
+  const f = fresh(seed, '2026-12-03T09:00:00+08:00'), sh = f.wb.month(12);
+  sh.set(1, 2, 70000).set(2, 4, 5000).set(2, 5, 8000).set(2, 6, 3000).set(2, 7, 2000).set(3, 2, 0).set(4, 2, 30000);
+  return f;
+}
+test('發薪日：每筆可記實際金額與完成；全部完成才算完成；取消會還原；全部標記完成＝照預設金額；舊格式（只有時間）視為全部完成', () => {
+  for (let i = 0; i < N; i++) {
+    const R = rng(23000 + i), { g } = payWorkbook(23000 + i);
+    const items = () => g.call('getAllocation_', 2026, 12).list.filter(x => !x.info && x.key.indexOf('repay:') !== 0);
+    const keys = items().map(x => x.key);
+    assert.ok(keys.includes('card') && keys.length >= 3, '要有信用卡等多筆轉帳：' + keys);
+    const want = {};
+    for (let k = 0; k < R.int(1, 8); k++) {
+      const key = R.pick(keys), done = R.bool(0.75), actual = R.bool() ? undefined : R.int(0, 20000);
+      g.nextRequest(); g.call('setAllocItem_', { y: 2026, m: 12, key, done, actual });
+      if (done) want[key] = actual === undefined ? items().find(x => x.key === key).planned : actual; else delete want[key];
+    }
+    g.nextRequest();
+    const a = g.call('getAllocation_', 2026, 12);
+    a.list.filter(x => !x.info && x.key.indexOf('repay:') !== 0).forEach(x => {
+      assert.equal(!!x.done, x.key in want, x.key + ' 完成狀態');
+      if (x.key in want) assert.equal(x.actual, want[x.key], x.key + ' 實際金額');
+      assert.equal(x.amount, x.planned, '預設金額不因實際金額改變');
+    });
+    assert.equal(!!a.done, keys.every(k => k in want), '全部完成才算完成');
+    // 全部標記完成／全部取消
+    g.nextRequest(); const all = g.call('setAllocDone_', 2026, 12, true);
+    assert.ok(all.done); all.list.filter(x => !x.info).forEach(x => assert.equal(x.actual, x.planned));
+    g.nextRequest(); const none = g.call('setAllocDone_', 2026, 12, false);
+    assert.ok(!none.done); none.list.forEach(x => assert.equal(x.done, ''));
+  }
+  // 舊格式
+  const { g } = payWorkbook(9);
+  g.props.set('ALLOC_2026_12', '12/2 08:00');
+  const a = g.call('getAllocation_', 2026, 12);
+  assert.equal(a.done, '12/2 08:00'); a.list.filter(x => !x.info).forEach(x => { assert.equal(x.done, '12/2 08:00'); assert.equal(x.actual, x.planned); });
+  g.nextRequest(); const b = g.call('setAllocItem_', { y: 2026, m: 12, key: 'card', done: false });
+  assert.ok(!b.done && b.list.find(x => x.key === 'card').done === '', '舊格式取消一筆：其他維持完成');
+  assert.ok(b.list.filter(x => !x.info && x.key !== 'card').every(x => x.done));
+});
+
+test('發薪日信用卡：輸入帳單後標示「App 輸入」，沒輸入標示「用卡費表預估」並提供去輸入', () => {
+  const { g } = payWorkbook(11);
+  let c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
+  assert.equal(c.billEntered, false); assert.match(c.note, /還沒輸入，用卡費表預估/);
+  g.call('setBill_', { y: 2026, m: 12, amount: 12258 }); g.nextRequest();
+  c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
+  assert.equal(c.billEntered, true); assert.match(c.note, /12 月 6 日帳單 \$12,258（App 輸入，已同步卡費表）/);
+});
+
+test('調用：不歸還＝不再列為待歸還，但信封照樣少這筆錢；延後到某月之前不出現在發薪日清單與提醒；部分歸還留下剩餘；刪掉紀錄就回到待歸還', () => {
+  for (let i = 0; i < Math.max(40, N / 2); i++) {
+    const R = rng(24000 + i), { g } = fresh(24000 + i);
+    const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 1);
+    const amt = R.int(2, it.safe);
+    g.call('borrowEnvelope_', { key: it.key, amount: amt, cat: '食物' }); g.nextRequest();
+    const bal = () => g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.key === it.key).balance;
+    const b1 = bal(), id = g.call('borrowsOpen_', 2026)[0].id;
+    const kind = R.pick(['forgive', 'defer', 'partial']);
+    if (kind === 'forgive') {
+      g.call('forgiveBorrow_', { id }); g.nextRequest();
+      assert.equal(g.call('borrowsOpen_', 2026).length, 0, '不再列為待歸還');
+      assert.equal(bal(), b1, '信封照樣少這筆錢');
+      const env = g.call('getEnvelopes_', 2026, 11);
+      assert.equal(env.borrows.length, 0); assert.equal(env.accounts[0].items.find(x => x.key === it.key).borrowed, 0);
+      assert.throws(() => g.call('forgiveBorrow_', { id }), /已經歸還或設為不歸還/);
+      g.call('deleteLog_', 2026, logs(g, '調用不還').pop().row); g.nextRequest();
+      assert.equal(g.call('borrowsOpen_', 2026).length, 1, '刪掉紀錄就回到待歸還'); assert.equal(bal(), b1);
+    } else if (kind === 'defer') {
+      g.setNow('2026-12-03T09:00:00+08:00'); g.nextRequest();
+      const inPay = () => g.call('getAllocation_', 2026, 12).list.some(x => x.key === 'repay:' + id);
+      const inTips = () => g.call('getDashboard_', '2026-12-03').tips.some(t => t.action === 'repay' && t.id === id);
+      assert.ok(inPay() && inTips(), '延後前會出現');
+      assert.throws(() => g.call('deferBorrow_', { id, until: '2026-12' }), /之後/);
+      g.nextRequest(); g.call('deferBorrow_', { id, until: '2027-02' }); g.nextRequest();
+      assert.ok(!inPay() && !inTips(), '延後的月份之前不出現');
+      assert.equal(g.call('borrowsOpen_', 2026)[0].until, '2027-02');
+      g.call('deleteLog_', 2026, logs(g, '調用延後').pop().row); g.nextRequest();
+      assert.ok(inPay(), '刪掉延後紀錄就恢復');
+    } else {
+      const part = R.int(1, amt - 1);
+      assert.throws(() => g.call('repayBorrow_', { id, amount: amt + 1 }), /之間/);
+      g.call('repayBorrow_', { id, amount: part }); g.nextRequest();
+      assert.equal(g.call('borrowsOpen_', 2026)[0].amount, amt - part, '部分歸還留下剩餘');
+    }
+  }
+});
+
+test('圈存：同一個請求送兩次（逾時重送）只加一次', () => {
+  const { g, wb } = fresh(31);
+  g.call('readTopRaw_', 2026, 11); g.nextRequest();
+  const before = Number(wb.month(11).val(4, 14)) || 0;
+  g.call('api', 't', 'circle', { y: 2026, m: 11, amount: 200, rid: 'r-circle-1' }); g.nextRequest();
+  g.call('api', 't', 'circle', { y: 2026, m: 11, amount: 200, rid: 'r-circle-1' }); g.nextRequest();
+  assert.equal(Number(wb.month(11).val(4, 14)), before + 200);
+  assert.equal(logs(g, '圈存').length, 1);
+});
