@@ -1233,12 +1233,18 @@ try {
     await c3.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
     const p3 = await c3.newPage(); await p3.route('**/*', handler);
     await p3.goto(BASE + '/index.html'); await p3.locator('#v-entry .submit').waitFor();
-    await p3.click('nav [data-view="today"]'); await p3.locator('#v-today [data-act="circle"]').waitFor();
+    // 今日建議不再催圈存（使用者平常不先圈存）；記錄圈存改從「信用卡帳單對帳」進去
+    await p3.click('nav [data-view="today"]'); await p3.locator('#v-today .tip').first().waitFor();
+    assert.doesNotMatch(await p3.locator('#v-today').innerText(), /尚未圈存/, '今日建議不催圈存');
     const n4 = () => Number(g.book(2026).getSheetByName('2026年11月').val(4, 14)) || 0, before = n4();
-    await p3.click('#v-today [data-act="circle"]'); await p3.locator('#ciAmt').waitFor();
-    assert.ok(+(await p3.inputValue('#ciAmt')) > 0, '預設＝尚未圈存的金額');
+    await p3.click('nav [data-view="records"]'); await p3.click('#v-records [data-act="bill"]');
+    await p3.locator('#modalBox [data-b="circle"]').waitFor();
+    await p3.screenshot({ path: join(OUT, '47-對帳-記錄圈存入口.png') });
+    await p3.click('#modalBox [data-b="circle"]'); await p3.locator('#ciAmt').waitFor();
+    assert.match(await p3.locator('#modalBox').innerText(), /記錄圈存｜11月/);
     await p3.fill('#ciAmt', '123'); await p3.click('#modalBox [data-ci="ok"]');
     await p3.waitForFunction(() => /已記錄圈存 \$123/.test(document.getElementById('toast').textContent));
+    await p3.locator('#billAmt').waitFor();   // 記完回到對帳
     assert.equal(n4(), before + 123);
     g.nextRequest(); g.call('deleteLog_', 2026, g.call('readLog_', 2026).filter(l => l.type === '圈存').pop().row); g.nextRequest();
     assert.equal(n4(), before, '還原');

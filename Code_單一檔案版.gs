@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.02-1300';
+const BACKEND_VERSION = '2026.12.02-1500';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -664,15 +664,22 @@ function getDashboard_(todayS) {
     tips.push({ level: 'warn', text: x.c.name + '已用 ' + Math.round(x.p * 100) + '%，剩 $' + fmt_(rem) +
       (time.daysLeft ? '，每天約 $' + fmt_(rem / time.daysLeft) : '') + '。' });
   }
-  // 3 圈存
-  if (top.toCircle > 0) tips.push({ level: 'info', action: 'circle', amount: Math.round(top.toCircle), text: '本月刷卡還有 $' + fmt_(top.toCircle) + ' 尚未圈存，記得轉到待繳戶。' });
+  // 3 圈存：不提醒（使用者平常不先圈存，發薪日直接轉整張帳單；有圈存時到「信用卡對帳」記錄）
+  const payday0 = t.d <= 15 ? safe_(function () { return getAllocation_(t.y, t.m); }) : null;
+  const payday = payday0 && (t.d <= 5 || !payday0.done) ? payday0 : null;   // 1～5 號一定顯示；之後沒完成就一直顯示到 15 號
   // 4 卡費扣款
   if (t.d <= 6) {
     // 金額和發薪日分配同一套：整張帳單（App 輸入優先，否則卡費表預估、含固定訂閱）。
     // 不用月表 E2：那格假設上個月 1～22 日刷卡已圈存而先扣掉，沒圈存時會少算（事故：12 月顯示 7,409，實際帳單 12,258）
     const cb = safe_(function () { return cardBillPlan_(t.y, t.m); });
-    if (cb && cb.bill > 0) tips.push({ level: 'info', text: (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(cb.bill) +
-      (cb.entered ? '（App 輸入的帳單）' : '（卡費表預估，含固定訂閱 $' + fmt_(cb.fixed) + '；收到帳單後請到「信用卡對帳」輸入）') + '，請確認待繳戶餘額足夠。' });
+    if (cb && cb.bill > 0) {
+      // 發薪日分配的「信用卡待繳戶」按過已轉：直接說夠不夠（應轉＝帳單－已圈存－台銀代繳）
+      const ci = payday0 && payday0.list.filter(function (x) { return x.key === 'card'; })[0];
+      const head = (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(cb.bill) + (cb.entered ? '（App 輸入的帳單）' : '（卡費表預估，含固定訂閱 $' + fmt_(cb.fixed) + '；收到帳單後請到「信用卡對帳」輸入）');
+      if (ci && ci.done && num_(ci.actual) >= ci.planned) tips.push({ level: 'ok', text: head + '，發薪日已轉 $' + fmt_(ci.actual) + ' 到待繳戶，足夠。' });
+      else if (ci && ci.done) tips.push({ level: 'warn', text: head + '，發薪日只轉了 $' + fmt_(ci.actual) + ' 到待繳戶，還差 $' + fmt_(ci.planned - num_(ci.actual)) + '。' });
+      else tips.push({ level: 'info', text: head + '，請確認待繳戶餘額足夠。' });
+    }
     const sc = safe_(function () { return subChanges_(t.y, t.m); }) || [];
     if (sc.length) tips.push({ level: 'info', text: '本期卡費的固定訂閱有變動：' + sc.map(function (c) { return c.text; }).join('、') + '。' });
   }
@@ -691,7 +698,8 @@ function getDashboard_(todayS) {
   if (t.m === 5) tips.push({ level: 'info', text: '5 月報稅季：到「資產」頁查看去年度的報稅資料彙整。' });
   const openB = safe_(function () { return borrowsOpen_(t.y); }) || [];
   const nowYM = t.y + '-' + String(t.m).padStart(2, '0');
-  openB.filter(function (b) { return (b.y < t.y || b.m < t.m) && (!b.until || b.until <= nowYM); }).reverse().forEach(function (b) {
+  const inPay = {}; if (payday) payday.list.forEach(function (x) { if (x.key.indexOf('repay:') === 0) inPay[x.key.slice(6)] = true; });   // 發薪日分配已列出的不重複提醒
+  openB.filter(function (b) { return (b.y < t.y || b.m < t.m) && (!b.until || b.until <= nowYM) && !inPay[b.id]; }).reverse().forEach(function (b) {
     tips.unshift({ level: 'warn', action: 'repay', id: b.id, amount: b.amount, text: '待歸還調用：' + b.name + ' $' + fmt_(b.amount) + '（' + b.y + '/' + b.m + ' 從' + b.acct + '借到日常，' + b.cat + '）。從日常戶轉回後按「已歸還」。' });
   });
   const debts = getDebts_(t.y);
@@ -709,8 +717,6 @@ function getDashboard_(todayS) {
     : { mode: 'emergency', current: emergency, target: target, shortfall: target - emergency, canTopUp: spare,
         text: '緊急備用金還差 $' + fmt_(target - emergency) + '，補滿 ' + fmt_(target) + ' 後才會顯示可投資金額。' };
   const check = prof.check ? String(rowValue_(t.y, prof.check, t.m) || '') : '';
-  const payday0 = t.d <= 15 ? safe_(function () { return getAllocation_(t.y, t.m); }) : null;
-  const payday = payday0 && (t.d <= 5 || !payday0.done) ? payday0 : null;   // 1～5 號一定顯示；之後沒完成就一直顯示到 15 號
   const pmd = prevMonth_(t.y, t.m);
   const sameAt = function (arr) { return arr && arr.length ? arr[Math.min(t.d, arr.length) - 1] : null; };
   const cmp = { prev: sameAt(safe_(function () { return dailyCum_(pmd.y, pmd.m); })), last: sameAt(safe_(function () { return dailyCum_(t.y - 1, t.m); })), prevLabel: pmd.m + '月', lastLabel: (t.y - 1) + '/' + t.m };
@@ -2661,12 +2667,8 @@ function dailyCheck_() {
   if (!todayCount) msgs.push('今天還沒記帳喔！');
   const dt = new Date(t.y, t.m - 1, t.d);
   const tomorrow = new Date(t.y, t.m - 1, t.d + 1);
-  if (dt.getDay() === 0) {
-    const tc = d.tips.filter(function (x) { return x.action === 'circle'; })[0];
-    if (tc) msgs.push(tc.text);
-  }
   if (tomorrow.getDay() === 0 && tomorrow.getDate() <= 7) msgs.push('明天是本月第一個主日，記得準備什一奉獻。');
-  if (t.d === 5) msgs.push('明天 6 號扣卡費，請確認待繳戶餘額。');
+  if (t.d === 5) { const cb = safe_(function () { return cardBillPlan_(t.y, t.m); }); msgs.push('明天 6 號扣卡費' + (cb && cb.bill > 0 ? ' $' + fmt_(cb.bill) : '') + '，請確認待繳戶餘額。'); }
   safe_(function () {
     const pp = getPrepaid_(t.y, t.m), tmr = addDaysStr_(s, 1);
     pp.due.forEach(function (x) {
