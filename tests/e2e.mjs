@@ -1108,6 +1108,26 @@ try {
     await c2.close();
   });
 
+  await step('提示不會蓋住「後端還沒部署新版本」提醒列：先有提醒列、後有提醒列、關掉提醒列三種情況', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 } });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    const overlap = () => p2.evaluate(() => { const a = document.getElementById('backendBar'), b = document.getElementById('toast'); if (!a || b.style.display === 'none') return null; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return !(y.top >= x.bottom || y.bottom <= x.top); });
+    // 1. 先有提醒列，再跳提示
+    await p2.evaluate(() => { checkBackend('2000.01.01'); toast('測試提示一', 8000); });
+    assert.equal(await overlap(), false, '提示要在提醒列下方');
+    await p2.screenshot({ path: join(OUT, '43-提示與提醒列.png') });
+    // 2. 關掉提醒列，再跳提示 → 回到頂端
+    await p2.click('#backendBar [data-bk="close"]');
+    await p2.evaluate(() => toast('測試提示二', 8000));
+    assert.equal(await p2.evaluate(() => document.getElementById('toast').style.top), '', '沒有提醒列時提示回到頂端');
+    // 3. 提示已經在畫面上，提醒列才出現 → 提示往下移
+    await p2.evaluate(() => { toast('測試提示三', 8000); checkBackend('2000.01.01'); });
+    assert.equal(await overlap(), false, '提醒列後出現時，提示也要讓開');
+    await c2.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
