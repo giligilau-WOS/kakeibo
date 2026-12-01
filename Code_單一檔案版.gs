@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.02-0900';
+const BACKEND_VERSION = '2026.12.02-1100';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -1230,9 +1230,13 @@ function readLog_(y) {
   return cached_('LOG' + y, 300, function () {
     const s = ss_(y), sh = s.getSheetByName('App紀錄');
     if (!sh || sh.getLastRow() < 2) return [];
-    return sh.getRange(2, 1, sh.getLastRow() - 1, LOG_HEAD.length).getValues().map(function (r, i) {
+    const n = sh.getLastRow() - 1, vals = sh.getRange(2, 1, n, LOG_HEAD.length).getValues();
+    // 「資料」欄若被試算表自動轉成時間（例如調用編號 2026:56 → 2026:56:00），改讀顯示文字，再由 borrowId_ 還原
+    const isD = function (x) { return Object.prototype.toString.call(x) === '[object Date]'; };
+    const disp = vals.some(function (r) { return isD(r[10]); }) ? sh.getRange(2, 11, n, 1).getDisplayValues() : null;
+    return vals.map(function (r, i) {
       return { row: i + 2, at: r[0] instanceof Date ? r[0].getTime() : 0, type: String(r[1] || ''), date: dateText_(r[2]), m: num_(r[3]), name: String(r[4] || ''), amount: num_(r[5]),
-               acct: String(r[6] || ''), target: String(r[7] || ''), planned: r[8] === '' ? null : num_(r[8]), note: String(r[9] || ''), data: String(r[10] || '') };
+               acct: String(r[6] || ''), target: String(r[7] || ''), planned: r[8] === '' ? null : num_(r[8]), note: String(r[9] || ''), data: isD(r[10]) && disp ? String(disp[i][0]) : String(r[10] || '') };
     }).filter(function (r) { return r.type; });
   });
 }
@@ -1881,11 +1885,19 @@ function envKeyName_(n) { return String(n || '').replace(/（.*?）|\(.*?\)|／.
 // 待歸還的調用。「調用不還」＝當作花掉：不再列為待歸還，但信封照樣少這筆錢（getEnvelopes_ 用 withForgiven 取得）。
 // 「調用延後」：until（YYYY-MM）之前不出現在發薪日清單與提醒。
 const BORROW_FORGIVE_LOG = '調用不還', BORROW_DEFER_LOG = '調用延後';
+// 「調用歸還」「調用不還」的資料欄指向哪一筆調用（編號＝年:列號）。
+// 新紀錄存 JSON {"id":"2026:56"}：純文字 2026:56 會被試算表自動轉成時間 2026:56:00（事故：不還按了沒反應）。舊紀錄兩種寫法都認得。
+function borrowId_(data) {
+  const s = String(data || '').trim();
+  if (s.charAt(0) === '{') { try { return String(JSON.parse(s).id || ''); } catch (e) { return ''; } }
+  const t = s.match(/^(\d{4}):(\d+):00$/);
+  return t ? t[1] + ':' + Number(t[2]) : s;
+}
 function borrowsOpen_(y, withForgiven) {
   const out = [], repaid = {}, forgiven = {}, until = {};
   [y - 1, y].forEach(function (yy) { if (ss_(yy)) readLog_(yy).forEach(function (l) {
-    if (l.type === '調用歸還') repaid[l.data] = (repaid[l.data] || 0) + l.amount;
-    if (l.type === BORROW_FORGIVE_LOG) forgiven[l.data] = true;
+    if (l.type === '調用歸還') repaid[borrowId_(l.data)] = (repaid[borrowId_(l.data)] || 0) + l.amount;
+    if (l.type === BORROW_FORGIVE_LOG) forgiven[borrowId_(l.data)] = true;
     if (l.type === BORROW_DEFER_LOG) { let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {} if (d.id) until[d.id] = d.until || ''; }
   }); });
   [y - 1, y].forEach(function (yy) {
@@ -1936,7 +1948,7 @@ function getEnvelopes_(y, m) {
   safe_(function () { getPrepaid_(y, m).due.forEach(function (x) { if (x.due && !x.paid) unpaid[x.key] = true; }); });
   const borrows = borrowsOpen_(y, true);   // 含「不還」的：信封照樣少這筆錢
   const crossRepaid = {};
-  readLog_(y).forEach(function (l) { if (l.type === '調用歸還' && String(l.data).indexOf((y - 1) + ':') === 0) crossRepaid[l.acct] = (crossRepaid[l.acct] || 0) + l.amount; });
+  readLog_(y).forEach(function (l) { if (l.type === '調用歸還' && borrowId_(l.data).indexOf((y - 1) + ':') === 0) crossRepaid[l.acct] = (crossRepaid[l.acct] || 0) + l.amount; });
   const accounts = raw.map(function (a) {
     const items = a.items.map(function (it) {
       const c = a.carryIn ? Math.round(carry[envKeyName_(it.name)] || 0) : 0;
@@ -2062,7 +2074,7 @@ function deferBorrow_(a) {
 }
 function forgiveBorrow_(a) {
   const f = findOpenBorrow_(a.id);
-  appendLog_(f.t.y, { type: BORROW_FORGIVE_LOG, date: todayStr_(), m: f.t.m, name: f.b.name, amount: f.b.amount, acct: f.b.acct, target: f.b.key, note: '不歸還，當作花掉', data: f.b.id });
+  appendLog_(f.t.y, { type: BORROW_FORGIVE_LOG, date: todayStr_(), m: f.t.m, name: f.b.name, amount: f.b.amount, acct: f.b.acct, target: f.b.key, note: '不歸還，當作花掉', data: JSON.stringify({ id: f.b.id }) });
   return { ok: true, message: '「' + f.b.name + '」$' + fmt_(f.b.amount) + ' 不歸還，信封直接少這筆錢；不再提醒' };
 }
 function repayBorrow_(a) {
@@ -2079,7 +2091,7 @@ function repayBorrow_(a) {
   }
   addBorrowCell_(y, m, cfg, -amt);
   SpreadsheetApp.flush(); bumpVer_();
-  appendLog_(y, { type: '調用歸還', date: todayStr_(), m: m, name: b.name, amount: amt, acct: cfg.acct, target: b.key, data: b.id });
+  appendLog_(y, { type: '調用歸還', date: todayStr_(), m: m, name: b.name, amount: amt, acct: cfg.acct, target: b.key, data: JSON.stringify({ id: b.id }) });
   return { ok: true, message: '已記錄歸還「' + b.name + '」$' + fmt_(amt) + '（從日常戶轉回' + cfg.acct + '）' };
 }
 

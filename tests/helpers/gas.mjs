@@ -19,6 +19,15 @@ function parseA1(a1) {
   return [r1, c1, r2 - r1 + 1, c2 - c1 + 1];
 }
 
+// 模擬試算表寫入時的自動轉型：「2026:56」這種字串會變成時間（getValues 拿到 Date，顯示 2026:56:00）。
+// 事故：調用編號寫進 App紀錄 被轉成時間，「不還」對不上那筆調用。開頭單引號＝強制文字（和真的試算表一樣不存單引號）。
+function sheetsInput(v) {
+  if (typeof v !== 'string') return { v, f: '' };
+  if (v.charAt(0) === "'") return { v: v.slice(1), f: '' };
+  const t = v.match(/^(\d+):(\d{1,2})(?::(\d{2}))?$/);
+  if (t) return { v: new Date(Date.UTC(1899, 11, 30) + ((+t[1] * 60 + +t[2]) * 60 + +(t[3] || 0)) * 1000), f: '', disp: t[1] + ':' + t[2].padStart(2, '0') + ':' + (t[3] || '00') };
+  return { v, f: '' };
+}
 // ---------- 假工作表 ----------
 export class FakeSheet {
   constructor(name, book) { this.name = name; this.book = book; this.cells = new Map(); this.notes = new Map(); }
@@ -34,7 +43,7 @@ export class FakeSheet {
     const [r, col, nr, nc] = typeof a === 'string' ? parseA1(a) : [a, b, c || 1, d || 1];
     return new FakeRange(this, r, col, nr, nc);
   }
-  appendRow(arr) { const r = this.getLastRow() + 1; arr.forEach((v, i) => this.put(r, i + 1, { v, f: '' })); return this; }
+  appendRow(arr) { const r = this.getLastRow() + 1; arr.forEach((v, i) => this.put(r, i + 1, sheetsInput(v))); return this; }
   deleteRow(row) {
     const next = new Map();
     for (const [k, v] of this.cells) {
@@ -57,6 +66,7 @@ class FakeRange {
   each(fn) { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) fn(this.r + i, this.c + j, i, j); }
   getValues() { this.sh.book.beforeRead(this.sh, this); const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.cell(this.r + i, this.c + j).v); out.push(row); } return out; }
   getValue() { return this.getValues()[0][0]; }
+  getDisplayValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const c = this.sh.cell(this.r + i, this.c + j); row.push(c.disp != null ? c.disp : String(c.v)); } out.push(row); } return out; }
   getFormula() { return this.sh.cell(this.r, this.c).f || ''; }
   setValue(v) { this.each((r, c) => this.sh.put(r, c, { v: v === null || v === undefined ? '' : v, f: '' })); this.sh.book.afterWrite(this.sh); return this; }
   setValues(vals) {

@@ -249,3 +249,32 @@ test('發薪日台銀拆兩筆（2027）：房貸讀「【每月標準預扣平�
   tw.set(10, 1, '其他');
   assert.equal(g.call('twLoanAlloc_', 2027, 3), 0, '找不到平攤表標題就不拆');
 });
+
+test('調用編號寫進 App紀錄 不會被試算表轉成時間；舊版寫成純文字（已被轉成 2026:56:00）的「不還」「歸還」也認得', () => {
+  for (const kind of ['forgive', 'repay']) {
+    const { g } = payWorkbook(31);
+    g.nextRequest();
+    const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0 && !x.life);
+    g.call('borrowEnvelope_', { key: it.key, amount: 80, cat: '食物' }); g.nextRequest();
+    const b = g.call('borrowsOpen_', 2026).find(x => x.amount === 80);
+    // 模擬舊版：資料欄直接寫編號字串，假試算表和真的一樣會把它轉成時間
+    g.call('appendLog_', 2026, { type: kind === 'forgive' ? '調用不還' : '調用歸還', m: 12, name: b.name, amount: kind === 'forgive' ? b.amount : 30, acct: b.acct, target: b.key, data: b.id });
+    g.nextRequest();
+    const raw = g.book(2026).getSheetByName('App紀錄'), last = raw.getLastRow();
+    assert.ok(raw.val(last, 11) instanceof Date, '假試算表要和真的一樣把編號轉成時間');
+    const open = g.call('borrowsOpen_', 2026).find(x => x.id === b.id);
+    if (kind === 'forgive') assert.equal(open, undefined, '舊的不還紀錄要生效');
+    else assert.equal(open.amount, 50, '舊的歸還紀錄要扣掉');
+  }
+  // 新版寫入：資料欄是文字，不會被轉型
+  const { g } = payWorkbook(32);
+  g.nextRequest();
+  const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0 && !x.life);
+  g.call('borrowEnvelope_', { key: it.key, amount: 80, cat: '食物' }); g.nextRequest();
+  const b = g.call('borrowsOpen_', 2026).find(x => x.amount === 80);
+  g.call('forgiveBorrow_', { id: b.id }); g.nextRequest();
+  const sh = g.book(2026).getSheetByName('App紀錄');
+  assert.equal(typeof sh.val(sh.getLastRow(), 11), 'string');
+  assert.equal(g.call('borrowsOpen_', 2026).find(x => x.id === b.id), undefined);
+  assert.throws(() => g.call('forgiveBorrow_', { id: b.id }), /已經歸還或設為不歸還/, '再按一次會擋下，不會重複記');
+});
