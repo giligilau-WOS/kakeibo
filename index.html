@@ -316,9 +316,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.02-1500';
+const APP_VERSION = '2026.12.02-1700';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.02-1500';
+const NEED_BACKEND = '2026.12.02-1700';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -992,6 +992,20 @@ function loadToday(force) {
   call('dashboard', {}).then(function (d) { S.dash = d; S.dashStale = false; lsSet('kakeiboLast', { form: S.form, dash: d }); renderToday(); renderEntry(); }).catch(err);
 }
 // 發薪日分配：每筆預設訂好的金額，可改成實際轉的金額再按「已轉」；歸還調用用「歸還…」（可延後或不還）
+// 郵局日常戶這次的淨變化：薪資＋轉入－轉出（按過已轉的用實際金額），方便和銀行 App 對照；不含上月結餘
+function payNet(p) {
+  let inn = 0, out = 0;
+  p.list.forEach(function (x) {
+    if (x.info) return;
+    const v = x.done && x.actual != null ? x.actual : x.planned;
+    if (x.to === '郵局日常戶') inn += v; else if (x.from === '郵局日常戶') out += v;
+  });
+  return { salary: p.salary || 0, inn: inn, out: out, net: (p.salary || 0) + inn - out };
+}
+function payNetHTML(p) {
+  const n = payNet(p);
+  return '<div class="row" style="margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--bg);font-size:13px;gap:8px;align-items:flex-start"><span style="line-height:1.6">日常戶淨增（不含上月結餘）<br><span class="sub" style="font-size:12px">薪資 $' + fmt(n.salary) + (n.inn ? '＋轉入 $' + fmt(n.inn) : '') + '－轉出 $' + fmt(n.out) + '</span></span><b style="font-size:15px;white-space:nowrap" class="' + (n.net < 0 ? 'over' : '') + '">' + (n.net < 0 ? '－$' + fmt(-n.net) : '$' + fmt(n.net)) + '</b></div>';
+}
 function paydayHTML(p, d) {
   const todo = p.list.filter(function (x) { return !x.info; }), doneN = todo.filter(function (x) { return x.done; }).length;
   if (p.done && !S.payOpen) return '<div class="card okbg row"><span class="ok" style="font-weight:700">✓ 已完成 ' + p.m + ' 月薪資分配（' + esc(p.done) + '）</span><button class="tbtn" data-act="payopen">查看</button></div>';
@@ -1013,7 +1027,8 @@ function paydayHTML(p, d) {
     '<div class="bar" style="margin-bottom:4px"><i style="width:' + (todo.length ? Math.round(doneN / todo.length * 100) : 0) + '%;background:var(--green)"></i></div>' +
     p.list.map(row).join('') +
     (p.debts && p.debts.length ? '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--amberSoft);color:var(--amberInk);font-size:13px;line-height:1.5"><b>別忘了補回缺口：</b>' + p.debts.map(function (x) { return esc(x.name) + ' $' + fmt(x.amount); }).join('；') + '。補上後在今日建議按「已補上」。</div>' : '') +
-    '<div class="sub" style="font-size:13px;margin:10px 0 0">完成後，本月生活預算 $' + fmt(d.budget) + '</div>' +
+    payNetHTML(p) +
+    '<div class="sub" style="font-size:13px;margin:6px 0 0">完成後，本月生活預算 $' + fmt(d.budget) + '</div>' +
     (p.done ? '<button class="tbtn" data-act="allocundo" style="margin-top:8px">全部取消</button>' + '<button class="tbtn" data-act="payclose" style="margin:8px 0 0 6px">收起</button>'
       : '<button class="submit" style="background:var(--green)" data-act="allocdone">全部標記完成（照預設金額）</button>') + '</div>';
 }

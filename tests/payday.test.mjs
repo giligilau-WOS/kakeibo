@@ -121,13 +121,16 @@ test('發薪日：每筆可記實際金額與完成；全部完成才算完成�
   assert.ok(b.list.filter(x => !x.info && x.key !== 'card').every(x => x.done));
 });
 
-test('發薪日信用卡：預設沒有先圈存＝整張帳單；帳單以 App 輸入為準，沒輸入用卡費表預估並列出固定訂閱', () => {
+test('發薪日信用卡：預設沒有先圈存＝整張帳單；帳單以 App 輸入為準，沒輸入用 App 記錄的帳單期間刷卡＋固定訂閱（不用卡費表預估列）', () => {
   const { g, card } = payWorkbook(11);
-  const est = 9876; card.put(5, 13, { v: est, f: '=SUM(M7:M12)' });   // 卡費表 12 月「聯邦預留繳款」（假試算表不算公式，直接給值）
+  card.put(5, 13, { v: 9876, f: '=SUM(M7:M12)' });   // 卡費表 12 月「聯邦預留繳款」：不能拿來用
   g.nextRequest();
+  const spent = g.call('getBill_', 2026, 12).rows.reduce((a, r) => a + r.amount, 0);
+  assert.ok(spent > 0, '假資料在帳單期間要有刷卡');
   let c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
-  assert.equal(c.planned, est, '沒圈存、沒輸入帳單：轉卡費表預估的整張帳單');
-  assert.equal(c.billEntered, false); assert.match(c.note, new RegExp('卡費表預估：固定訂閱 \\$' + fixedOf(12).toLocaleString('en-US')));
+  assert.equal(c.planned, spent + fixedOf(12), '沒圈存、沒輸入帳單：App 記錄的刷卡＋固定訂閱');
+  const f = n => n.toLocaleString('en-US');
+  assert.equal(c.billEntered, false); assert.match(c.note, new RegExp('預估：App 記錄的刷卡 \\$' + f(spent) + '＋固定訂閱 \\$' + f(fixedOf(12))));
   assert.match(c.note, /沒有先圈存，整張帳單都要轉/);
   g.call('setBill_', { y: 2026, m: 12, amount: 12258 }); g.nextRequest();
   c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
@@ -281,14 +284,16 @@ test('調用編號寫進 App紀錄 不會被試算表轉成時間；舊版寫成
   assert.throws(() => g.call('forgiveBorrow_', { id: b.id }), /已經歸還或設為不歸還/, '再按一次會擋下，不會重複記');
 });
 
-test('今日建議「6 號扣卡費」和發薪日分配同一個金額：整張帳單（App 輸入優先，否則卡費表預估含固定訂閱），不用月表 E2', () => {
+test('今日建議「6 號扣卡費」和發薪日分配同一個金額：整張帳單（App 輸入優先，否則 App 記錄的刷卡＋固定訂閱），不用月表 E2', () => {
   const { g, wb } = payWorkbook(41);
   wb.month(12).set(2, 5, 7409);   // 月表 E2：試算表假設上月已圈存後的金額（不能拿來當扣款金額）
+  g.nextRequest(); const est = g.call('getBill_', 2026, 12).rows.reduce((a, r) => a + r.amount, 0) + fixedOf(12);
   const tip = () => { g.nextRequest(); return g.call('getDashboard_', '2026-12-03').tips.map(x => x.text).find(x => /扣卡費/.test(x)); };
   const card = () => g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card').planned;
   let t = tip();
-  assert.match(t, /^6 號扣卡費 \$8,000（卡費表預估，含固定訂閱 \$[\d,]+；收到帳單後請到「信用卡對帳」輸入）/);
-  assert.doesNotMatch(t, /7,409/); assert.equal(card(), 8000);
+  assert.ok(t.startsWith('6 號扣卡費 $' + est.toLocaleString('en-US') + '（預估：App 記錄的刷卡 $'), t);
+  assert.match(t, /；收到帳單後請到「信用卡對帳」輸入）/);
+  assert.doesNotMatch(t, /7,409/); assert.equal(card(), est);
   g.call('setBill_', { y: 2026, m: 12, amount: 12258 });
   t = tip();
   assert.match(t, /^6 號扣卡費 \$12,258（App 輸入的帳單）/); assert.equal(card(), 12258);
@@ -326,4 +331,36 @@ test('今日建議：不催圈存；卡費提醒看發薪日「信用卡待繳�
   const msg = g.call('dailyCheck_');
   const text = typeof msg === 'string' ? msg : JSON.stringify(msg);
   assert.match(text, /明天 6 號扣卡費 \$12,258/); assert.doesNotMatch(text, /圈存/);
+});
+
+test('跨年：2027 年 1 月帳單的預估含 2026/11/23～12/22 的刷卡（2027 卡費表看不到，只有固定訂閱）', () => {
+  const g = loadGas({ props: { TOKEN: 't' }, now: '2026-12-20T10:00:00+08:00' });
+  buildWorkbook2026(g, { seed: 51 }); buildWorkbook2027(g, rng(51));
+  // 2026 年刷卡：期間內 11/25、12/10、12/22；期間外 11/22（上一期）、12/23（下一期）、現金
+  [['2026-11-25', 310, '信用卡'], ['2026-12-10', 1200, '信用卡'], ['2026-12-22', 45, '信用卡'], ['2026-11-22', 999, '信用卡'], ['2026-12-23', 777, '信用卡'], ['2026-12-11', 500, '現金']]
+    .forEach(([date, amount, pay]) => { g.nextRequest(); g.call('addEntry_', { date, cat: '食物', item: '測試', amount, pay, noTopup: true }); });
+  g.nextRequest();
+  const rows = g.call('getBill_', 2027, 1).rows, spent = rows.reduce((a, r) => a + r.amount, 0);
+  assert.ok(rows.length && rows.every(r => r.date >= '2026-11-23' && r.date <= '2026-12-22'), '帳單期間的刷卡從 2026 的表讀');
+  const fixed = g.call('subsForBill_', 2027, 1).reduce((a, x) => a + x.amount, 0);
+  const cb = g.call('cardBillPlan_', 2027, 1);
+  assert.equal(cb.entered, false); assert.equal(cb.spent, spent); assert.equal(cb.fixed, fixed);
+  assert.equal(cb.bill, spent + fixed, '預估＝2026 年的刷卡＋2027 年 1 月固定訂閱');
+  assert.equal(spent, 310 + 1200 + 45, '只算期間內的刷卡');
+});
+
+test('發薪日分配的順序：先轉進日常戶，再信用卡、房貸、B 帳戶，其他照原順序，歸還調用最後；順序不影響金額', () => {
+  for (let i = 0; i < 40; i++) {
+    const R = rng(52000 + i), { g, wb } = payWorkbook(52000 + i);
+    const tw = g.book(2026).getSheetByName('台銀帳戶(預扣及攤平)');
+    const loanRow = [...Array(40).keys()].map(k => k + 1).find(r => String(tw.val(r, 16)).trim() === '房貸');
+    tw.set(loanRow, 28, R.int(0, 6000)); wb.month(12).set(2, 4, R.int(0, 9000)).set(3, 2, R.int(0, 8000)).set(2, 7, R.int(0, 6000));
+    g.setNow('2026-11-18T10:00:00+08:00'); g.nextRequest();
+    if (R.bool()) { const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0 && !x.life); g.call('borrowEnvelope_', { key: it.key, amount: 60, cat: '食物' }); }
+    g.setNow('2026-12-03T09:00:00+08:00'); g.nextRequest();
+    const list = g.call('getAllocation_', 2026, 12).list.filter(x => !x.info);
+    const rank = x => x.key.startsWith('repay:') ? 5 : x.to === '郵局日常戶' ? 0 : ({ card: 1, twLoan: 2, twB: 3 })[x.key] ?? 4;
+    const ranks = list.map(rank);
+    assert.deepEqual(ranks, ranks.slice().sort((a, b) => a - b), '順序：' + list.map(x => x.key).join(','));
+  }
 });

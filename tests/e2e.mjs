@@ -1191,7 +1191,11 @@ try {
       await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
       await p2.click('nav [data-view="today"]'); await p2.locator('.payrow').first().waitFor();
       const txt = await p2.locator('#v-today').innerText();
-      assert.match(txt, /發薪日分配｜12月/); assert.match(txt, /12 月 6 日帳單 \$8,000（卡費表預估：固定訂閱 \$[\d,]+＋非固定 \$[\d,]+）；沒有先圈存，整張帳單都要轉/);
+      assert.match(txt, /發薪日分配｜12月/); assert.match(txt, /12 月 6 日帳單 \$[\d,]+（預估：App 記錄的刷卡 \$[\d,]+＋固定訂閱 \$[\d,]+）；沒有先圈存，整張帳單都要轉/);
+      // 日常戶淨增＝薪資＋轉入－轉出，和清單上的金額一致
+      const net = await p2.evaluate(() => { const n = payNet(S.dash.payday); return { n, txt: document.getElementById('v-today').innerText }; });
+      assert.equal(net.n.net, net.n.salary + net.n.inn - net.n.out);
+      assert.match(net.txt, /日常戶淨增（不含上月結餘）/); assert.ok(net.txt.includes('－轉出 $' + net.n.out.toLocaleString('en-US')), '顯示轉出合計');
       assert.ok(await p2.locator('[data-act="paybill"]').isVisible(), '信用卡沒輸入帳單時有「去輸入帳單」');
       const small = await p2.evaluate(() => [...document.querySelectorAll('.payrow button, .payrow input')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent));
       assert.deepEqual(small, [], '按鈕與輸入框至少 44px');
