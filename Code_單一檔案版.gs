@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.02-1100';
+const BACKEND_VERSION = '2026.12.02-1300';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -668,8 +668,11 @@ function getDashboard_(todayS) {
   if (top.toCircle > 0) tips.push({ level: 'info', action: 'circle', amount: Math.round(top.toCircle), text: '本月刷卡還有 $' + fmt_(top.toCircle) + ' 尚未圈存，記得轉到待繳戶。' });
   // 4 卡費扣款
   if (t.d <= 6) {
-    const due = PROFILE[t.y] && PROFILE[t.y].cardDue.type === 'sheet' ? num_(rowValue_(t.y, PROFILE[t.y].cardDue, t.m)) : top.cardBillCell;
-    if (due) tips.push({ level: 'info', text: (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(due) + '，請確認待繳戶餘額足夠。' });
+    // 金額和發薪日分配同一套：整張帳單（App 輸入優先，否則卡費表預估、含固定訂閱）。
+    // 不用月表 E2：那格假設上個月 1～22 日刷卡已圈存而先扣掉，沒圈存時會少算（事故：12 月顯示 7,409，實際帳單 12,258）
+    const cb = safe_(function () { return cardBillPlan_(t.y, t.m); });
+    if (cb && cb.bill > 0) tips.push({ level: 'info', text: (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(cb.bill) +
+      (cb.entered ? '（App 輸入的帳單）' : '（卡費表預估，含固定訂閱 $' + fmt_(cb.fixed) + '；收到帳單後請到「信用卡對帳」輸入）') + '，請確認待繳戶餘額足夠。' });
     const sc = safe_(function () { return subChanges_(t.y, t.m); }) || [];
     if (sc.length) tips.push({ level: 'info', text: '本期卡費的固定訂閱有變動：' + sc.map(function (c) { return c.text; }).join('、') + '。' });
   }

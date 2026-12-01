@@ -278,3 +278,18 @@ test('調用編號寫進 App紀錄 不會被試算表轉成時間；舊版寫成
   assert.equal(g.call('borrowsOpen_', 2026).find(x => x.id === b.id), undefined);
   assert.throws(() => g.call('forgiveBorrow_', { id: b.id }), /已經歸還或設為不歸還/, '再按一次會擋下，不會重複記');
 });
+
+test('今日建議「6 號扣卡費」和發薪日分配同一個金額：整張帳單（App 輸入優先，否則卡費表預估含固定訂閱），不用月表 E2', () => {
+  const { g, wb } = payWorkbook(41);
+  wb.month(12).set(2, 5, 7409);   // 月表 E2：試算表假設上月已圈存後的金額（不能拿來當扣款金額）
+  const tip = () => { g.nextRequest(); return g.call('getDashboard_', '2026-12-03').tips.map(x => x.text).find(x => /扣卡費/.test(x)); };
+  const card = () => g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card').planned;
+  let t = tip();
+  assert.match(t, /^6 號扣卡費 \$8,000（卡費表預估，含固定訂閱 \$[\d,]+；收到帳單後請到「信用卡對帳」輸入）/);
+  assert.doesNotMatch(t, /7,409/); assert.equal(card(), 8000);
+  g.call('setBill_', { y: 2026, m: 12, amount: 12258 });
+  t = tip();
+  assert.match(t, /^6 號扣卡費 \$12,258（App 輸入的帳單）/); assert.equal(card(), 12258);
+  g.nextRequest(); assert.match(g.call('getDashboard_', '2026-12-06').tips.map(x => x.text).find(x => /扣卡費/.test(x)), /^今天扣卡費 \$12,258/);
+  g.nextRequest(); assert.ok(!g.call('getDashboard_', '2026-12-07').tips.some(x => /扣卡費/.test(x.text)), '7 號以後不提醒');
+});
