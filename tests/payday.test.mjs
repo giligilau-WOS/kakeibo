@@ -82,6 +82,7 @@ test('圈存：N4 加上輸入的金額；不給金額就補足尚未圈存；�
 function payWorkbook(seed) {
   const f = fresh(seed, '2026-12-03T09:00:00+08:00'), sh = f.wb.month(12);
   sh.set(1, 2, 70000).set(2, 4, 5000).set(2, 5, 8000).set(2, 6, 3000).set(2, 7, 2000).set(3, 2, 0).set(4, 2, 30000);
+  f.card.put(5, 13, { v: 8000, f: '=SUM(M7:M12)' });   // 卡費表 12 月帳單預估（假試算表不算公式）
   return f;
 }
 test('發薪日：每筆可記實際金額與完成；全部完成才算完成；取消會還原；全部標記完成＝照預設金額；舊格式（只有時間）視為全部完成', () => {
@@ -120,13 +121,38 @@ test('發薪日：每筆可記實際金額與完成；全部完成才算完成�
   assert.ok(b.list.filter(x => !x.info && x.key !== 'card').every(x => x.done));
 });
 
-test('發薪日信用卡：輸入帳單後標示「App 輸入」，沒輸入標示「用卡費表預估」並提供去輸入', () => {
-  const { g } = payWorkbook(11);
+test('發薪日信用卡：預設沒有先圈存＝整張帳單；帳單以 App 輸入為準，沒輸入用卡費表預估並列出固定訂閱', () => {
+  const { g, card } = payWorkbook(11);
+  const est = 9876; card.put(5, 13, { v: est, f: '=SUM(M7:M12)' });   // 卡費表 12 月「聯邦預留繳款」（假試算表不算公式，直接給值）
+  g.nextRequest();
   let c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
-  assert.equal(c.billEntered, false); assert.match(c.note, /還沒輸入，用卡費表預估/);
+  assert.equal(c.planned, est, '沒圈存、沒輸入帳單：轉卡費表預估的整張帳單');
+  assert.equal(c.billEntered, false); assert.match(c.note, new RegExp('卡費表預估：固定訂閱 \\$' + fixedOf(12).toLocaleString('en-US')));
+  assert.match(c.note, /沒有先圈存，整張帳單都要轉/);
   g.call('setBill_', { y: 2026, m: 12, amount: 12258 }); g.nextRequest();
   c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
-  assert.equal(c.billEntered, true); assert.match(c.note, /12 月 6 日帳單 \$12,258（App 輸入，已同步卡費表）/);
+  assert.equal(c.planned, 12258, '輸入帳單後：轉整張帳單'); assert.equal(c.billEntered, true); assert.match(c.note, /12 月 6 日帳單 \$12,258（App 輸入）/);
+});
+
+test('發薪日信用卡：記錄過圈存才扣，扣的是屬於這張帳單的部分（10 月 23 日後＋11 月 22 日前），且不超過帳單', () => {
+  for (let i = 0; i < N; i++) {
+    const R = rng(25000 + i), { g, wb } = payWorkbook(25000 + i);
+    const bill = R.int(5000, 40000);
+    g.call('setBill_', { y: 2026, m: 12, amount: bill }); g.nextRequest();
+    const top = mm => g.call('readTopRaw_', 2026, mm);
+    // 隨機在 10、11 月記錄圈存
+    const circ = {};
+    for (const mm of [10, 11]) if (R.bool(0.7)) { g.nextRequest(); const t = top(mm); if (t.cardTotal > 0) { const a = R.int(1, Math.round(t.cardTotal * 1.2)); g.call('setCircled_', 2026, mm, a); circ[mm] = a; } }
+    g.nextRequest();
+    const t10 = top(10), t11 = top(11);
+    const frac = (t, mm) => circ[mm] ? Math.min(1, (t.circled) / t.cardTotal) : 0;
+    const want = Math.round(frac(t10, 10) * t10.cardNext + frac(t11, 11) * t11.cardThis);
+    const c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
+    const planned = c ? c.planned : 0;
+    assert.equal(planned, Math.max(0, bill - want), '帳單 − 屬於這張帳單的已圈存');
+    assert.ok(planned <= bill);
+    if (!circ[10] && !circ[11]) assert.equal(planned, bill, '沒記錄圈存就轉整張帳單');
+  }
 });
 
 test('調用：不歸還＝不再列為待歸還，但信封照樣少這筆錢；延後到某月之前不出現在發薪日清單與提醒；部分歸還留下剩餘；刪掉紀錄就回到待歸還', () => {

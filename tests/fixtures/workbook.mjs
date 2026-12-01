@@ -36,6 +36,10 @@ function recalcMonth(sh) {
   const tc = sum((cat, pay) => cat === TRAVEL_FULL && pay === '現金'), tk = sum((cat, pay) => cat === TRAVEL_FULL && pay !== '現金');
   sh.set(13, 14, tc).set(13, 15, tk).set(13, 13, tc + tk);
   const cardBill = sum((cat, pay) => pay !== '現金' && pay !== '一卡通');
+  // N2＝1～22 日刷卡（入次月 6 日帳單）、P2＝23 日後刷卡（入下下月帳單）
+  let early = 0, late = 0;
+  for (let r = FIRST; r <= LAST; r++) { const amt = sh.val(r, 14), pay = sh.val(r, 16); if (amt === '' || pay === '現金' || pay === '一卡通' || !pay) continue; (+String(sh.val(r, 11)).slice(8, 10) <= 22 ? (early += Number(amt) || 0) : (late += Number(amt) || 0)); }
+  sh.set(2, 14, early).set(2, 16, late);
   sh.set(2, 12, cardBill).set(3, 16, Math.max(0, cardBill - (Number(sh.val(4, 14)) || 0))).set(3, 18, 0);
 }
 

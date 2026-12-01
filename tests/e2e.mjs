@@ -1178,6 +1178,7 @@ try {
     const bid = g.call('borrowsOpen_', 2026).find(b => b.amount === 50).id;
     const m12 = g.book(2026).getSheetByName('2026年12月');
     m12.set(1, 2, 70000).set(2, 4, 5000).set(2, 5, 8000).set(2, 6, 3000).set(2, 7, 2000);
+    g.book(2026).getSheetByName('卡費').put(5, 13, { v: 8000, f: '=SUM(M7:M12)' });   // 12 月帳單預估（假試算表不算公式）
     g.setNow('2026-12-03T09:00:00+08:00');
     const c2 = await browser.newContext({ viewport: { width: 402, height: 874 } });
     await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
@@ -1186,7 +1187,7 @@ try {
       await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
       await p2.click('nav [data-view="today"]'); await p2.locator('.payrow').first().waitFor();
       const txt = await p2.locator('#v-today').innerText();
-      assert.match(txt, /發薪日分配｜12月/); assert.match(txt, /12 月 6 日帳單 還沒輸入，用卡費表預估/);
+      assert.match(txt, /發薪日分配｜12月/); assert.match(txt, /12 月 6 日帳單 \$8,000（卡費表預估：固定訂閱 \$[\d,]+＋非固定 \$[\d,]+）；沒有先圈存，整張帳單都要轉/);
       assert.ok(await p2.locator('[data-act="paybill"]').isVisible(), '信用卡沒輸入帳單時有「去輸入帳單」');
       const small = await p2.evaluate(() => [...document.querySelectorAll('.payrow button, .payrow input')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent));
       assert.deepEqual(small, [], '按鈕與輸入框至少 44px');

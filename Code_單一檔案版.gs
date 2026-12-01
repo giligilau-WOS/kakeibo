@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.01-1500';
+const BACKEND_VERSION = '2026.12.01-1800';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -754,6 +754,38 @@ function setDebtDone_(y, row) {
 }
 
 // ===== 6-1. 發薪日分配 =====
+// m 月 6 日帳單＝(m-2) 月 23 日～(m-1) 月 22 日的刷卡＋固定訂閱。
+// 帳單金額：App 輸入的優先；沒輸入用卡費表「聯邦預留繳款」（2026）或「應繳帳單總額」（2027）。
+// 已圈存：只算 App 記錄過的圈存（月表 N4），依各月圈存比例攤到屬於這張帳單的刷卡（(m-2) 月 23 日後、(m-1) 月 22 日前）。
+// 台銀代繳：台銀表「信用卡…代繳」那一列的 (m-1) 月欄（照試算表 11 月公式的寫法）。
+function cardBillPlan_(y, m) {
+  const bill0 = safe_(function () { return getBill_(y, m); });
+  const fixed = (safe_(function () { return subsForBill_(y, m); }) || []).reduce(function (s0, x) { return s0 + num_(x.amount); }, 0);
+  let bill = bill0 && bill0.bill != null ? bill0.bill : null, entered = bill != null;
+  if (!entered) {
+    const sh = ss_(y).getSheetByName('卡費');
+    const a = sh ? sh.getRange(1, 1, Math.min(60, Math.max(1, sh.getLastRow())), 1).getValues() : [];
+    for (let i = 0; i < a.length && bill == null; i++) if (/聯邦預留繳款|應繳帳單總額/.test(String(a[i][0] || ''))) bill = num_(sh.getRange(i + 1, 1 + m).getValue());
+    if (bill == null) bill = fixed;
+  }
+  const part = function (ym, which) {   // 那個月的刷卡中，屬於這張帳單的部分 × 那個月的圈存比例
+    return safe_(function () {
+      if (!ss_(ym.y) || !ss_(ym.y).getSheetByName(ym.y + '年' + ym.m + '月')) return 0;
+      const t = readTopRaw_(ym.y, ym.m), total = num_(t.cardTotal), circled = num_(t.circled);
+      if (!(total > 0) || !(circled > 0)) return 0;
+      return Math.min(1, circled / total) * num_(which === 'late' ? t.cardNext : t.cardThis);
+    }) || 0;
+  };
+  const p1 = prevMonth_(y, m), p2 = prevMonth_(p1.y, p1.m);
+  const circled = Math.round(part(p2, 'late') + part(p1, 'early'));
+  let twPaid = 0;
+  safe_(function () {
+    const tw = ss_(p1.y).getSheetByName('台銀帳戶(預扣及攤平)'); if (!tw) return;
+    const a = tw.getRange(1, 1, Math.min(80, Math.max(1, tw.getLastRow())), 1).getValues();
+    for (let i = 0; i < a.length; i++) if (/信用卡.*代繳/.test(String(a[i][0] || ''))) { twPaid = num_(tw.getRange(i + 1, 1 + p1.m).getValue()); break; }
+  });
+  return { bill: Math.round(bill), entered: entered, fixed: Math.round(fixed), circled: circled, twPaid: Math.round(twPaid) };
+}
 function allocKey_(y, m) { return 'ALLOC_' + y + '_' + m; }
 // 每筆轉帳的狀態存在 Script Property ALLOC_年_月：{"items":{key:{at,actual}}}；舊格式（只有一個時間字串）視為全部完成
 function allocState_(y, m) {
@@ -806,17 +838,12 @@ function getAllocation_(y, m) {
   const add = function (from, to, amount, note, key) { amount = Math.round(amount); if (amount > 0) list.push({ key: key || (from + '>' + to), from: from, to: to, amount: amount, note: note || '' }); };
   let toSino = 0, sinoNote = '', twRefill = 0;
   add('郵局日常戶', '台銀 B 帳戶', toTW, '房貸、電費等預扣');
-  // 信用卡：帳單金額以 App 輸入為準（2026 已同步到卡費表，月表 E2 會跟著變）；2027 的 E2 只有固定訂閱，帳單比「固定＋記錄的刷卡」多的部分要補轉
-  const bill = safe_(function () { return getBill_(y, m); });
-  const billAmt = bill && bill.bill != null ? bill.bill : null;
-  let cardAmt = toCard - prepaid, cardNote;
-  if (y >= 2027) {
-    const extra = billAmt != null ? Math.round(billAmt - bill.recorded) : 0;
-    if (extra > 0) cardAmt += extra;
-    cardNote = '6 號扣款：固定訂閱 $' + fmt_(toCard) + (billAmt != null ? '；' + m + ' 月 6 日帳單 $' + fmt_(billAmt) + (extra > 0 ? '，比記錄的刷卡多 $' + fmt_(extra) + '（一起轉）' : '（刷卡已在當月圈存）') : '；帳單還沒輸入');
-  } else {
-    cardNote = m + ' 月 6 日帳單 ' + (billAmt != null ? '$' + fmt_(billAmt) + '（App 輸入，已同步卡費表）' : '還沒輸入，用卡費表預估') + (prepaid ? '；其中 $' + fmt_(prepaid) + ' 已由台銀代繳' : '');
-  }
+  // 信用卡：預設「沒有先圈存」，要轉整張帳單；只有 App 記錄過的圈存，才扣掉屬於這張帳單的部分（使用者確認的規則）
+  const cb = cardBillPlan_(y, m), prepaidTW = cb.twPaid + prepaid;
+  const cardAmt = Math.max(0, cb.bill - cb.circled - prepaidTW);
+  const cardNote = m + ' 月 6 日帳單 $' + fmt_(cb.bill) + (cb.entered ? '（App 輸入）' : '（卡費表預估：固定訂閱 $' + fmt_(cb.fixed) + '＋非固定 $' + fmt_(cb.bill - cb.fixed) + '）') +
+    (cb.circled ? '－已圈存 $' + fmt_(cb.circled) : '') + (prepaidTW ? '－台銀代繳 $' + fmt_(prepaidTW) : '') + (cb.circled || prepaidTW ? '＝ $' + fmt_(cardAmt) : '；沒有先圈存，整張帳單都要轉');
+  const billAmt = cb.entered ? cb.bill : null;
   add('郵局日常戶', '信用卡待繳戶', cardAmt, cardNote, 'card');
   if (list.length && list[list.length - 1].key === 'card') { list[list.length - 1].billEntered = billAmt != null; list[list.length - 1].billM = m; }
   if (y >= 2027) {
