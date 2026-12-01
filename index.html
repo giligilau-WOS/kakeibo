@@ -121,6 +121,7 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 .invacts .tbtn{padding:0 10px;font-size:14px}
 #modalBox .over:empty{display:none}
 .secbtn{width:100%;display:flex;justify-content:space-between;align-items:center;border-radius:14px;font-size:14px}
+.setsec{padding:12px 0;border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:8px}
 .mfoot{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px 16px;background:var(--card);border-top:1px solid var(--chip);display:flex;flex-direction:column;gap:6px}
 .clitem{padding:10px 0;border-top:1px solid var(--chip)}
 .clacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -294,7 +295,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.01-0300';
+const APP_VERSION = '2026.12.01-0900';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
 const NEED_BACKEND = '2026.11.30-2200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
@@ -324,23 +325,80 @@ function askBackendLater(method) {
   call('version', {}).then(function (v) { checkBackend(v.backend); if (S.view === 'today' && S.dash) renderToday(); })
     .catch(function () {}).then(function () { S.verAsking = false; });
 }
-function openSetup(msg) {
-  openModal('<b style="font-size:17px">連線設定</b>' +
-    '<div class="sub" style="font-size:13px;line-height:1.6">貼上 Apps Script 部署的網址（結尾是 /exec?k=你的密碼）。只需要設定一次，資料只存在這支手機上。</div>' +
-    (msg ? '<div class="over" style="font-size:13px">' + esc(msg) + '</div>' : '') +
-    '<input class="f" id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec?k=…" value="' + esc(CFG ? CFG.url + '?k=' + CFG.k : '') + '">' +
-    '<button class="submit" data-cfg="save" style="background:#2458C6;color:#fff">連線並儲存</button>' + (CFG ? '<button class="chip" data-cfg="cancel" style="align-self:center;border:1px solid #D5DBE3">取消</button>' : ''));
+// ---------- 設定（連線、外觀、版本與更新、資料）----------
+// 密碼不顯示在畫面上（使用者常截圖）；連線失敗時保留剛輸入的內容，錯誤寫在欄位下方
+function openSetup(msg) { S.cfgEdit = true; openSettings(msg); }
+function themeMode() { let t = null; try { t = localStorage.getItem('kakeiboTheme'); } catch (e) {} return t || 'system'; }
+function setThemeMode(mode) {
+  if (mode === 'system') { try { localStorage.removeItem('kakeiboTheme'); } catch (e) {} applyTheme(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false); }
+  else applyTheme(mode, true);
+}
+function splitCfgUrl(raw) {   // 貼上完整網址（…/exec?k=密碼）時拆成網址與密碼
+  try { const u = new URL(String(raw).trim()); return { url: u.origin + u.pathname, k: u.searchParams.get('k') || '' }; } catch (e) { return null; }
+}
+function openSettings(msg) {
+  const edit = !CFG || S.cfgEdit;
+  const sec = function (title, body) { return '<div class="setsec"><b style="font-size:15px">' + title + '</b>' + body + '</div>'; };
+  let conn;
+  if (!edit) {
+    const p = splitCfgUrl(CFG.url) || { url: CFG.url };
+    const short = p.url.replace(/^https:\/\//, '').replace(/\/macros\/s\/[^/]+\//, '/…/');
+    conn = '<div class="row" style="gap:8px;margin-top:6px"><div class="col" style="min-width:0;flex:1"><span class="ok" style="font-weight:700">已連線 ✓</span><span class="sub" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(short) + '</span><span class="sub" style="font-size:12px">密碼 ••••••</span></div>' +
+      '<button class="tbtn" data-cfg="edit">變更</button></div>';
+  } else {
+    conn = '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:4px">貼上 Apps Script 部署的網址（結尾是 /exec?k=密碼），會自動拆成網址和密碼。只存在這支手機上。</div>' +
+      '<label class="sub">網址<input class="f" id="cfgUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(S.cfgDraft ? S.cfgDraft.url : (CFG ? CFG.url : '')) + '"></label>' +
+      '<label class="sub">密碼<div class="row" style="gap:8px;margin-top:4px"><input class="f" id="cfgKey" type="password" autocomplete="off" style="flex:1" value="' + esc(S.cfgDraft ? S.cfgDraft.k : (CFG ? CFG.k : '')) + '"><button type="button" class="tbtn" data-cfg="showkey" aria-pressed="false">顯示</button></div></label>' +
+      '<div class="over" id="cfgErr" style="font-size:13px;line-height:1.5">' + esc(msg || '') + '</div>' +
+      '<button class="submit" data-cfg="save" style="margin:0">連線並儲存</button>' + (CFG ? '<button class="chip" data-cfg="noedit" style="align-self:center;border:none;background:none">取消變更</button>' : '');
+  }
+  let h = '<b style="font-size:17px">設定</b>' + sec('連線', conn);
+  if (CFG) {
+    const mode = themeMode();
+    h += sec('外觀', '<div class="rfil" role="group" aria-label="外觀" style="grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 0">' +
+      [['system', '跟隨系統'], ['light', '淺色'], ['dark', '深色']].map(function (o) { return '<button class="chip' + (mode === o[0] ? ' on' : '') + '" data-cfg="theme" data-v="' + o[0] + '" aria-pressed="' + (mode === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>');
+    const bk = S.backend, old = bk !== undefined && (!bk || bk < NEED_BACKEND);
+    h += sec('版本與更新', '<div style="font-size:13px;line-height:1.7;margin-top:4px">前端 ' + APP_VERSION + '<br>後端 ' + esc(bk === undefined ? '尚未取得' : (bk || '舊版（沒有版本號）')) +
+      (old ? '<br><span class="over" style="font-weight:700">後端比這個 App 需要的 ' + NEED_BACKEND + ' 舊</span>' : (bk ? '<br><span class="ok">前後端都是最新 ✓</span>' : '')) + '</div><div class="sub" id="setVerMsg" style="font-size:12px;line-height:1.5"></div>' +
+      '<div class="row" style="gap:8px;justify-content:flex-start;margin-top:6px"><button class="tbtn" data-cfg="check">檢查更新</button>' + (old ? '<button class="tbtn" data-cfg="selfupdate" style="background:var(--amber);border-color:var(--amber);color:#fff">立即更新後端</button>' : '') + '</div>');
+    const q = (S.queue || []).length;
+    h += sec('資料', '<div class="row" style="gap:8px;margin-top:6px"><span style="font-size:13px">離線暫存 <b>' + q + '</b> 筆</span><button class="tbtn" data-cfg="flush"' + (q ? '' : ' disabled style="opacity:.5"') + '>立即上傳</button></div>' +
+      '<button class="tbtn" data-cfg="clearcache" style="margin-top:8px;color:var(--red)">清除這支手機的暫存畫面資料</button><div class="sub" style="font-size:12px;line-height:1.5;margin-top:4px">只清掉畫面快取，重新從試算表讀取；不會動到試算表、連線設定和離線暫存。</div>');
+  }
+  if (CFG) h += '<div class="mfoot"><button class="chip" data-cfg="close" style="align-self:center;border:none;background:none">關閉</button></div>';   // 還沒設定連線時不能關
+  openModal(h);
+  const ui = $('cfgUrl');
+  if (ui) ui.oninput = function () { const p = ui.value.indexOf('?k=') >= 0 && splitCfgUrl(ui.value); if (p && p.k) { ui.value = p.url; $('cfgKey').value = p.k; $('cfgErr').textContent = '已自動拆出密碼'; } };
   $('modalBox').onclick = function (e) {
     const b = e.target.closest('[data-cfg]'); if (!b) return;
-    if (b.dataset.cfg === 'cancel') return closeModal();
-    let u; try { u = new URL($('cfgUrl').value.trim()); } catch (er) { return openSetup('網址格式不正確'); }
-    const k = u.searchParams.get('k'), url = u.origin + u.pathname;
-    if (!k || url.indexOf('/exec') < 0) return openSetup('網址要以 /exec 結尾，並帶有 ?k= 密碼');
-    b.disabled = true; b.textContent = '連線中…';
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: k, method: 'form', args: {} }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error(j.error); localStorage.setItem('kakeiboCfg', JSON.stringify({ url: url, k: k })); location.reload(); })
-      .catch(function (er) { openSetup('連線失敗：' + (er && er.message ? er.message : er) + '。請確認網址、密碼，以及已部署「新版本」。'); });
+    const k = b.dataset.cfg;
+    const draft = function () { if ($('cfgUrl')) S.cfgDraft = { url: $('cfgUrl').value, k: $('cfgKey').value }; };
+    if (k === 'close') { S.cfgEdit = false; S.cfgDraft = null; return closeModal(); }
+    if (k === 'edit') { S.cfgEdit = true; return openSettings(); }
+    if (k === 'noedit') { S.cfgEdit = false; S.cfgDraft = null; return openSettings(); }
+    if (k === 'showkey') { const i = $('cfgKey'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '隱藏' : '顯示'; b.setAttribute('aria-pressed', show); return; }
+    if (k === 'theme') { setThemeMode(b.dataset.v); draft(); return openSettings(); }
+    if (k === 'flush') { closeModal(); return flushQueue(true); }
+    if (k === 'clearcache') { if (!confirm('清除這支手機的暫存畫面資料並重新整理？')) return; try { localStorage.removeItem('kakeiboLast'); } catch (er) {} clearCaches(); return location.reload(); }
+    if (k === 'check') {
+      b.disabled = true; b.textContent = '檢查中…';
+      checkUpdate();
+      return call('version', {}).then(function (v) { checkBackend(v.backend); draft(); openSettings(); const m = $('setVerMsg'); if (m) m.textContent = '已檢查（' + new Date().toTimeString().slice(0, 5) + '）；前端有新版時，畫面下方會出現提示。'; })
+        .catch(function (er) { b.disabled = false; b.textContent = '檢查更新'; $('setVerMsg').textContent = '檢查失敗：' + (er && er.message ? er.message : er); });
+    }
+    if (k === 'selfupdate') return runSelfUpdate(b, $('setVerMsg'), function () { openSettings(); });
+    if (k === 'save') {
+      const raw = $('cfgUrl').value.trim(), split = splitCfgUrl(raw), key = $('cfgKey').value.trim() || (split && split.k) || '';
+      const err1 = function (m) { $('cfgErr').textContent = m; };
+      if (!split) return err1('網址格式不正確，應該是 https://script.google.com/macros/s/…/exec');
+      if (split.url.indexOf('/exec') < 0) return err1('網址要以 /exec 結尾');
+      if (!key) return err1('請輸入密碼（網址裡 ?k= 後面那一段）');
+      b.disabled = true; b.textContent = '連線中…'; err1('');
+      fetch(split.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: key, method: 'form', args: {} }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.error); localStorage.setItem('kakeiboCfg', JSON.stringify({ url: split.url, k: key })); location.reload(); })
+        .catch(function (er) { b.disabled = false; b.textContent = '連線並儲存'; err1('連線失敗：' + (er && er.message ? er.message : er) + '。請確認網址、密碼，以及已部署「新版本」。'); });
+    }
   };
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
@@ -982,11 +1040,11 @@ function renderToday() {
       }).join('') + '</div>';
   }
   h += investH;
-  h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="font-size:13px;color:var(--sub)">連線設定</button><div class="sub" style="font-size:12px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';
+  h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="font-size:14px;color:var(--ink)">⚙ 設定</button><div class="sub" style="font-size:12px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';
   el.innerHTML = h;
 }
 $('v-today').addEventListener('click', function (e) {
-  if (e.target.closest('[data-act="cfg"]')) return openSetup();
+  if (e.target.closest('[data-act="cfg"]')) { S.cfgEdit = false; return openSettings(); }
   if (e.target.closest('[data-act="verse"]')) { S.verseOpen = !S.verseOpen; return renderToday(); }
   const tc = e.target.closest('[data-act="tcat"]'); if (tc) { S.catYM = todayYM(); S.cat = tc.dataset.v; show('cat'); return loadCat(); }
   const cl = e.target.closest('[data-act="close"]'); if (cl) return openClose(+cl.dataset.y, +cl.dataset.m);
@@ -2678,6 +2736,21 @@ $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal')
 
 // ---------- 啟動 ----------
 // 後端版本檢查：手機連到的 Apps Script 比這個前端需要的舊，就顯示提醒（不擋操作）
+// 後端從 GitHub main 抓最新程式、建立新版本並部署（網址不變），約需十幾秒；提醒列與設定共用
+function runSelfUpdate(x, msgEl, done) {
+  const label = x.textContent;
+  x.disabled = true; x.textContent = '更新中…';
+  call('selfUpdate', {}).then(function (r) {
+    toast(r.message, 4000);
+    return call('version', {}).then(function (vv) { checkBackend(vv.backend); if (S.backend >= NEED_BACKEND) { clearCaches(); S.dashStale = true; loadToday(true); } if (done) done(); });
+  }).catch(function (er) {
+    const m = String(er && er.message || er);
+    x.disabled = false; x.textContent = label;
+    if (msgEl) msgEl.innerHTML = /未知的功能/.test(m)
+      ? '<br><b>第一次需要手動設定</b>：開啟 Apps Script API、貼上最新程式與 appsscript.json，並在編輯器執行一次「更新到最新版」。之後就能用這個按鈕更新。'
+      : '<br><b>更新失敗：</b>' + esc(m);
+  });
+}
 function checkBackend(v) {
   S.backend = v || '';
   const old = !v || v < NEED_BACKEND, bar = $('backendBar');
@@ -2692,18 +2765,7 @@ function checkBackend(v) {
   b.onclick = function (e) {
     const x = e.target.closest('[data-bk]'); if (!x) return;
     if (x.dataset.bk === 'close') return b.remove();
-    x.disabled = true; x.textContent = '更新中…';
-    // 後端從 GitHub main 抓最新程式、建立新版本並部署（網址不變），約需十幾秒
-    call('selfUpdate', {}).then(function (r) {
-      toast(r.message, 4000);
-      return call('version', {}).then(function (vv) { checkBackend(vv.backend); if (S.backend >= NEED_BACKEND) { clearCaches(); S.dashStale = true; loadToday(true); } });
-    }).catch(function (er) {
-      const m = String(er && er.message || er);
-      x.disabled = false; x.textContent = '立即更新';
-      $('bkMsg').innerHTML = /未知的功能/.test(m)
-        ? '<br><b>第一次需要手動設定</b>：開啟 Apps Script API、貼上最新程式與 appsscript.json，並在編輯器執行一次「更新到最新版」。之後就能用這個按鈕更新。'
-        : '<br><b>更新失敗：</b>' + esc(m);
-    });
+    runSelfUpdate(x, $('bkMsg'));
   };
   document.body.appendChild(b);
 }

@@ -1024,6 +1024,51 @@ try {
     await c2.close();
   });
 
+  await step('設定：密碼不顯示；貼完整網址會自動拆開；連線失敗保留輸入；外觀三選一；版本與資料區；沒設定連線時不能關', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2 });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); localStorage.removeItem('kakeiboTheme'); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+    await p2.click('nav [data-view="today"]'); await p2.locator('#v-today [data-act="cfg"]').waitFor();
+    await p2.click('#v-today [data-act="cfg"]'); await p2.locator('#modalBox .setsec').first().waitFor();
+    const txt = await p2.locator('#modalBox').innerText();
+    assert.doesNotMatch(txt, /test-token/, '畫面上不能出現密碼');
+    assert.match(txt, /已連線 ✓/); assert.match(txt, /密碼 ••••••/);
+    assert.match(txt, new RegExp('前端 ' + await p2.evaluate(() => APP_VERSION)));
+    const small = await p2.evaluate(() => [...document.querySelectorAll('#modalBox button')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent));
+    assert.deepEqual(small, [], '按鈕至少 44px');
+    await p2.screenshot({ path: join(OUT, '41-設定.png') });
+    // 外觀：深色 → 跟隨系統
+    await p2.click('#modalBox [data-cfg="theme"][data-v="dark"]');
+    assert.equal(await p2.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('kakeiboTheme')].join()), 'dark,dark');
+    await p2.click('#modalBox [data-cfg="theme"][data-v="system"]');
+    assert.equal(await p2.evaluate(() => localStorage.getItem('kakeiboTheme')), null, '跟隨系統時不存設定');
+    // 變更連線：貼完整網址自動拆開、密碼欄隱藏
+    await p2.click('#modalBox [data-cfg="edit"]');
+    assert.equal(await p2.getAttribute('#cfgKey', 'type'), 'password');
+    await p2.fill('#cfgUrl', GAS_URL + '?k=secret123');   // 假後端、錯的密碼 → 連線失敗（不對外連線）
+    await p2.dispatchEvent('#cfgUrl', 'input');
+    assert.equal(await p2.inputValue('#cfgUrl'), GAS_URL);
+    assert.equal(await p2.inputValue('#cfgKey'), 'secret123');
+    await p2.click('#modalBox [data-cfg="showkey"]'); assert.equal(await p2.getAttribute('#cfgKey', 'type'), 'text');
+    await p2.click('#modalBox [data-cfg="showkey"]'); assert.equal(await p2.getAttribute('#cfgKey', 'type'), 'password');
+    // 連線失敗（假網址被擋）→ 輸入保留、錯誤在欄位下
+    await p2.click('#modalBox [data-cfg="save"]');
+    await p2.waitForFunction(() => /連線失敗/.test(document.getElementById('cfgErr').textContent));
+    assert.equal(await p2.inputValue('#cfgUrl'), GAS_URL, '失敗後保留剛輸入的網址');
+    assert.equal(await p2.inputValue('#cfgKey'), 'secret123');
+    assert.equal(await p2.evaluate(() => JSON.parse(localStorage.getItem('kakeiboCfg')).k), 'test-token', '失敗時不改原本的設定');
+    await p2.click('#modalBox [data-cfg="noedit"]');
+    assert.match(await p2.locator('#modalBox').innerText(), /已連線 ✓/);
+    await c2.close();
+    // 沒設定連線：一打開就是設定，沒有關閉按鈕
+    const c3 = await browser.newContext({ viewport: { width: 402, height: 874 } });
+    const p3 = await c3.newPage(); await p3.route('**/*', handler);
+    await p3.goto(BASE + '/index.html'); await p3.locator('#cfgUrl').waitFor();
+    assert.equal(await p3.locator('#modalBox [data-cfg="close"]').count(), 0, '沒設定連線時不能關');
+    await c3.close();
+  });
+
   await step('離線暫存後按「復原」：從佇列拿掉，恢復連線後也不會上傳', async () => {
     const before = ledger(), nAdd = calls.filter(c => c.method === 'add' && !c.offline).length;
     offline = true;
