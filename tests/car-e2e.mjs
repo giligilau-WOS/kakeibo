@@ -1,0 +1,153 @@
+// 購車評估 car.html 流程測試（Playwright）：假後端攔截 POST，資料全是虛構數字，不連正式網址。
+// 用法：node tests/car-e2e.mjs
+// 涵蓋：沒連線設定→輸入網址（含 ?k=）連線；正常讀取；沒有個人參數；後端舊版；密碼錯但有快取；手機深色。
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+const require = createRequire(import.meta.url);
+const path = { join };
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { chromium } = require('playwright');
+let failed = 0;
+const expect = (ok, what) => { if (!ok) { failed++; console.log('✘ ' + what); } else console.log('✔ ' + what); };
+// 假試算表：數字全部虛構（repo 是公開的，絕對不能用家裡真實的收入、預算、餘額）。
+// 日常平衡金、永豐回補由下面的虛構收入與預算推算，和試算表的機制一致：
+// 2 月獎金結餘扣掉緊急備用金與元大存入後轉進日常平衡金，其他月份的不足額由日常平衡金回補。
+const f = n => typeof n === 'number' ? Math.round(n).toLocaleString('en-US') : n;
+const R12 = v => Array(12).fill(v);
+const GEMINI = 650;   // 和下面 PROFILE.gemini 一致（試算表的訂閱列已扣掉 2027 年 1～11 月的月費）
+const B = {
+  pay: 60000, yearEnd: 110000, merit: 130000, travel: 10000, init: 50,
+  budget27: [25000, 50000, 25000, 25500, 25000, 25000, 28000, 28000, 25000, 25000, 25000, 25000],
+  march: { 奉獻: 6000, 食物: 9000, 教育: 500, 油料: 3000, 娛樂: 1500, 其他: 5000 },
+  tw: 20000, tax: [18500, 18000, 18000, 18000, 18000, 18000, 30000, 18000, 18000, 18000, 18000, 18000],
+  subs: [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3500],
+  post: 2000, dca: 2000, ef: 40000, etf: 20000,
+  envOpen: 30000, envDeposit: 22000, bills: [6000, 20000, 6000, 30000, 25000, 15000, 12000, 22000, 8000, 16000, 18000, 7000],
+  float27: [44000, 40000, 50000, 35000, 25000, 20000, 35000, 25000, 30000, 30000, 25000, 33000]
+};
+function fixtures(mut = {}) {
+  const ye = R12(0), mr = R12(0), tr = R12(0), init = R12(0), ef = R12(0), etf = R12(0);
+  ye[1] = B.yearEnd; mr[1] = B.merit; tr[6] = B.travel; init[0] = B.init; ef[1] = B.ef; etf[1] = B.etf;
+  const pay = R12(B.pay);
+  const fixed = B.tax.map((t, i) => B.tw + t + B.subs[i] + B.post + B.dca);
+  const net = pay.map((p, i) => p + ye[i] + mr[i] + tr[i] + init[i] - B.budget27[i] - fixed[i]);
+  const refill = net.map((n, i) => i === 1 ? 0 : -n);
+  const pool = []; net.reduce((bal, n, i) => (pool[i] = bal + (i === 1 ? n - ef[i] - etf[i] : 0) - refill[i]), 0);
+  if (net.some((n, i) => i !== 1 && n >= 0) || pool.slice(1).some(v => v < 0)) throw new Error('假資料設計錯誤：非 2 月要是赤字、日常平衡金 2 月起不能為負');
+  const res = fixed.map((x, i) => x + ef[i]);
+  const row = (a, b, arr, tot) => [a, b, ...arr.map(f), f(tot == null ? arr.reduce((x, y) => x + y, 0) : tot)];
+  let total = [
+    ['標題'], ['類別', '項目', '1月'],
+    row('支出', '每月日常支出（…）', B.budget27), row('支出', '【剛性預留】台銀_房貸', R12(B.tw)), row('支出', '【平滑中心】永豐_稅保', B.tax),
+    row('支出', '聯邦卡費(固定數位訂閱)', B.subs), row('分配帳戶', '【定海神針】郵局公教優存', R12(B.post)), row('分配帳戶', '【緊急備用金】永豐_緊急備用金定存鎖入', ef), row('① 緊急備用金', '★ 永豐緊急備用金_線上定存鎖定 (目標 100,000)', ef),
+    row('分配帳戶', '【定期定額】永豐_0050定期定額', R12(B.dca)), row('分配帳戶', '【資產增值】元大_ETF投資存入', etf), row('　其中', '永豐回補日常戶（自動）', refill),
+    row('②', '預扣預留合計（…）', res), row('明細頁對帳', '永豐稅保專款餘額（…）', B.float27), ['總驗算', '★ 本月驗算結果（…）', ...R12('✅ 通過'), '✅ 全年通過']
+  ];
+  const inc12 = (a, arr) => [a, ...arr.map(f), f(arr.reduce((x, y) => x + y, 0))];
+  const tot = pay.map((p, i) => p + ye[i] + mr[i] + tr[i] + init[i] + refill[i]);
+  let income = [['項目', '1月'], inc12('總計', tot), inc12('薪資', pay), inc12('年終獎金', ye), inc12('考績獎金', mr), inc12('不休假獎金/國旅卡核銷', tr), inc12('其他(永豐回補：…)', refill), inc12('上年度結餘轉入', init)];
+  const yf = [['標題'], inc12('【A. 活存清算區】期初（…）', [B.envOpen, ...Array(11).fill(0)]), inc12('(+) 本月平滑中心與0050存入(…)', [B.envDeposit, ...Array(11).fill(20000)]),
+    ['【實際支出明細 (…)】', '1月'], inc12('某保險', B.bills), inc12('0050定期定額扣款（…）', R12(B.dca)), inc12('(=) 日常平衡金餘額（…）', pool)];
+  if (B.envOpen + B.envDeposit - B.dca - B.bills[0] !== B.float27[0]) throw new Error('假資料設計錯誤：信封 1 月對不上');
+  const cats = Object.keys(B.march);
+  const march = [['支出項目', ...cats, '總計'], ['預算', ...cats.map(k => f(B.march[k])), f(cats.reduce((t, k) => t + B.march[k], 0))]];
+  const led = m => [
+    [`2026-${String(m).padStart(2, '0')}-01`, '食物', '舊帳轉入', '12,000', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-02`, '奉獻', '舊帳轉入', '6,000', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-03`, '油料', '加油', '4,400', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-04`, '其他', '某大筆', '5,000', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-05`, '其他', '日用', '6,500', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-06`, '娛樂', 'YouTube Premium', '630', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複', '700', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複：', '700', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-08`, '國旅專款(不扣日常預算)', '民宿', '9,000', '卡', '聯邦信用卡']
+  ];
+  const map = { '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
+  for (let m = 7; m <= 11; m++) map[`2026年${m}月!K16:P515`] = led(m);
+  if (mut.fn) mut.fn(map);
+  return map;
+}
+const URL0 = 'https://script.google.com/macros/s/FAKE/exec';
+const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000, yetiSale: 70000, efTarget: 100000, efLock: 50000, pchome: 1200, gemini: GEMINI, subsCutAmt: 500, subsCutText: '假訂閱', savedAt: '2026-12-03T00:00:00Z' };
+function carData(profile) {
+  const fx = fixtures();
+  return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
+    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })) };
+}
+async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache } = {}) {
+  const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
+  const pg = await ctx.newPage(); const errs = []; const calls = [];
+  pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error' && !/chart\.umd\.js|ERR_FAILED/.test(m.text() + (m.location().url || ''))) errs.push(m.text()); });
+  await pg.route('**/chart.umd.js', r => r.abort());   // 測試不連 CDN；頁面在沒有 Chart.js 時會略過圖表
+  await pg.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '', contentType: 'text/css' }));
+  await pg.route(URL0, async r => { const body = JSON.parse(r.request().postData()); calls.push(body); const out = await handler(body); await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out), headers: { 'access-control-allow-origin': '*' } }); });
+  await pg.addInitScript(([cfg, url, cache]) => { if (cfg) localStorage.setItem('kakeiboCfg', JSON.stringify({ url, k: 'pw' })); if (cache) localStorage.setItem('kakeiboCarCache', JSON.stringify(cache)); }, [cfg, URL0, cache || null]);
+  await pg.goto('file://' + path.join(root, 'car.html')); await pg.waitForTimeout(1500);
+  return { pg, errs, calls };
+}
+const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidden ? '' : document.getElementById('gateT').textContent + '｜' + document.getElementById('gateS').textContent,
+  src: document.getElementById('srcText').innerText.replace(/\s+/g, ' '), badge: document.getElementById('verifyBadge').textContent, head: document.getElementById('cHead').textContent, inc: document.getElementById('incMode').value }));
+(async () => {
+  const b = await chromium.launch();
+  const ok = p => async body => body.method === 'carData' ? { ok: true, data: carData(p) } : body.method === 'version' ? { ok: true, data: { backend: 'x' } } : body.method === 'carProfile' ? { ok: true, data: Object.assign({}, body.args, { savedAt: 'now' }) } : { ok: false, error: '未知的功能：' + body.method };
+
+  let r = await page(b, { cfg: false, handler: ok(PROFILE) });
+  { const s = await st(r.pg); expect(/還沒連線/.test(s.gate) && !r.errs.length, '沒連線設定：顯示連線畫面、沒有錯誤'); }
+  await r.pg.click('#gateB button'); await r.pg.fill('#cfgUrl', URL0 + '?k=pw'); await r.pg.fill('#cfgKey', ''); await r.pg.click('#cfgSave'); await r.pg.waitForTimeout(1200);
+  { const s = await st(r.pg), cfg = JSON.parse(await r.pg.evaluate(() => localStorage.getItem('kakeiboCfg'))); expect(!s.gate && cfg.k === 'pw' && !/\?k=/.test(cfg.url) && r.calls.map(c => c.method).join() === 'version,carData', '貼上含 ?k= 的網址：拆出密碼、存進 kakeiboCfg、讀到資料'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(PROFILE) });
+  { const s = await st(r.pg); expect(!s.gate && /家計簿試算表/.test(s.src) && /通過/.test(s.badge) && /^買 CQ373/.test(s.head) && s.inc === 's1' && !r.errs.length, '正常讀取：有結論、帳目核對通過、保守用試算表收入'); }
+    for (const t of ['cars', 'trend', 'ledger']) { await r.pg.click('#tabbtn-' + t); await r.pg.waitForTimeout(300); }
+  {
+    const sim = mode => r.pg.evaluate(m => { const p = Object.assign(read(), { incMode: m }); const x = simulate(p, 'CQ373'); return { feb: x.rows[1].toEtf, retroM: x.rows.findIndex(z => z.retro), retro: x.rows.reduce((t, z) => t + z.retro, 0), pay: x.rows.map(z => z.pay), etf33: x.rows[83].etf, bad: runVerify().filter(v => v.level === 'bad').map(v => v.name) }; }, mode);
+    await r.pg.evaluate(() => { const e = document.getElementById('incMode'); e.value = 's2'; e.dispatchEvent(new Event('change')); });
+    const a = await sim('s2');
+    expect(a.feb === 20000 && a.retroM === 2 && a.retro > 0 && a.pay[1] === B.pay && a.pay[2] === PROFILE.net2 && !a.bad.length, '樂觀：2 月照試算表轉元大 20,000、3 月起第二階段並補發、核對全過' + (a.bad.length ? '（' + a.bad.join('、') + '）' : ''));
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = true; e.dispatchEvent(new Event('change')); });
+    const b = await sim('s2');
+    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0 }); const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); return { t: x.rows.filter(z => z.i >= 12).reduce((t, z) => t + z.toEtf, 0), minBal: Math.min(...x.rows.filter(z => z.i >= 13).map(z => z.bal)), more: x.rows[83].etf > x0.rows[83].etf, same: JSON.stringify(x.rows.map(z => z.net)) === JSON.stringify(x0.rows.map(z => z.net)) }; });
+    expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && !b.bad.length, '2028 起轉 009816（生活費低、有結餘時）：有轉入、日常平衡金不為負、ETF 變多、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+  }
+  await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
+  await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
+  await r.pg.click('#openAdvBtn'); await r.pg.fill('#net2', '65000'); await r.pg.click('#pfSave'); await r.pg.waitForTimeout(1000);
+  expect(/已儲存/.test(await r.pg.$eval('#pfMsg', e => e.textContent)) && r.calls.filter(c => c.method === 'carProfile').map(c => c.args.net2).join() === '65000', '儲存個人參數：送出改過的值');
+  if (r.errs.length) console.log('    errs:', r.errs.slice(0, 3));
+  expect(!r.errs.length, '正常流程沒有 console 錯誤');
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(null) });
+  { const s = await st(r.pg); expect(s.inc === 's1' && /通過/.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
+  { // 事故：沒填收入時按「收入」切到保守／樂觀，計算沒變、奉獻核對卻判成不符
+    expect(/保守/.test(await r.pg.$eval('#incBadge', e => e.textContent)), '沒有個人參數：收入按鈕顯示「保守」');
+    await r.pg.click('#tabbtn-cars'); await r.pg.click('#incBadge'); await r.pg.waitForTimeout(300);
+    const bad = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
+    expect(await r.pg.$eval('#advDlg', e => e.open) && await r.pg.$eval('#incMode', e => e.value) === 's1' && !bad.length, '沒填第二階段時按收入：打開進階設定、不切到樂觀、核對沒有不符' + (bad.length ? '（' + bad.join('、') + '）' : ''));
+    await r.pg.click('#closeAdvBtn');
+    await r.pg.evaluate(() => { const e = document.getElementById('incMode'); e.value = 's2'; e.dispatchEvent(new Event('change')); }); await r.pg.waitForTimeout(200);
+    const bad2 = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
+    expect(!bad2.length, '沒有個人參數但手動選樂觀：核對沒有不符' + (bad2.length ? '（' + bad2.join('、') + '）' : ''));
+  }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async () => ({ ok: false, error: '未知的功能：carData' }) });
+  { const s = await st(r.pg); expect(/立即更新/.test(s.gate) && /未知的功能：carData/.test(s.gate), '後端舊版：提示立即更新並附原始訊息'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async () => ({ ok: false, error: '密碼錯誤或尚未執行 setup()' }), cache: carData(PROFILE) });
+  { const s = await st(r.pg); expect(!s.gate && /上次讀到/.test(s.src) && /密碼不對/.test(s.src), '密碼錯但有快取：顯示上次資料並說明原因'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
+  expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');
+  await r.pg.screenshot({ path: join(tmpdir(), 'car-phone.png') }); console.log('  截圖', join(tmpdir(), 'car-phone.png'));
+  await r.pg.context().close();
+  await b.close();
+  console.log(failed ? failed + ' 項失敗' : '全部通過');
+  process.exit(failed ? 1 : 0);
+})();

@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.02-1700';
+const BACKEND_VERSION = '2026.12.03-0900';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -261,6 +261,8 @@ function route_(method, args) {
     case 'setEcard': return setEcard_(args);
     case 'tax': return getTax_(args.y);
     case 'goals': return getGoals_(args.y, args.m);
+    case 'carData': return getCarData_();
+    case 'carProfile': return saveCarProfile_(args);
     default: throw new Error('未知的功能：' + method);
   }
 }
@@ -2333,6 +2335,52 @@ function lifePay_(a) {
   appendLog_(y, { type: LIFE_LOG, date: todayStr_(), m: m, name: '生活備用', amount: amt, acct: '永豐', target: it.key, note: cat,
                   data: JSON.stringify({ absorbed: dr.absorbed, extra: amt - dr.absorbed, cat: cat, reason: a.note || '', deltas: dr.deltas }) });
   return { ok: true, message: '已從生活備用支付 $' + fmt_(amt) + '，' + cat + '預算 +$' + fmt_(amt) + '（不用歸還）。記得從永豐活存轉 $' + fmt_(amt) + ' 到郵局日常戶。' };
+}
+
+// ===== 24. 購車評估（car.html）：只讀試算表 =====
+// 看板需要的原始範圍（顯示值）原樣回傳，解析與核對在前端做；這一段不寫任何試算表儲存格。
+// 收入等不在試算表裡的個人參數存在 Script Properties「CAR_PROFILE」（repo 是公開的，不能寫在程式裡）。
+const CAR_RANGES_2027 = {
+  total: ['總表', 'A1:O60'], income: ['收入', 'A1:O15'],
+  yongfeng: ['永豐銀行準備金定期定額', 'A1:O70'], march: ['2027年3月', 'A6:H8']
+};
+const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale'];
+function carTrim_(rows) {                    // 去掉尾端整列空白，減少回傳量
+  let n = rows.length;
+  while (n && rows[n - 1].every(function (c) { return c === ''; })) n--;
+  return rows.slice(0, n);
+}
+function getCarData_() {
+  const b27 = ss_(2027), b26 = ss_(2026);
+  if (!b27 || !b26) throw new Error('找不到 2026 或 2027 年的試算表（檢查 CONFIG.files）');
+  const read = function (book, name, a1) {
+    const sh = book.getSheetByName(name);
+    if (!sh) throw new Error('找不到工作表「' + name + '」');
+    return carTrim_(sh.getRange(a1).getDisplayValues());
+  };
+  const out = { backend: BACKEND_VERSION, at: new Date().toISOString(), profile: carProfile_(), months: [] };
+  Object.keys(CAR_RANGES_2027).forEach(function (k) { out[k] = read(b27, CAR_RANGES_2027[k][0], CAR_RANGES_2027[k][1]); });
+  const t = parseDate_(todayStr_()), lastM = t.y > 2026 ? 12 : t.m - 1;   // 只算完整的月份
+  for (let m = 7; m <= lastM; m++) {
+    const sh = b26.getSheetByName('2026年' + m + '月');
+    if (sh) out.months.push({ m: m, values: carTrim_(sh.getRange('K16:P515').getDisplayValues()) });
+  }
+  return out;
+}
+function carProfile_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('CAR_PROFILE') || 'null'); } catch (e) { return null; }
+}
+function saveCarProfile_(args) {
+  const p = {};
+  CAR_NUM_KEYS.forEach(function (k) {
+    const v = Number(args[k]);
+    if (!isFinite(v) || v < 0 || v > 10000000) throw new Error('購車參數「' + k + '」不是 0～10,000,000 的數字：' + args[k]);
+    p[k] = Math.round(v);
+  });
+  p.subsCutText = String(args.subsCutText || '').slice(0, 100);
+  p.savedAt = new Date().toISOString();
+  PropertiesService.getScriptProperties().setProperty('CAR_PROFILE', JSON.stringify(p));
+  return p;
 }
 
 // ===== 22. 從 GitHub 自我更新（取代手動貼上＋部署）=====

@@ -17,6 +17,7 @@
 | `Code_單一檔案版.gs` | Apps Script 後端，單一檔案。內含 `CONFIG`／`PROFILE`（各年度試算表 ID 與儲存格位置）、`api()` 路由、各功能函式，最後的 `APP_HTML` 是**內嵌的 Apps Script 網頁版前端** |
 | `index.html` | GitHub Pages 獨立前端（PWA），用 `fetch` POST 到 Apps Script `/exec`，連線網址和密碼 `k` 存在 localStorage `kakeiboCfg` |
 | `manifest.json`、`icon-*.png` | PWA 設定 |
+| `car.html` | **購車評估**（J Space）獨立頁面，GitHub Pages 上的 `/kakeibo/car.html`。和 App 共用 `kakeiboCfg` 連線，只呼叫後端 `carData`（只讀）與 `carProfile`（只寫 Script Properties「CAR_PROFILE」）。repo 公開，**檔案裡不能放實際金額**（`check.mjs` 會擋），收入等個人參數存在後端 |
 | `kid-demo.html` | **另一個專案**：小布丁的「學習面板」，與家計簿無關，改家計簿時不要動它 |
 | `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號（`node tools/check.mjs`） |
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |

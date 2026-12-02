@@ -3,6 +3,7 @@
 // 檢查項目：
 //   1. Apps Script 後端（*.gs）語法
 //   2. index.html 內所有 <script> 的語法
+//   2a. car.html 的 <script> 語法、內建資料不能有實際金額
 //   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
@@ -37,6 +38,19 @@ for (const f of gsFiles) syntax(f, readFileSync(join(root, f), 'utf8'));
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
+
+// 2a. car.html（購車評估）：語法；而且 repo 是公開的，內建資料 D 只能是 0，實際金額一律從後端讀
+//     （事故預防：購車看板原本內建薪資、預算等數字，搬到 GitHub Pages 前全部拿掉）
+{
+  const car = readFileSync(join(root, 'car.html'), 'utf8');
+  const cs = [...car.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  syntax('car.html <script>×' + cs.length, cs.join('\n;\n'));
+  const blk = (car.match(/const D = \{([\s\S]*?)\n    \};/) || [])[1];
+  const nums = blk == null ? null : (blk.match(/\b[1-9]\d*\b/g) || []).filter(n => n !== '12');
+  if (nums === null) { failed++; console.log('✘ car.html 找不到內建資料 D'); }
+  else if (nums.length) { failed++; console.log('✘ car.html 內建資料 D 出現非 0 的數字（公開 repo 不能放實際金額）：' + nums.slice(0, 5).join('、')); }
+  else console.log('✔ car.html 內建資料沒有實際金額');
+}
 
 // 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
 //     用到它的邊框全部消失（事故：淺色模式下所有按鈕、輸入框的外框都不見）
