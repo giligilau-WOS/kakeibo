@@ -3,7 +3,7 @@
 // 檢查項目：
 //   1. Apps Script 後端（*.gs）語法
 //   2. index.html 內所有 <script> 的語法
-//   2a. car.html 的 <script> 語法、內建資料不能有實際金額
+//   2a. car.html 的 <script> 語法、內建資料不能有實際金額、App 的 NEED_BACKEND 要涵蓋 car.html 需要的後端
 //   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
@@ -50,6 +50,12 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
   if (nums === null) { failed++; console.log('✘ car.html 找不到內建資料 D'); }
   else if (nums.length) { failed++; console.log('✘ car.html 內建資料 D 出現非 0 的數字（公開 repo 不能放實際金額）：' + nums.slice(0, 5).join('、')); }
   else console.log('✔ car.html 內建資料沒有實際金額');
+  // car.html 用到的後端功能要靠 App 的「立即更新」部署：App 的 NEED_BACKEND 必須 ≥ car.html 的 NEED_BACKEND
+  // （事故：新增 carData 後只升了 BACKEND_VERSION，App 認為後端夠新，沒有跳出「立即更新」）
+  const carNeed = (car.match(/const NEED_BACKEND = '([^']+)'/) || [])[1], appNeed = (html.match(/const NEED_BACKEND = '([^']+)'/) || [])[1];
+  if (!carNeed) { failed++; console.log('✘ car.html 找不到 NEED_BACKEND'); }
+  else if (!appNeed || appNeed < carNeed) { failed++; console.log(`✘ index.html 的 NEED_BACKEND（${appNeed}）比 car.html 需要的（${carNeed}）舊：App 不會提醒更新後端`); }
+  else console.log(`✔ car.html 需要後端 ≥ ${carNeed}，App 會提醒更新`);
 }
 
 // 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
