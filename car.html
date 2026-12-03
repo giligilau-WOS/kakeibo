@@ -919,7 +919,7 @@
     .f-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--sub); }
     .f-row .top { display: flex; justify-content: space-between; }
     .f-row input[type="range"] { width: 100%; accent-color: var(--main); }
-    .f-row input[type="number"], .f-row select {
+    .f-row input[type="number"], .f-row input[type="text"], .f-row select {
       width: 100%;
       font: inherit;
       font-size: 13px;
@@ -1372,7 +1372,8 @@
       </div>
 
       <div class="adv-box">
-        <h3>收入（116 年軍公教調薪，法規若變動請在這裡改）</h3>
+        <h3 id="incHead">收入（116 年軍公教調薪，法規若變動請在這裡改）</h3>
+        <p id="incNeed" class="callout amber" style="margin:0 0 10px;font-size:12.5px" hidden>還沒設定收入：填好兩個階段的應發與實發（以及補發、備用金目標等），按最下面的「💾 儲存到後端」。存好之前，看板用試算表收入表上的薪資計算，保守／樂觀切換不會有變化。</p>
         <label class="f-row">收入情境
           <select id="incMode">
             <option value="s1" selected>保守：只算第一階段（加給 +4,000，已三讀）</option>
@@ -1805,7 +1806,10 @@
       });
       $('livNowBadge').textContent = `目前 ${fmt(nowLiv)}／月`;
       $('ctrlSum').textContent = `生活費 ${fmt(nowLiv)}｜大白${p.yetiMode === 'sell' ? '賣 ' + wan(p.yetiSale) : '報廢'}｜${({ cash: '留現金', paydown: '提前還本', etf: '買 009816' })[p.dest]}`;
-      $('incBadge').textContent = '💼 收入：' + ({ s1: '保守', s2: '樂觀 +4%', sheet: '試算表原值' })[p.incMode];
+      const noInc = !p.net1;   // 還沒填收入：引擎會用試算表薪資（incomeOf 的 !p.net1）
+      $('incBadge').textContent = '💼 收入：' + (noInc ? '未設定' : ({ s1: '保守', s2: '樂觀 +4%', sheet: '試算表原值' })[p.incMode]);
+      $('incBadge').className = 'pill-btn' + (noInc ? ' warn' : '');
+      $('incNeed').hidden = !noInc;
 
       // ---- Hero Verdict Banner ----
       const banner = $('heroBanner');
@@ -2573,7 +2577,7 @@
         add('公式', '推薦預算已套用到看板', applied, applied ? '設定與推薦預算一致' : '推薦後又改過設定，看板顯示的是改過的數字', 'warn');
       }
 
-      if (p.incMode !== 'sheet') {
+      if (p.incMode !== 'sheet' && p.net1) {   // 和 incomeOf 同一個判斷：沒填收入時引擎用試算表薪資
         const b0 = rows[0].bonus, b1 = rows[12].bonus, g1 = p.incMode === 's2' ? p.gross2 : p.gross1, mo = 1.5 + p.merit;
         const e0 = Math.round(p.gross1 * mo * (1 - p.bonusWH)), e1 = Math.round(g1 * mo * (1 - p.bonusWH));
         add('公式', '年終＋考績＝應發 ×（1.5＋考績月數）×（1－預扣）', b0 === e0 && b1 === e1,
@@ -3197,6 +3201,11 @@
 
       // 收入情境徽章：保守 ⇄ 樂觀
       $('incBadge').addEventListener('click', () => {
+        if (!(parseFloat($('net1').value) > 0)) {   // 還沒填收入：切換沒有意義，直接帶去填
+          const d = $('advDlg'); if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
+          $('incHead').scrollIntoView({ block: 'start' }); $('net1').focus();
+          return;
+        }
         $('incMode').value = $('incMode').value === 's1' ? 's2' : 's1';
         render();
       });
