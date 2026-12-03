@@ -185,6 +185,22 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(!/含加薪奉獻/.test(s1) && /2028 年起的全年平均/.test(s1), '報告（保守）：沒有加薪奉獻就不寫「含加薪奉獻」；穩定年度從 2028 年起');
     await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
   }
+  { // 極端情境：備用金被領光、開始借稅保信封（事故：寫成「不再動用」、結論少判斷詞、見底月份用錯定義、時程沒寫借信封）
+    await r.pg.click('#tabbtn-cars');
+    await r.pg.evaluate(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); }; set('regular', 34000); set('lifeEnv', 0); set('optIrr', 0); });
+    await r.pg.waitForTimeout(200);
+    await r.pg.click('#reportBtn'); await r.pg.waitForTimeout(300);
+    const x = await r.pg.evaluate(() => {
+      const R = state.report.r, html = document.getElementById('rpBody').innerText, f = n => Math.round(n).toLocaleString('zh-TW'), az = availZero(R), cy = efCycle(R);
+      const borrowYears = [1, 2, 3, 4, 5, 6].filter(y => R.rows.some(z => z.y === 2027 + y && z.bal < -0.5));
+      const tlOk = borrowYears.every(y => (html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || '').includes('借用稅保信封'));
+      return { level: state.report.h.level, exhausted: !!cy.exhausted, noStop: !/不再動用/.test(cy.text) && /見底歸零/.test(cy.text) && /侵蝕稅保信封/.test(cy.text),
+        lead: /太吃緊，不建議選/.test(html), az: !!az && html.includes(`最快 ${az.y} 年 ${az.m} 月歸零`), tlOk, years: borrowYears.length };
+    });
+    await r.pg.click('#rpClose');
+    expect(x.level === 'red' && x.exhausted && x.noStop && x.lead && x.az && x.tlOk && x.years > 0, '備用金領光時：不寫「不再動用」改寫見底與侵蝕信封、結論寫「太吃緊，不建議選」、用可動用的錢歸零的月份、時程寫借用稅保信封');
+    await r.pg.click('#livPreset button:nth-child(2)'); await r.pg.waitForTimeout(150);
+  }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
