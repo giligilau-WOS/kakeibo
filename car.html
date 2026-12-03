@@ -150,6 +150,33 @@
     .ng-line.r { background: var(--red-bg); border-color: var(--red-line); }
     @media (max-width: 720px) { .cmp-grid { grid-template-columns: 1fr; } }
     .ctrl-toggle { display: none; }
+    #printArea { display: none; }
+    @media print {
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      html, body { background: #fff !important; }
+      body { padding: 0 !important; font-size: 10.5pt; }
+      body > *:not(#printArea) { display: none !important; }
+      #printArea { display: block !important; color: #0F172A; }
+      #printArea * { box-shadow: none !important; }
+      #printArea .pa-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; border-bottom: 2px solid #0F172A; padding-bottom: 6px; margin-bottom: 12px; }
+      #printArea .pa-head b { font-size: 13pt; white-space: nowrap; }
+      #printArea .mcell.active { outline: none; }
+      #printArea .pa-head span { font-size: 8.5pt; color: #475569; text-align: right; }
+      #printArea h1 { font-size: 16pt; margin: 0 0 4px; }
+      #printArea h2 { font-size: 13pt; margin: 14px 0 6px; }
+      #printArea h3 { font-size: 11.5pt; margin: 12px 0 4px; break-after: avoid; }
+      #printArea .pa-meta { font-size: 9pt; color: #475569; margin: 0 0 10px; }
+      #printArea .tbl { overflow: visible !important; border: 0; }
+      #printArea table { width: 100%; border-collapse: collapse; }
+      #printArea th, #printArea td { padding: 3px 6px; }
+      #printArea tr, #printArea li, #printArea .mcell, #printArea .callout, #printArea img, #printArea dl > * { break-inside: avoid; }
+      #printArea .pb { break-before: page; }
+      #printArea img { display: block; width: 100%; height: auto; margin: 6px 0 10px; }
+      #printArea.landscape table.detail { font-size: 7.5pt; }
+      #printArea.landscape table.detail th, #printArea.landscape table.detail td { padding: 2px 4px; }
+      #printArea .cal-grid { grid-template-columns: repeat(4, 1fr) !important; gap: 6px !important; }
+      #printArea .check label { display: block; margin: 3px 0; }
+    }
     .gate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: var(--bg); text-align: center; }
     .gate-t { font-size: 18px; font-weight: 800; }
     .gate-s { font-size: 13px; color: var(--muted); margin-top: 6px; max-width: 520px; white-space: pre-line; }
@@ -1245,9 +1272,10 @@
     <!-- TAB 3: 壓力與 7 年走勢                                     -->
     <!-- ========================================================= -->
     <div id="tab-trend" class="panel" role="tabpanel" aria-labelledby="tabbtn-trend" hidden>
+      <div style="display:flex;justify-content:flex-end"><button type="button" class="btn sm" id="trPrint">🖨️ 列印／存成 PDF</button></div>
       <section class="card">
         <h2>2027 年每個月的現金壓力（點擊月份看明細）</h2>
-        <p class="lead">大字為當月月底日常平衡金。日常不夠時先動用緊急備用金（隔年 1 月年終補回）；備用金用完才會借用稅保專款（紅字）。</p>
+        <p class="lead">大字為當月月底日常平衡金。日常不夠時先動用緊急備用金（隔年年終補回）；備用金用完才會借用稅保專款（紅字）。</p>
         <div class="cal-grid" id="cal"></div>
         <div class="month-inspector" id="monthInspector"></div>
       </section>
@@ -1290,6 +1318,10 @@
                 <option>2027</option><option>2028</option><option>2029</option><option>2030</option><option>2031</option><option>2032</option><option>2033</option>
               </select>
             </label>
+            <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="dtAll" /> 7 年全部</label>
+              <button type="button" class="btn sm" id="dtPrint">🖨️ 列印／存成 PDF（A4 橫式）</button>
+            </span>
           </div>
           <div class="tbl"><table id="detailTable" class="detail"></table></div>
           <ul class="notes" id="detailNotes"></ul>
@@ -1424,6 +1456,8 @@
     </div>
   </dialog>
 
+  <div id="printArea"></div>
+
   <dialog id="cfgDlg" aria-labelledby="cfgTitle">
     <form id="cfgForm" style="padding:22px;display:grid;gap:12px;min-width:min(420px,90vw)">
       <h2 id="cfgTitle" style="margin:0;font-size:18px">連線到家計簿後端</h2>
@@ -1460,6 +1494,8 @@
         <p style="margin:2px 0 0;font-size:12px;color:var(--muted)" id="rpMeta"></p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="rpWithNego" /> 含談價攻略</label>
+        <button type="button" class="btn primary sm" id="rpPrint">🖨️ 列印／存成 PDF</button>
         <button type="button" class="btn sm" id="rpCopy">複製報告</button>
         <button type="button" class="btn sm" id="ngCopy">複製談價攻略</button>
         <button type="button" class="btn sm" id="rpClose">關閉</button>
@@ -2198,8 +2234,8 @@
       `;
     }
 
-    function renderDetail(r, p) {
-      const yr = +$('detailYear').value, rows = r.rows.filter(x => x.y === yr);
+    function detailHtml(r, p, yr) {
+      const rows = r.rows.filter(x => x.y === yr);
       const line = (label, f, opt) => {
         opt = opt || {};
         const vals = rows.map(f), tot = vals.reduce((a, b) => a + b, 0);
@@ -2257,14 +2293,19 @@
       h += end('信封裡的錢（稅保＋新車稅險）', x => x.float);
       h += end('＝ 永豐活存合計', x => x.total);
       if (!r.car || r.car.id !== 'YETI') h += end('車貸餘額', x => Math.max(0, x.loanBal));
-      $('detailTable').innerHTML = h;
-
-      $('detailNotes').innerHTML = [
+      const notes = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
         '緊急預備金：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入－動用；比上個月少的月份標紅色，達成率不到 100% 標琥珀色。',
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
         p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');
+      return { table: h, notes };
+    }
+
+    function renderDetail(r, p) {
+      const o = detailHtml(r, p, +$('detailYear').value);
+      $('detailTable').innerHTML = o.table;
+      $('detailNotes').innerHTML = o.notes;
     }
 
     function a11yTables() {
@@ -3053,6 +3094,58 @@
       render();
     }
 
+
+    // ===== 列印／存成 PDF：把要輸出的內容放進 #printArea，暫時切淺色，叫出瀏覽器列印 =====
+    const PRINT_TITLE = { report: '購車方案報告', detail: '逐月明細', trend: '壓力與走勢' };
+    function printDoc(kind) {
+      const root = document.documentElement, prevTheme = root.getAttribute('data-theme');
+      root.setAttribute('data-theme', 'light');
+      if (kind === 'trend') render();   // 圖表用淺色重畫
+      const p = read(), car = CARS.find(c => c.id === state.car), d = new Date();
+      const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const title = PRINT_TITLE[kind];
+      let body = '', landscape = false;
+      if (kind === 'report') {
+        const S = state.report;
+        body = `<h1>${esc($('rpTitle').textContent)}</h1><p class="pa-meta">${esc($('rpMeta').textContent)}</p>${$('rpBody').innerHTML}` +
+          ($('rpWithNego').checked && S ? `<div class="pb"><h1>車商談價攻略（${esc(S.car.id)}）</h1>${$('ngBody').innerHTML}</div>` : '');
+      } else if (kind === 'detail') {
+        landscape = true;
+        const yrs = $('dtAll').checked ? [2027, 2028, 2029, 2030, 2031, 2032, 2033] : [+$('detailYear').value];
+        let notes = '';
+        body = yrs.map((y, i) => { const o = detailHtml(state.lastR, p, y); notes = o.notes; return `<div class="${i ? 'pb' : ''}"><h2>${y} 年逐月收支與水位</h2><div class="tbl"><table class="detail">${o.table}</table></div></div>`; }).join('') +
+          `<ul class="notes">${notes}</ul>`;
+      } else {
+        const img = c => c ? `<img alt="" src="${c.toBase64Image('image/png', 1)}" />` : '';
+        body = `<h2>2027 年每個月的現金壓力</h2><div class="cal-grid">${$('cal').innerHTML}</div>` +
+          `<div class="pb"><h2>未來 7 年（2027～2033）手上可用總現金</h2>${img(chart)}<h3>每年年底，錢放在哪裡</h3>${img(chart2)}` +
+          `<div class="callout ${esc($('absorb').className.replace('callout', '').trim())}">${$('absorb').innerHTML}</div>` +
+          `<div class="tbl"><table>${$('yearTable').innerHTML}</table></div></div>`;
+      }
+      const liv = p.regular + p.irregular;
+      const head = `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜生活費 ${fmt(liv)}／月｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
+      const area = $('printArea');
+      area.className = landscape ? 'landscape' : '';
+      area.innerHTML = head + body;
+      let st = $('printPage');
+      if (!st) { st = document.createElement('style'); st.id = 'printPage'; document.head.appendChild(st); }
+      st.textContent = `@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 12mm; }`;
+      const oldTitle = document.title;
+      document.title = `${title}_${car.id}_${ymd}`;
+      const rp = $('rpDlg'); if (rp.open && rp.close) rp.close();
+      let restored = false;
+      const done = () => {
+        if (restored) return; restored = true;
+        window.removeEventListener('afterprint', done);
+        document.title = oldTitle;
+        if (prevTheme) root.setAttribute('data-theme', prevTheme); else root.removeAttribute('data-theme');
+        area.innerHTML = '';
+        render();
+      };
+      window.addEventListener('afterprint', done);
+      requestAnimationFrame(() => setTimeout(() => window.print(), 30));
+    }
+
     // ===== 7. 分頁與事件綁定 =====
     const TABS = ['buy', 'cars', 'trend', 'ledger'];
 
@@ -3279,6 +3372,9 @@
       ['s2Month', 'etfYearly', 'etfBuffer'].forEach(id => $(id).addEventListener('change', () => {
         try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
       }));
+      $('rpPrint').addEventListener('click', () => printDoc('report'));
+      $('dtPrint').addEventListener('click', () => printDoc('detail'));
+      $('trPrint').addEventListener('click', () => printDoc('trend'));
       $('srcLoad').addEventListener('click', () => loadData(true));
       $('srcCfg').addEventListener('click', openCfg);
       $('pfSave').addEventListener('click', saveProfile);
