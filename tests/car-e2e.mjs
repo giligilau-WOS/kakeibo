@@ -160,12 +160,22 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const rp = await r.pg.evaluate(() => {
       const html = document.getElementById('rpBody').innerText, x = state.report.r, f = n => Math.round(n).toLocaleString('zh-TW');
       const yearsOk = [1, 2, 3, 4, 5, 6].every(y => { const bm = x.rows[y * 12 + D.bonusM]; const line = html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || ''; return line.includes(f(bm.bonus)) && (!bm.lock || line.includes(f(bm.lock))) && line.includes(f(bm.ef)); });
-      const lv = livingOf(x, 2029);
-      return { bad: /已補滿|1 月年終/.test(html), yearsOk, cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+      const lv = livingOf(x, 2028);
+      // 完整 84 期利息＝模擬期間利息＋2034 年剩下期數（照目前月付攤完）
+      let lb = Math.max(0, x.rows[83].loanBal), rest = 0, k = 0; while (lb > 0.5 && k < 12) { const it = lb * read().rate / 12; rest += it; lb -= Math.min(lb, x.paymentNow - it); k++; }
+      const d27 = x.rows.filter(z => z.y === 2027 && z.draw > 0.5 && z.m > 2);
+      return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
+        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /009816 以年化/.test(html), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
     expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；每年時程、備用金循環、生活費實際與平均、可動用最低點都和試算一致');
     expect(rp.stress, '樂觀時壓力測試多一欄「4% 沒通過」');
+    expect(rp.intOk && rp.d27Ok && rp.etfNote && rp.titheS2, '報告：84 期完整利息、2027 秋冬動用寫進時程、009816 估算方式、樂觀時註明加薪奉獻');
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+    await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const s1 = await r.pg.evaluate(() => document.getElementById('rpBody').innerText);
+    await r.pg.click('#rpClose');
+    expect(!/含加薪奉獻/.test(s1) && /2028 年起的全年平均/.test(s1), '報告（保守）：沒有加薪奉獻就不寫「含加薪奉獻」；穩定年度從 2028 年起');
     await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
   }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');

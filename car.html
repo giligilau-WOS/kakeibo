@@ -1715,10 +1715,12 @@
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
       }
+      let interestAll = interestTotal;
+      { let lb = Math.max(0, rows[83].loanBal); for (let k = paid; k < N && lb > 0.5; k++) { const it = lb * mr; interestAll += it; lb -= Math.min(lb, payment - it); } }
       const residual = yeti ? 10000 : Math.round(car.price * 0.35);
       const last = rows[83];
       return {
-        car, pay, raiseAmt, tithe, incS, principal0, payment0, paymentNow: payment, interestTotal, lump, lumpUse,
+        car, pay, raiseAmt, tithe, incS, principal0, payment0, paymentNow: payment, interestTotal, interestAll, lump, lumpUse,
         rows, firstBorrow, firstDraw, firstBreak, drawTotal, minBal, minBalIdx,
         carMonthly: yeti ? p.yetiRepair / 12 : payment + p.taxIns,
         net2033: last.bal + last.ef + last.etf + residual - Math.max(0, last.loanBal),
@@ -1849,7 +1851,7 @@
     // 生活費口徑：一般月份實際（含加薪奉獻）與全年平均（含春節、暑假加碼）
     function livingOf(r, yr) {
       const rows = r.rows.filter(x => x.y === yr), base = rows.find(x => x.m === 3) || rows[0];
-      return { normal: base.living, avg: rows.reduce((t, x) => t + x.living, 0) / rows.length };
+      return { normal: base.living, avg: rows.reduce((t, x) => t + x.living, 0) / rows.length, tithe: t10(base.pay - D.pay) };
     }
 
     function dayHint(perDay) {
@@ -2507,7 +2509,7 @@
         <dt>向土銀申請</dt><dd><b>${wan(r.principal0)}</b>，7 年 84 期，全額貸款（不付頭期款）｜${fit}</dd>
         <dt>能貸多少</dt><dd>照報告的生活費（一般月份 ${fmt(p.regular + p.irregular)}）：每月還剩 2,000 可貸 ${tiers.comfort == null ? '—' : wan(tiers.comfort)}｜還剩 1,000（建議）${tiers.opt == null ? '—' : wan(tiers.opt)}｜剛好打平（極限）${tiers.max == null ? '—' : wan(tiers.max)}</dd>
         <dt>每月養車</dt><dd>貸款 ${fmt(r.payment0)}＋新增稅險 ${fmt(p.taxIns)}＝<b>${fmt(r.payment0 + p.taxIns)}</b>${pd ? `；${p.lumpMonth} 月還本後降為 <b>${fmt(r.paymentNow + p.taxIns)}</b>` : ''}</dd>
-        <dt>7 年利息</dt><dd>約 ${fmt(r.interestTotal)}</dd>
+        <dt>84 期總利息</dt><dd>約 ${fmt(r.interestAll)}${r.interestAll - r.interestTotal > 0.5 ? `（其中 ${fmt(r.interestAll - r.interestTotal)} 在 2034 年最後幾期）` : ''}</dd>
         <dt>貸款費用</dt><dd>開辦費等 ${fmt(p.loanFee)}（起貸月付）${p.dest === 'paydown' ? `；提前還本違約金 ${p.prepayPct}%＝${fmt(r.rows.reduce((t, x) => t + x.penalty, 0))}` : ''}</dd>
         <dt>退稅與舊車</dt><dd>${r.lump.parts.map(([n, v]) => `${n} ${fmt(v)}`).join('＋')}＝${fmt(r.lump.total)}，${p.lumpMonth} 月入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}，其餘${destTxt2[p.dest]}${pd ? ` ${fmt(r.lumpUse.toLoan)}` : ''}</dd>
       </dl>`;
@@ -2523,15 +2525,15 @@
         b += `<p>規律花費 ${fmt(p.regular)}＋生活備用 ${fmt(p.lifeEnv)}＋其他不規則 ${fmt(p.optIrr)}＝一般月份 <b>${fmt(p.regular + p.irregular)}</b>（一天約 ${fmt((p.regular + p.irregular) / 30)} 元）。${p.subsCut ? `固定訂閱每月少 ${fmt(p.subsCut)}。` : ''}</p>`;
       }
 
-      const efCy = efCycle(r), lv = livingOf(r, 2029);
-      b += `<p>照這個預算，一般月份實際是 <b>${fmt(lv.normal)}</b>（含加薪奉獻），含春節、暑假加碼的全年平均每月 <b>${fmt(lv.avg)}</b>。</p>`;
+      const efCy = efCycle(r), lv = livingOf(r, 2028);
+      b += `<p>照這個預算，一般月份實際是 <b>${fmt(lv.normal)}</b>${lv.tithe ? `（含加薪奉獻 ${fmt(lv.tithe)}）` : ''}，含春節、暑假加碼的全年平均每月 <b>${fmt(lv.avg)}</b>。</p>`;
       b += `<h3>四、財務檢核</h3><dl class="kv">
-        <dt>穩定年度每月剩</dt><dd>${fmt(h.spare)}（2029 年起的全年平均，${incTxt(p)}）</dd>
+        <dt>穩定年度每月剩</dt><dd>${fmt(h.spare)}（2028 年起的全年平均，${incTxt(p)}）</dd>
         <dt>7 年內最吃緊時可動用</dt><dd>${fmt(r.minBal)}（${ym(r.rows[r.minBalIdx])}；日常平衡金＋緊急備用金，不含稅保信封；當月備用金 ${fmt(r.rows[r.minBalIdx].ef)}，達成率 ${D.efTarget ? Math.floor(r.rows[r.minBalIdx].ef / D.efTarget * 100) : 0}%）</dd>
         <dt>同月永豐活存（含稅保信封）</dt><dd>${fmt(r.rows[r.minBalIdx].total)}（只供對帳，不是安全墊）</dd>
         <dt>緊急備用金</dt><dd>${S.efFull ? `${ym(S.efFull)}第一次達到 ${fmt(D.efTarget)}` : `7 年內達不到 ${fmt(D.efTarget)}`}；${efCy.text}。</dd>
         <dt>還能吸收的新支出</dt><dd>2028 年起每月 ${S.absorb == null ? '0' : fmt(S.absorb)}（例如學費增加；超過就會吃備用金）</dd>
-        <dt>2033 年底淨值</dt><dd>${fmt(r.net2033)}＝日常平衡金＋緊急備用金＋009816＋車子殘值 ${fmt(r.residual)}（${r.car && r.car.price ? '定價 ' + Math.round(r.residual / r.car.price * 100) + '%' : '估計'}）－車貸餘額；不含 0050、郵局優存與不動產</dd>
+        <dt>2033 年底淨值</dt><dd>${fmt(r.net2033)}＝日常平衡金＋緊急備用金＋009816＋車子殘值 ${fmt(r.residual)}（${r.car && r.car.price ? '定價 ' + Math.round(r.residual / r.car.price * 100) + '%' : '估計'}）－車貸餘額；009816 以年化 ${(p.etfRate * 100).toFixed(1)}% 估算市值（投資報酬不保證）；不含 0050、郵局優存與不動產</dd>
       </dl>`;
 
       const tl = [
@@ -2541,12 +2543,14 @@
         [`2027/${p.startMonth}`, `交車，土銀貼心相貸撥款 ${wan(r.principal0)}，第一期貸款月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns)}）；永豐平滑中心加入新車稅險`],
         [`2027/${p.lumpMonth}`, `退稅與大白款 ${fmt(r.lump.total)} 入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}` + (pd ? `、提前還本 ${fmt(r.lumpUse.toLoan)}（貸款月付降為 ${fmt(r.paymentNow)}，含稅險 ${fmt(r.paymentNow + p.taxIns)}）` : '')],
       ];
+      { const d27 = r.rows.filter(x => x.y === 2027 && x.draw > 0.5 && x.m - 1 > D.bonusM);
+        if (d27.length) tl.push([`2027/${mRange(d27[0].m, d27[d27.length - 1].m).replace(' 月', '')}`, `日常平衡金用完，動用緊急備用金共 ${fmt(d27.reduce((t, x) => t + x.draw, 0))}（12 月底剩 ${fmt(r.rows[11].ef)}），隔年年終補回`]); }
       for (let y = 1; y < 7; y++) {   // 2028 起每年：依試算結果寫出年終後怎麼分、哪幾個月動用備用金
         const yr = r.rows.filter(x => x.y === 2027 + y), bm = yr[D.bonusM], dr = yr.filter(x => x.draw > 0.5);
         const parts = [`年終＋考績 ${fmt(bm.bonus)}`];
         if (bm.lock) parts.push(`存緊急備用金 ${fmt(bm.lock)}`);
         if (bm.extraEF) parts.push(`多的錢補備用金 ${fmt(bm.extraEF)}`);
-        if (bm.toEtf) parts.push(`轉 009816 ${fmt(bm.toEtf)}`);
+        if (bm.toEtf) parts.push(`備用金已到目標，多的錢轉 009816 ${fmt(bm.toEtf)}`);
         parts.push(`備用金 ${fmt(bm.ef)}（${D.efTarget ? Math.floor(bm.ef / D.efTarget * 100) : 0}%）`);
         const early = dr.filter(x => x.m - 1 <= D.bonusM), late = dr.filter(x => x.m - 1 > D.bonusM), sumD = a => fmt(a.reduce((t, x) => t + x.draw, 0));
         const used = [];
@@ -2689,9 +2693,9 @@
       const E = D.envJan, envJ = E.open + E.alloc - E.pay;
       add('試算表', '信封 1 月：期初＋平攤－繳費＝稅保專款餘額', near(envJ, D.float27[0]), `${fmt(E.open)}＋${fmt(E.alloc)}－${fmt(E.pay)}＝${fmt(envJ)}｜試算表稅保專款餘額 ${fmt(D.float27[0])}`);
 
-      const s = steady(p), y29 = rows.filter(x => x.y === 2029), avg = y29.reduce((t, x) => t + x.net, 0) / 12;
-      const spare = s.monthly - r.carMonthly - (2029 >= p.eduYear ? p.edu : 0);
-      add('公式', '「每月剩」與 2029 年逐月模擬一致', near(spare, avg, 1), `穩定年度公式 ${fmt(spare)}，2029 年 12 個月平均結餘 ${fmt(avg)}`);
+      const s = steady(p), y28 = rows.filter(x => x.y === 2028), avg = y28.reduce((t, x) => t + x.net, 0) / 12;
+      const spare = s.monthly - r.carMonthly - (2028 >= p.eduYear ? p.edu : 0);
+      add('公式', '「每月剩」與 2028 年逐月模擬一致', near(spare, avg, 1), `穩定年度公式 ${fmt(spare)}，2028 年 12 個月平均結餘 ${fmt(avg)}`);
 
       if (carId !== 'YETI') {
         const t = loanTiers(p, carId);
@@ -3229,8 +3233,8 @@
           `<div class="callout ${esc($('absorb').className.replace('callout', '').trim())}">${$('absorb').innerHTML}</div>` +
           `<div class="tbl"><table>${$('yearTable').innerHTML}</table></div></div>`;
       }
-      const liv = state.lastR ? livingOf(state.lastR, 2029).normal : p.regular + p.irregular;
-      const head = `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}（含加薪奉獻）｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
+      const lvP = state.lastR ? livingOf(state.lastR, 2028) : null, liv = lvP ? lvP.normal : p.regular + p.irregular;
+      const head = `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}${lvP && lvP.tithe ? `（含加薪奉獻 ${fmt(lvP.tithe)}）` : ''}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
       const area = $('printArea');
       area.className = landscape ? 'landscape' : '';
       area.innerHTML = head + body;
