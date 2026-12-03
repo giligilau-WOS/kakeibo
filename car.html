@@ -2240,22 +2240,28 @@
       h += line('當月結餘', x => x.net, { tot: true, neg: true });
       h += grp('資金移動');
       h += line('平衡金回補當月赤字', x => x.net < 0 ? -x.net : 0, { warn: true, src: '對照總表「永豐回補日常戶」' });
-      h += line('存入緊急備用金（年終撥出）', x => -x.lock, { hideZero: true, neg: true });
-      h += line('多的錢補緊急備用金', x => -(x.extraEF || 0), { hideZero: true, neg: true, src: '2028 起依選項' });
       h += line('轉入 009816', x => -(x.toEtf || 0), { hideZero: true, neg: true, src: '2027 照試算表元大；2028 起依選項' });
       h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
-      h += line('退稅／賣車款補進備用金', x => x.lumpEF, { hideZero: true });
-      h += line('動用備用金補日常', x => x.draw, { hideZero: true });
+
+      // 緊急預備金：存入、動用與水位放在一起，看得出每個月的水位怎麼變來的
+      h += grp(`緊急預備金（目標 ${fmt(D.efTarget)}）`);
+      h += line('年終存入', x => x.lock, { hideZero: true, src: '總表「緊急備用金定存鎖入」' });
+      h += line('退稅／賣車款補進', x => x.lumpEF, { hideZero: true });
+      h += line('多的錢補入', x => x.extraEF || 0, { hideZero: true, src: '2028 起依選項' });
+      h += line('動用補日常', x => -x.draw, { hideZero: true, neg: true, src: '日常平衡金不夠時' });
+      const prevEf = x => x.i > 0 ? r.rows[x.i - 1].ef : 0;
+      h += `<tr class="tot"><td>月底水位</td>${rows.map(x => { const down = x.ef < prevEf(x) - 0.5; return `<td class="num"${down ? ' style="color:var(--red);font-weight:800" title="比上個月少 ' + fmt(prevEf(x) - x.ef) + '"' : ''}>${fmt(x.ef)}</td>`; }).join('')}<td></td></tr>`;
+      h += `<tr><td>達成率</td>${rows.map(x => { const pc = D.efTarget ? x.ef / D.efTarget * 100 : 0; return `<td class="num"${pc < 99.95 ? ' style="color:var(--amber)"' : ''}>${D.efTarget ? Math.floor(pc) + '%' : '—'}</td>`; }).join('')}<td></td></tr>`;
       h += grp('月底水位');
       h += end('日常平衡金（負數＝借用信封）', x => x.bal, { tot: true });
       h += end('信封裡的錢（稅保＋新車稅險）', x => x.float);
       h += end('＝ 永豐活存合計', x => x.total);
-      h += end('緊急預備金（永豐定存）', x => x.ef);
       if (!r.car || r.car.id !== 'YETI') h += end('車貸餘額', x => Math.max(0, x.loanBal));
       $('detailTable').innerHTML = h;
 
       $('detailNotes').innerHTML = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
+        '緊急預備金：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入－動用；比上個月少的月份標紅色，達成率不到 100% 標琥珀色。',
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
         p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');

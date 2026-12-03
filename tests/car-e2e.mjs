@@ -102,6 +102,26 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   r = await page(b, { handler: ok(PROFILE) });
   { const s = await st(r.pg); expect(!s.gate && /家計簿試算表/.test(s.src) && /通過/.test(s.badge) && /^買 CQ373/.test(s.head) && s.inc === 's1' && !r.errs.length, '正常讀取：有結論、帳目核對通過、保守用試算表收入'); }
     for (const t of ['cars', 'trend', 'ledger']) { await r.pg.click('#tabbtn-' + t); await r.pg.waitForTimeout(300); }
+  { // 逐月明細的緊急預備金區塊：存入、動用、水位放在一起，水位＝上月＋本月進出
+    await r.pg.click('#ledgerSubTabs [data-sub="monthly"]'); await r.pg.waitForTimeout(200);
+    const t = await r.pg.evaluate(() => {
+      const rows = [...document.querySelectorAll('#detailTable tr')].map(tr => [...tr.cells].map(c => c.textContent.trim()));
+      const n = v => v === '—' || v === '' ? 0 : Number(v.replace(/[,%]/g, ''));
+      const head = rows.findIndex(x => /^緊急預備金（目標/.test(x[0]));
+      const get = name => rows.slice(head).find(x => x[0].startsWith(name));
+      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
+      let ok = head >= 0 && !!lv && !!get('達成率');
+      const ef = state.lastR.rows.filter(x => x.y === 2027);
+      for (let m = 0; m < 12 && ok; m++) {
+        const prev = m ? n(lv[m]) : 0;   // 2027 年從 0 開始
+        const move = flows.reduce((t, f) => t + n(f[m + 1]), 0);
+        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef);
+      }
+      const dup = rows.filter(x => /存入緊急備用金|退稅／賣車款補進備用金|動用備用金補日常|緊急預備金（永豐定存）/.test(x[0])).length;
+      return { ok, dup };
+    });
+    expect(t.ok && t.dup === 0, '逐月明細：緊急預備金獨立一區、月底水位＝上月＋本月進出、舊的三列沒有重複');
+  }
   {
     const sim = mode => r.pg.evaluate(m => { const p = Object.assign(read(), { incMode: m }); const x = simulate(p, 'CQ373'); return { feb: x.rows[1].toEtf, retroM: x.rows.findIndex(z => z.retro), retro: x.rows.reduce((t, z) => t + z.retro, 0), pay: x.rows.map(z => z.pay), etf33: x.rows[83].etf, bad: runVerify().filter(v => v.level === 'bad').map(v => v.name) }; }, mode);
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
