@@ -1373,25 +1373,28 @@
 
       <div class="adv-box">
         <h3 id="incHead">收入（116 年軍公教調薪，法規若變動請在這裡改）</h3>
-        <p id="incNeed" class="callout amber" style="margin:0 0 10px;font-size:12.5px" hidden>還沒設定收入：填好兩個階段的應發與實發（以及補發、備用金目標等），按最下面的「💾 儲存到後端」。存好之前，看板用試算表收入表上的薪資計算，保守／樂觀切換不會有變化。</p>
+        <p id="incNeed" class="callout amber" style="margin:0 0 10px;font-size:12.5px" hidden>要看「樂觀」情境，請填第二階段（4%）的應發與實發，按最下面的「💾 儲存到後端」。保守情境直接用試算表收入表，不用填。</p>
         <label class="f-row">收入情境
           <select id="incMode">
-            <option value="s1" selected>保守：只算第一階段（加給 +4,000，已三讀）</option>
+            <option value="s1" selected>保守：試算表收入表（已含第一階段加給）</option>
             <option value="s2">樂觀：再加第二階段 +4%（116 年總預算待審）</option>
-            <option value="sheet">試算表原值（試算表收入表的薪資與獎金）</option>
+            <option value="sheet">試算表原值（不含補發、考績照試算表）</option>
           </select>
         </label>
         <div class="two-col">
-          <label class="f-row">第一階段每月應發<input id="gross1" type="number" step="10" value="0" /></label>
-          <label class="f-row">第一階段每月實發（含優存）<input id="net1" type="number" step="1" value="0" /></label>
           <label class="f-row">第二階段每月應發<input id="gross2" type="number" step="10" value="0" /></label>
           <label class="f-row">第二階段每月實發（含優存）<input id="net2" type="number" step="1" value="0" /></label>
           <label class="f-row">考績
             <select id="merit"><option value="2" selected>甲等（2 個月）</option><option value="1.5">乙等（1.5 個月）</option></select>
           </label>
           <label class="f-row">獎金預扣所得稅 %<input id="bonusWH" type="number" step="0.5" value="5" /></label>
-          <label class="f-row">加給補發（115/7～12）<input id="backpay" type="number" step="100" value="0" /></label>
+          <label class="f-row">4% 開始入帳的月份（當月補發 1 月起差額）
+            <select id="s2Month"><option value="2">2 月</option><option value="3" selected>3 月</option><option value="4">4 月</option><option value="5">5 月</option><option value="6">6 月</option></select>
+          </label>
+          <label class="f-row">補發留到 2027 的金額（當 1 月期初）<input id="backpay" type="number" step="100" value="0" /></label>
         </div>
+        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" /> 2028 年起，每年 2 月把多的錢轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
+        <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
           <label class="f-row">緊急備用金目標<input id="pfEfTarget" type="number" step="10000" value="0" /></label>
           <label class="f-row">每年年終存入備用金<input id="pfEfLock" type="number" step="1000" value="0" /></label>
@@ -1401,7 +1404,7 @@
           <label class="f-row">可刪減的訂閱說明<input id="pfSubsText" type="text" maxlength="100" value="" /></label>
         </div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 4px"><button type="button" class="btn primary sm" id="pfSave">💾 儲存到後端（家人的手機也會用這組）</button><span id="pfMsg" style="font-size:12px;color:var(--muted)"></span></div>
-        <p class="sm" style="margin:4px 0 10px;color:var(--muted);font-size:12px">年終 1.5 個月＋考績都在每年 1/27 入帳，金額＝應發 ×（1.5＋考績月數）×（1－預扣）；2027 年 1 月那筆依 115 年待遇（第一階段）計算。補發算在 2027 年 1 月。加薪、獎金增加與補發都抽 10% 奉獻（取百元）。</p>
+        <p class="sm" style="margin:4px 0 10px;color:var(--muted);font-size:12px">保守：薪資、年終、考績都照試算表收入表（試算表以甲等 2 個月計，選乙等時考績等比例換算）。樂觀：4% 從上面選的月份起入帳，當月補發 1 月起的差額與 115 年度考績差額（考績依 116/1/1 待遇）；2028 年起年終、考績都用第二階段應發 ×（月數）×（1－預扣）。年終和考績的月份照試算表（2 月）。超出試算表收入的部分抽 10% 奉獻（取百元）；試算表預算已含試算表收入的奉獻。</p>
       </div>
 
       <div class="adv-box">
@@ -1485,7 +1488,8 @@
       pay: 0, bonus: 0, travel: 0, init: 0, budget27: Z12(), baseMonth: 0, tw: 0, tax: Z12(), subs27: Z12(),
       pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
       actual: { 奉獻: 0, 食物: 0, 教育: 0, 油料: 0, 娛樂: 0, 其他: 0 }, actualRegular: 0, actualIrregular: 0, irregularItems: [],
-      bonusM: 0, actualLabel: '—', envJan: { open: 0, alloc: 0, pay: 0 }, sheetStatus: ''
+      bonusM: 0, actualLabel: '—', envJan: { open: 0, alloc: 0, pay: 0 }, sheetStatus: '',
+      yearEnd27: 0, merit27: 0, yuanta27: Z12(), efTargetSheet: 0
     };
 
     const CARS = [
@@ -1523,16 +1527,25 @@
     }
 
     // 收入：sheet＝試算表原值（年終 2 月入帳、不加奉獻），s1／s2＝116 年調薪情境（年終考績 1/27 入帳）
+    // 收入：
+    //   保守 s1＝試算表收入表（已含第一階段加給）＋補發；考績以試算表的甲等 2 個月等比換算
+    //   樂觀 s2＝第二階段 4%：從 s2Month 月起每月 net2，當月一次補發 1 月起的差額（含 115 年度考績獎金差額，考績以 116/1/1 待遇計）
+    //   sheet＝試算表原值（帳目核對用）
+    //   奉獻：試算表預算已含試算表收入的奉獻；超出試算表收入的部分抽 10%（取百元）
+    const t10 = v => Math.round(v * 0.1 / 100) * 100;
     function incomeOf(p, y) {
-      if (p.incMode === 'sheet' || !p.net1) return { pay: D.pay, bonus: D.bonus, yearEnd: D.bonus, bonusM: D.bonusM, meritM: D.bonusM, backpay: 0, tithe: 0, bonusTithe: 0, backTithe: 0 };
-      const s2 = p.incMode === 's2';
-      const pay = s2 ? p.net2 : p.net1;
-      const gross = (y === 0 || !s2) ? p.gross1 : p.gross2;
-      const bonus = Math.round(gross * (1.5 + p.merit) * (1 - p.bonusWH));
-      const backpay = y === 0 ? (p.backpay || 0) : 0;
-      const t = v => Math.round(v * 0.1 / 100) * 100;
-      const yearEnd = Math.round(gross * 1.5 * (1 - p.bonusWH));
-      return { pay, bonus, yearEnd, bonusM: 0, meritM: p.meritMonth || 0, backpay, tithe: t(pay - D.pay), bonusTithe: t(bonus - D.bonus), backTithe: t(backpay) };
+      const sheet = p.incMode === 'sheet', s2 = p.incMode === 's2' && p.net2 > 0 && p.gross2 > 0;
+      const wh = 1 - p.bonusWH, mScale = sheet ? 1 : p.merit / 2;
+      const ye1 = D.yearEnd27, mr1 = Math.round(D.merit27 * mScale);
+      const base = { bonusM: D.bonusM, meritM: sheet ? D.bonusM : (p.meritMonth != null ? p.meritMonth : D.bonusM), retroM: -1, retro: 0, backpay: (!sheet && y === 0) ? (p.backpay || 0) : 0 };
+      if (!s2) return Object.assign(base, { payAt: () => D.pay, yearEnd: ye1, merit: mr1, bonusTithe: t10(ye1 + mr1 - D.bonus) });
+      if (y === 0) {
+        const sm = Math.max(1, Math.min(11, (p.s2Month || 3) - 1));   // 0 起算的月份索引
+        const meritDiff = Math.round(p.gross2 * p.merit * wh) - mr1;
+        return Object.assign(base, { payAt: m => m < sm ? D.pay : p.net2, yearEnd: ye1, merit: mr1, retroM: sm, retro: (p.net2 - D.pay) * sm + meritDiff, bonusTithe: t10(ye1 + mr1 - D.bonus) });
+      }
+      const ye2 = Math.round(p.gross2 * 1.5 * wh), mr2 = Math.round(p.gross2 * p.merit * wh);
+      return Object.assign(base, { payAt: () => p.net2, yearEnd: ye2, merit: mr2, bonusTithe: t10(ye2 + mr2 - D.bonus) });
     }
 
     function simulate(p, carId, over) {
@@ -1540,7 +1553,7 @@
       const car = CARS.find(c => c.id === carId);
       const yeti = car.id === 'YETI';
       const inc0 = incomeOf(p, 0), incS = incomeOf(p, 1);
-      const pay = inc0.pay, raiseAmt = pay - D.pay, tithe = inc0.tithe;
+      const pay = incS.payAt(0), raiseAmt = pay - D.pay, tithe = t10(raiseAmt);
       const mr = p.rate / 12, N = 84;
       const principal0 = yeti ? 0 : (p.loanOverride != null ? p.loanOverride : car.price + p.addon);
       let loanBal = principal0;
@@ -1561,12 +1574,14 @@
         const ev = [];
         const I = y === 0 ? inc0 : incS;
         const isBonusM = m === I.bonusM;
-        const bonus = I.meritM === I.bonusM ? (isBonusM ? I.bonus : 0) : (isBonusM ? I.yearEnd : m === I.meritM ? I.bonus - I.yearEnd : 0);
+        const bonus = (isBonusM ? I.yearEnd : 0) + (m === I.meritM ? I.merit : 0);
         const travel = m === 6 ? D.travel : 0;
         const init = i === 0 ? D.init : 0;
         const backpay = i === 0 ? I.backpay : 0;
-        const titheX = I.tithe + (isBonusM ? I.bonusTithe : 0) + (i === 0 ? I.backTithe : 0);
-        let inc = I.pay + bonus + travel + init + backpay;
+        const retro = m === I.retroM ? I.retro : 0;
+        const payM = I.payAt(m);
+        const titheX = t10(payM - D.pay) + (isBonusM ? I.bonusTithe : 0) + t10(retro) + t10(backpay);
+        let inc = payM + bonus + travel + init + backpay + retro;
         const edu = (2027 + y >= p.eduYear) ? p.edu : 0;
         const lifeEnv = Math.min(p.irregular, p.lifeEnv || 0);
         const optIrr = p.irregular - lifeEnv;
@@ -1597,6 +1612,8 @@
           lock = Math.min(y === 0 ? D.efLock27 : D.efLock, Math.max(0, D.efTarget - ef));
           ef += lock; bal -= lock;
         }
+        const toEtfS = y === 0 ? (D.yuanta27[m] || 0) : 0;   // 2027：試算表元大存入（009816）
+        if (toEtfS) { bal -= toEtfS; etf += toEtfS; }
         if (!yeti && i === lumpIdx && lump.total > 0) {
           let L = lump.total, toEF = 0, toLoan = 0, toEtf = 0, toCash = 0;
           if (p.fillEF) { toEF = Math.min(L, Math.max(0, D.efTarget - ef)); ef += toEF; L -= toEF; }
@@ -1630,10 +1647,24 @@
         rows.push({
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, etf, e0050, loanBal, lock, ev,
-          pay: I.pay, bonus, backpay, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
+          pay: payM, bonus, backpay, retro, toEtf: toEtfS, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
           daily, lifeEnv, optIrr, extra, taxIns: car$ - loan$ - fee, fee, penalty,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
+      }
+      // 選項：2028 起每年年終入帳月，把「之後所有月份都不會讓日常平衡金低於安全墊」的金額（取整千）轉進 009816
+      if (p.etfYearly) {
+        for (let yy = 1; yy < 7; yy++) {
+          const i0 = yy * 12 + D.bonusM;
+          let mn = Infinity;
+          for (let k = i0; k < 84; k++) mn = Math.min(mn, rows[k].bal);
+          const T = Math.max(0, Math.floor((mn - (p.etfBuffer || 0)) / 1000) * 1000);
+          if (!T) continue;
+          rows[i0].toEtf += T;
+          for (let k = i0; k < 84; k++) { rows[k].bal -= T; rows[k].total -= T; rows[k].etf += T * Math.pow(1 + g, k - i0 + 1); }
+        }
+        minBal = Infinity;
+        rows.forEach(x => { if (x.i > 0 && x.bal + x.float + x.ef < minBal) { minBal = x.bal + x.float + x.ef; minBalIdx = x.i; } });
       }
       const residual = yeti ? 10000 : Math.round(car.price * 0.35);
       const last = rows[83];
@@ -1648,8 +1679,8 @@
 
     function steady(p) {
       const I = incomeOf(p, 2);
-      const tithe = I.tithe;
-      const income = I.pay * 12 + I.bonus + D.travel;
+      const tithe = t10(I.payAt(0) - D.pay);
+      const income = I.payAt(0) * 12 + I.yearEnd + I.merit + D.travel;
       const parts = {
         房貸電費: D.tw * 12,
         稅保學費: D.tax.reduce((a, b) => a + b, 0),
@@ -1746,7 +1777,7 @@
     let chart = null;
 
     function incTxt(p) {
-      return p.incMode === 'sheet' ? '試算表原收入' : p.incMode === 's2' ? `樂觀收入（第二階段 +4%，月實發 ${fmt(p.net2)}）` : `保守收入（第一階段，月實發 ${fmt(p.net1)}）`;
+      return p.incMode === 'sheet' ? '試算表原收入' : p.incMode === 's2' && p.net2 > 0 ? `樂觀收入（第二階段 +4%，${p.s2Month} 月起月實發 ${fmt(p.net2)}）` : `保守收入（試算表，月實發 ${fmt(D.pay)}）`;
     }
 
     function dayHint(perDay) {
@@ -1756,7 +1787,7 @@
     function read() {
       const v = id => parseFloat($(id).value) || 0;
       return {
-        incMode: $('incMode').value, gross1: v('gross1'), net1: v('net1'), gross2: v('gross2'), net2: v('net2'),
+        incMode: $('incMode').value, gross2: v('gross2'), net2: v('net2'), s2Month: v('s2Month'), etfYearly: $('etfYearly').checked, etfBuffer: v('etfBuffer'),
         merit: v('merit'), bonusWH: v('bonusWH') / 100, backpay: v('backpay'),
         rate: v('rate') / 100, addon: v('addon'), taxIns: v('taxIns'),
         startMonth: v('startMonth'), lumpMonth: v('lumpMonth'),
@@ -1806,10 +1837,10 @@
       });
       $('livNowBadge').textContent = `目前 ${fmt(nowLiv)}／月`;
       $('ctrlSum').textContent = `生活費 ${fmt(nowLiv)}｜大白${p.yetiMode === 'sell' ? '賣 ' + wan(p.yetiSale) : '報廢'}｜${({ cash: '留現金', paydown: '提前還本', etf: '買 009816' })[p.dest]}`;
-      const noInc = !p.net1;   // 還沒填收入：引擎會用試算表薪資（incomeOf 的 !p.net1）
-      $('incBadge').textContent = '💼 收入：' + (noInc ? '未設定' : ({ s1: '保守', s2: '樂觀 +4%', sheet: '試算表原值' })[p.incMode]);
-      $('incBadge').className = 'pill-btn' + (noInc ? ' warn' : '');
-      $('incNeed').hidden = !noInc;
+      const noS2 = !(p.net2 > 0 && p.gross2 > 0);   // 沒填第二階段：樂觀會退回保守（incomeOf 的 s2 判斷）
+      $('incBadge').textContent = '💼 收入：' + (p.incMode === 's2' ? (noS2 ? '樂觀（未填）' : '樂觀 +4%') : ({ s1: '保守', sheet: '試算表原值' })[p.incMode]);
+      $('incBadge').className = 'pill-btn' + (p.incMode === 's2' && noS2 ? ' warn' : '');
+      $('incNeed').hidden = !noS2;
 
       // ---- Hero Verdict Banner ----
       const banner = $('heroBanner');
@@ -2180,7 +2211,8 @@
       h += grp('收入');
       h += line('薪資實領（含優存）', x => x.pay, { src: p.incMode === 'sheet' ? '收入表第 3 列' : (p.incMode === 's2' ? '第二階段 +4%' : '第一階段加給 +4,000') });
       h += line('年終＋考績', x => x.bonus, { hideZero: true, src: p.incMode === 'sheet' ? '收入表第 4、5 列' : `1/27 入帳，考績${p.merit === 2 ? '甲' : '乙'}等` });
-      h += line('加給補發', x => x.backpay, { hideZero: true, src: '115/7～12 補發' });
+      h += line('加給補發（當 1 月期初）', x => x.backpay, { hideZero: true, src: '115/7～12 補發' });
+      h += line('4% 補發（1 月起差額＋考績差額）', x => x.retro, { hideZero: true, src: '樂觀情境' });
       h += line('國旅卡核銷', x => x.travel, { hideZero: true, src: '收入表第 6 列' });
       h += line('上年度結餘', x => x.init, { hideZero: true, src: '收入表第 9 列' });
       h += line('收入合計（不含永豐回補）', x => x.inc, { tot: true });
@@ -2206,6 +2238,7 @@
       h += grp('資金移動');
       h += line('平衡金回補當月赤字', x => x.net < 0 ? -x.net : 0, { warn: true, src: '對照總表「永豐回補日常戶」' });
       h += line('存入緊急備用金（年終撥出）', x => -x.lock, { hideZero: true, neg: true });
+      h += line('轉入 009816', x => -(x.toEtf || 0), { hideZero: true, neg: true, src: '2027 照試算表元大；2028 起依選項' });
       h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
       h += line('退稅／賣車款補進備用金', x => x.lumpEF, { hideZero: true });
       h += line('動用備用金補日常', x => x.draw, { hideZero: true });
@@ -2529,12 +2562,12 @@
 
       let b = 0, e = 0, badB = null, badE = null;
       rows.forEach(x => {
-        b += x.net - x.lock + x.lumpCash + x.draw - x.penalty;
+        b += x.net - x.lock + x.lumpCash + x.draw - x.penalty - (x.toEtf || 0);
         e += x.lock + x.lumpEF - x.draw;
         if (!badB && !near(b, x.bal)) badB = x;
         if (!badE && !near(e, x.ef)) badE = x;
       });
-      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
+      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 − 轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
       add('公式', '緊急備用金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
 
       if (carId !== 'YETI') {
@@ -2577,15 +2610,17 @@
         add('公式', '推薦預算已套用到看板', applied, applied ? '設定與推薦預算一致' : '推薦後又改過設定，看板顯示的是改過的數字', 'warn');
       }
 
-      if (p.incMode !== 'sheet' && p.net1) {   // 和 incomeOf 同一個判斷：沒填收入時引擎用試算表薪資
-        const b0 = rows[0].bonus, b1 = rows[12].bonus, g1 = p.incMode === 's2' ? p.gross2 : p.gross1, mo = 1.5 + p.merit;
-        const e0 = Math.round(p.gross1 * mo * (1 - p.bonusWH)), e1 = Math.round(g1 * mo * (1 - p.bonusWH));
-        add('公式', '年終＋考績＝應發 ×（1.5＋考績月數）×（1－預扣）', b0 === e0 && b1 === e1,
-          `2027/1：${fmt(p.gross1)} × ${mo} × ${(1 - p.bonusWH).toFixed(3)} ＝ ${fmt(e0)}（看板 ${fmt(b0)}）｜2028/1 起：${fmt(g1)} × ${mo} × … ＝ ${fmt(e1)}（看板 ${fmt(b1)}）`);
-        const t10 = v => Math.round(v * 0.1 / 100) * 100;
-        const tx = rows[0].titheX, ex = t10(rows[0].pay - D.pay) + t10(b0 - D.bonus) + t10(rows[0].backpay);
-        add('公式', '奉獻：加薪、獎金增加、補發各抽 10%（取百元）', tx === ex,
-          `2027/1 奉獻加額 ${fmt(tx)}＝每月 ${fmt(r.tithe)}＋獎金增加 ${fmt(b0 - D.bonus)} 的 10%＋補發 ${fmt(rows[0].backpay)} 的 10%`);
+      if (p.incMode === 's2' && p.net2 > 0 && p.gross2 > 0) {   // 和 incomeOf 同一個判斷
+        const wh = 1 - p.bonusWH, bm = D.bonusM;
+        const want = Math.round(p.gross2 * 1.5 * wh) + Math.round(p.gross2 * p.merit * wh), got = rows[12 + bm].bonus;
+        add('公式', '2028 起年終＋考績＝第二階段應發 ×（1.5＋考績月數）×（1－預扣）', got === want, `${fmt(p.gross2)} × ${1.5 + p.merit} × ${wh.toFixed(3)} ≈ ${fmt(want)}（看板 ${fmt(got)}）`);
+        const sm = rows.findIndex(x => x.retro);
+        const wantR = sm < 0 ? null : (p.net2 - D.pay) * sm + Math.round(p.gross2 * p.merit * wh) - Math.round(D.merit27 * p.merit / 2);
+        add('公式', '4% 補發＝（第二階段實發－試算表薪資）× 已過月數＋考績差額', sm > 0 && rows[sm].retro === wantR, sm < 0 ? '找不到補發月份' : `${rows[sm].m} 月補發 ${fmt(rows[sm].retro)}，算式 ${fmt(wantR)}`);
+      }
+      if (p.incMode !== 'sheet') {
+        const x = rows[0], ex = t10(x.pay - D.pay) + t10(x.backpay) + t10(x.retro);
+        add('公式', '奉獻：超出試算表收入的部分抽 10%（取百元）', x.titheX === ex, `2027/1 奉獻加額 ${fmt(x.titheX)}＝薪資差 ${fmt(x.pay - D.pay)} 與補發 ${fmt(x.backpay)} 各抽 10%`);
       }
 
       // B. 和試算表對帳
@@ -2823,8 +2858,9 @@
       nd.sheetStatus = String(rowOf(T, 1, '★ 本月驗算結果', '總表')[14] || '');
       const refill = t('永豐回補日常戶'), reserved = sum(t('預扣預留合計'));
       nd.pay = ic('薪資')[0];
-      const bon = ic('年終獎金').map((v, i) => v + ic('考績獎金')[i]);
-      nd.bonus = sum(bon);
+      const ye = ic('年終獎金'), mr = ic('考績獎金'), bon = ye.map((v, i) => v + mr[i]);
+      nd.bonus = sum(bon); nd.yearEnd27 = sum(ye); nd.merit27 = sum(mr);
+      nd.yuanta27 = t('【資產增值】元大');
       nd.bonusM = Math.max(0, bon.findIndex(v => v > 0));
       nd.travel = sum(ic('不休假獎金'));
       nd.init = ic('上年度結餘轉入')[0];
@@ -2942,7 +2978,7 @@
     }
 
     // 個人參數（收入、備用金目標等）：存在後端 Script Properties，不寫在網頁程式裡
-    const PF = [['gross1', 'gross1'], ['net1', 'net1'], ['gross2', 'gross2'], ['net2', 'net2'], ['backpay', 'backpay'], ['yetiSale', 'yetiSale'],
+    const PF = [['gross2', 'gross2'], ['net2', 'net2'], ['backpay', 'backpay'], ['yetiSale', 'yetiSale'],
       ['efTarget', 'pfEfTarget'], ['efLock', 'pfEfLock'], ['pchome', 'pfPchome'], ['gemini', 'pfGemini'], ['subsCutAmt', 'pfSubsCut']];
     let profile = null;
     function applyProfile(p) {
@@ -2955,7 +2991,7 @@
     }
     function saveProfile() {
       const cfg = cfgOf(); if (!cfg) return openCfg();
-      const args = {}; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; }); args.subsCutText = $('pfSubsText').value;
+      const args = { gross1: 0, net1: 0 }; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; }); args.subsCutText = $('pfSubsText').value;
       $('pfSave').disabled = true; $('pfMsg').textContent = '儲存中…';
       callApi(cfg, 'carProfile', args)
         .then(p => { applyProfile(p); $('pfMsg').textContent = '已儲存，所有裝置都會用這組。'; return loadData(true); })
@@ -2969,15 +3005,15 @@
       if (!months.length) throw new Error('2026 年 7 月以後的月表沒有記帳資料');
       const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, months });
       setData(parsed.nd, parsed.sh, parsed.cats);
-      if (!profile) { $('incMode').value = 'sheet'; D.efTarget = D.efTargetSheet; D.efLock = D.efLock27; }
+      if (!profile) { D.efTarget = D.efTargetSheet; D.efLock = D.efLock27; }
       if (!state.livInit) {   // 第一次拿到資料：生活費預設「照 2026 實際」
         state.livInit = true;
         const pn = presetNow();
         $('regular').value = pn.r; $('lifeEnv').value = Math.min(4000, pn.i); $('optIrr').value = Math.max(0, pn.i - 4000);
       }
       const bad = runVerify().filter(x => x.group === '試算表' && x.level === 'bad');
-      Object.assign(src, { mode, at: data.at, level: bad.length ? 'bad' : (profile ? '' : 'warn'),
-        note: bad.length ? `試算表的數字和看板試算對不上，結果可能不準（${bad.map(x => x.name).join('、')}）` : (profile ? '' : '還沒設定收入：先用試算表的薪資。到「⚙️ 進階設定」填好後按「儲存到後端」'),
+      Object.assign(src, { mode, at: data.at, level: bad.length ? 'bad' : '',
+        note: bad.length ? `試算表的數字和看板試算對不上，結果可能不準（${bad.map(x => x.name).join('、')}）` : '',
         detail: bad.length ? bad.map(x => x.how).join('；') : '' });
     }
 
@@ -3201,9 +3237,9 @@
 
       // 收入情境徽章：保守 ⇄ 樂觀
       $('incBadge').addEventListener('click', () => {
-        if (!(parseFloat($('net1').value) > 0)) {   // 還沒填收入：切換沒有意義，直接帶去填
+        if ($('incMode').value !== 's2' && !(parseFloat($('net2').value) > 0 && parseFloat($('gross2').value) > 0)) {   // 沒填第二階段：切到樂觀沒有意義，直接帶去填
           const d = $('advDlg'); if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
-          $('incHead').scrollIntoView({ block: 'start' }); $('net1').focus();
+          $('incHead').scrollIntoView({ block: 'start' }); $('gross2').focus();
           return;
         }
         $('incMode').value = $('incMode').value === 's1' ? 's2' : 's1';
@@ -3227,6 +3263,11 @@
       render();
       showTab('buy');
       if (location.hash === '#nego') openNego();
+      // 樂觀的入帳月份、2028 起轉 009816：情境選項，記在這台裝置
+      try { const o = JSON.parse(localStorage.getItem('kakeiboCarOpts') || '{}'); if (o.s2Month) $('s2Month').value = o.s2Month; $('etfYearly').checked = !!o.etfYearly; if (o.etfBuffer != null) $('etfBuffer').value = o.etfBuffer; } catch (e) {}
+      ['s2Month', 'etfYearly', 'etfBuffer'].forEach(id => $(id).addEventListener('change', () => {
+        try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
+      }));
       $('srcLoad').addEventListener('click', () => loadData(true));
       $('srcCfg').addEventListener('click', openCfg);
       $('pfSave').addEventListener('click', saveProfile);

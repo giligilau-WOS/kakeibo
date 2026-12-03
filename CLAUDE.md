@@ -81,4 +81,5 @@
 
 - 這個 repo 是 **public**，`CONFIG` 裡看得到試算表 ID。所以三份試算表的共用設定必須維持「**限制**」（只有擁有者），不能用「知道連結的任何人」。Apps Script 以擁有者身分執行，不受影響。
 - 不要把 Apps Script 的密碼 `TOKEN`（存在 Script Properties）、部署網址或任何帳號資訊寫進 repo。
+- **家裡的實際金額（薪資、獎金、預算、餘額、帳戶水位）不能進 repo**，包括測試假資料和 commit 訊息。假資料一律自己編，不要從試算表、claude.ai 看板或對話裡的數字抄（事故：`tests/car-e2e.mjs` 的假資料沿用了看板內建的真實數字，被推上公開的 `main`）。
 - 時區固定是 `Asia/Taipei`。
