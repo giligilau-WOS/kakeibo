@@ -1316,7 +1316,7 @@
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
               <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
-              <li><b>收入</b>：收入與個人參數存在後端（不在網頁程式裡），在進階設定修改後按「儲存到後端」。年終與考績 1/27 入帳。</li>
+              <li><b>收入</b>：收入與個人參數存在後端（不在網頁程式裡），在進階設定修改後按「儲存到後端」。年終 1/27 發放、考績依各機關時程；試算表兩筆都記在 2 月，看板照試算表。</li>
               <li><b>其他假設</b>：之後收入持平；J Space 7 年後殘值以定價 35% 估，大白以 1 萬估；提前還本假設降月付、期數不變；投資報酬不保證。</li>
             </ul>
           </details>
@@ -1339,9 +1339,9 @@
     <div class="dlg-body adv-grid">
       <div class="adv-box">
         <h3>生活費細項（一般月份）</h3>
-        <label class="f-row"><span class="top"><span>每月固定吃喝日用</span><b id="regularV" class="num"></b></span><input id="regular" type="range" min="18000" max="40000" step="100" value="28100" /></label>
-        <label class="f-row"><span class="top"><span>預留突發雜支（醫療修繕）</span><b id="lifeEnvV" class="num"></b></span><input id="lifeEnv" type="range" min="0" max="8000" step="500" value="4000" /></label>
-        <label class="f-row"><span class="top"><span>偶爾的大筆消費</span><b id="optIrrV" class="num"></b></span><input id="optIrr" type="range" min="0" max="8000" step="100" value="0" /></label>
+        <label class="f-row"><span class="top"><span>每月固定吃喝日用</span><b id="regularV" class="num"></b></span><input id="regular" type="range" min="18000" max="40000" step="1" value="28100" /></label>
+        <label class="f-row"><span class="top"><span>預留突發雜支（醫療修繕）</span><b id="lifeEnvV" class="num"></b></span><input id="lifeEnv" type="range" min="0" max="8000" step="1" value="4000" /></label>
+        <label class="f-row"><span class="top"><span>偶爾的大筆消費</span><b id="optIrrV" class="num"></b></span><input id="optIrr" type="range" min="0" max="8000" step="1" value="0" /></label>
         <span style="font-size:11.5px;color:var(--muted)" id="actNote"></span>
       </div>
 
@@ -1526,7 +1526,7 @@
       return { total: parts.reduce((s, x) => s + x[1], 0), parts };
     }
 
-    // 收入：sheet＝試算表原值（年終 2 月入帳、不加奉獻），s1／s2＝116 年調薪情境（年終考績 1/27 入帳）
+    // 收入：sheet＝試算表原值，s1／s2＝116 年調薪情境；年終、考績的入帳月份照試算表
     // 收入：
     //   保守 s1＝試算表收入表（已含第一階段加給）＋補發；考績以試算表的甲等 2 個月等比換算
     //   樂觀 s2＝第二階段 4%：從 s2Month 月起每月 net2，當月一次補發 1 月起的差額（含 115 年度考績獎金差額，考績以 116/1/1 待遇計）
@@ -2213,7 +2213,7 @@
       let h = '<tr><th>項目</th>' + rows.map(x => `<th>${x.m} 月</th>`).join('') + '<th>全年</th></tr>';
       h += grp('收入');
       h += line('薪資實領（含優存）', x => x.pay, { src: p.incMode === 'sheet' ? '收入表第 3 列' : (p.incMode === 's2' ? '第二階段 +4%' : '第一階段加給 +4,000') });
-      h += line('年終＋考績', x => x.bonus, { hideZero: true, src: p.incMode === 'sheet' ? '收入表第 4、5 列' : `1/27 入帳，考績${p.merit === 2 ? '甲' : '乙'}等` });
+      h += line('年終＋考績', x => x.bonus, { hideZero: true, src: p.incMode === 'sheet' ? '收入表第 4、5 列' : `照試算表 ${D.bonusM + 1} 月，考績${p.merit === 2 ? '甲' : '乙'}等` });
       h += line('加給補發（當 1 月期初）', x => x.backpay, { hideZero: true, src: '115/7～12 補發' });
       h += line('4% 補發（1 月起差額＋考績差額）', x => x.retro, { hideZero: true, src: '樂觀情境' });
       h += line('國旅卡核銷', x => x.travel, { hideZero: true, src: '收入表第 6 列' });
@@ -2257,7 +2257,7 @@
       $('detailNotes').innerHTML = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
-        p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : '年終與考績 1/27 入帳，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。'
+        p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');
     }
 
@@ -2452,9 +2452,9 @@
       </dl>`;
 
       const tl = [
-        ['2026/12', '年底控制開銷，確認台銀轉出稅保本金；請車商與中古車商估大白'],
-        ['2027/1', `1/27 年終＋考績 ${fmt(r.rows[0].bonus)} 與加給補發入帳；確認第二階段調薪是否通過；向業代下訂 ${car.id}（訂作車）；家計簿建立生活備用信封、照新預算調整各月科目`],
-        ['2027/2', `春節照預算；緊急備用金已在 1 月存 ${fmt(r.rows[0].lock + r.rows[1].lock)}`],
+        ['2026/12', '加給補發入帳：抽奉獻、還台銀 B 帳戶借款，剩下轉進永豐；年底控制開銷，確認台銀轉出稅保本金；請車商與中古車商估大白'],
+        ['2027/1', `1/27 年終入帳（試算表記在 2 月）；確認第二階段調薪是否通過；向業代下訂 ${car.id}（訂作車）；家計簿建立生活備用信封、照新預算調整各月科目`],
+        ['2027/2', `年終＋考績 ${fmt(r.rows[1].bonus)}：存緊急備用金 ${fmt(r.rows[1].lock)}，其餘轉進永豐日常平衡金；春節照預算`],
         [`2027/${p.startMonth}`, `交車，土銀貼心相貸撥款 ${wan(r.principal0)}，第一期貸款月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns)}）；永豐平滑中心加入新車稅險`],
         [`2027/${p.lumpMonth}`, `退稅與大白款 ${fmt(r.lump.total)} 入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}` + (pd ? `、提前還本 ${fmt(r.lumpUse.toLoan)}（貸款月付降為 ${fmt(r.paymentNow)}，含稅險 ${fmt(r.paymentNow + p.taxIns)}）` : '')],
         ['2028/1', `年終入帳，補滿緊急備用金；之後年終的 ${fmt(D.efLock)} 留現金`]
@@ -2677,7 +2677,8 @@
     }
 
     function nowQ(p) {
-      return Object.assign({}, p, { regular: D.actualRegular, lifeEnv: 4000, optIrr: D.actualIrregular - 4000, irregular: D.actualIrregular, subsCut: 0 });
+      const pn = presetNow();   // 和挑車頁「照 2026 實際」用同一組數字
+      return Object.assign({}, p, { regular: pn.r, lifeEnv: Math.min(4000, pn.i), optIrr: Math.max(0, pn.i - 4000), irregular: pn.i, subsCut: 0 });
     }
 
     function planOf(p, carId) {
@@ -2751,9 +2752,9 @@
       // 壓力測試
       const base = bp.plan, sheet = p.incMode === 'sheet';
       const sc = [
-        ['照預設', {}, `${incTxt(p)}、考績甲等、年終考績 1/27 入帳`],
+        ['照預設', {}, `${incTxt(p)}、考績甲等、年終考績照試算表 ${D.bonusM + 1} 月入帳`],
         ['考績乙等', { merit: 1.5 }, '獎金每年少 0.5 個月'],
-        ['考績獎金延到 4 月', { meritMonth: 3 }, '年終 1/27 照發，考績 2 個月晚 3 個月'],
+        ['考績獎金延到 4 月', { meritMonth: 3 }, `年終照常 ${D.bonusM + 1} 月入帳，考績晚到 4 月`],
         ['學費每月多 3,000', { edu: (base.edu || 0) + 3000, eduYear: 2028 }, '2028 年起']
       ];
       const cols = sc.map(([n, o]) => colOf(Object.assign({}, base, o), carId));
@@ -2828,7 +2829,7 @@
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
     function presetNow() {
-      return { r: Math.round(D.actualRegular / 100) * 100, i: Math.round(D.actualIrregular / 100) * 100 };
+      return { r: D.actualRegular, i: D.actualIrregular };   // 不取整：和結論頁「照現在的花法」完全相同（滑桿以 1 元為單位）
     }
 
     const cellNum = v => {
