@@ -142,6 +142,32 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && yearly.efOk && yearly.order && yearly.used && !b.bad.length, '2028 起多的錢（生活費低、有結餘時）：先補備用金到目標（不超過、不比不補慢），滿了才轉 009816、日常平衡金不為負、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
   }
+  { // 指標定義（事故：最低水位把稅保信封算進去、報告寫死「已補滿」「1 月年終」、考績差額預設補發）
+    const d = await r.pg.evaluate(() => {
+      const p = Object.assign(read(), { incMode: 's2', regular: 26000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, etfYearly: false });
+      const x = simulate(p, 'CQ373');
+      let mn = Infinity; x.rows.forEach(z => { if (z.i > 0) mn = Math.min(mn, z.bal + z.ef); });
+      const sm = x.rows.findIndex(z => z.retro);
+      const drift = D.float27[11] - D.envJan.open;
+      return { minOk: Math.abs(x.minBal - mn) < 0.5, retroOk: sm > 0 && x.rows[sm].retro === (p.net2 - D.pay) * sm,
+        floatOk: Math.abs(x.rows[12].float - (D.float27[0] + drift + x.rows[12].carFloat)) < 0.5,
+        cyc: efCycle(x), draws: x.rows.filter(z => z.draw > 0.5).length };
+    });
+    expect(d.minOk && d.retroOk && d.floatOk, '指標：最低水位只算日常平衡金＋備用金、考績差額預設不補發、稅保信封跨年承接');
+    // 報告：時程與財務檢核由試算結果產生，和逐月明細一致
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const rp = await r.pg.evaluate(() => {
+      const html = document.getElementById('rpBody').innerText, x = state.report.r, f = n => Math.round(n).toLocaleString('zh-TW');
+      const yearsOk = [1, 2, 3, 4, 5, 6].every(y => { const bm = x.rows[y * 12 + D.bonusM]; const line = html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || ''; return line.includes(f(bm.bonus)) && (!bm.lock || line.includes(f(bm.lock))) && line.includes(f(bm.ef)); });
+      const lv = livingOf(x, 2029);
+      return { bad: /已補滿|1 月年終/.test(html), yearsOk, cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+    });
+    await r.pg.click('#rpClose');
+    expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；每年時程、備用金循環、生活費實際與平均、可動用最低點都和試算一致');
+    expect(rp.stress, '樂觀時壓力測試多一欄「4% 沒通過」');
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+  }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
