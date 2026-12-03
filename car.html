@@ -1393,7 +1393,7 @@
           </label>
           <label class="f-row">補發留到 2027 的金額（當 1 月期初）<input id="backpay" type="number" step="100" value="0" /></label>
         </div>
-        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" /> 2028 年起，每年 2 月把多的錢轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
+        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 2028 年起，每年 2 月把多的錢先補緊急備用金到目標，滿了再轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
         <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
           <label class="f-row">緊急備用金目標<input id="pfEfTarget" type="number" step="10000" value="0" /></label>
@@ -1568,6 +1568,14 @@
       const g = Math.pow(1 + p.etfRate, 1 / 12) - 1;
       const rows = [];
       let lumpUse = null;
+      // 選項：2028 起每年年終入帳月，「多出來的錢」＝之後所有月份都不會讓日常平衡金低於安全墊的金額（取整千）；
+      // 先補緊急備用金到目標，滿了才轉 009816。先不分配跑一次，拿每個月之後的最低點
+      let sufMin = null, moved = 0;
+      if (p.etfYearly) {
+        const b0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows.map(x => x.bal);
+        sufMin = b0.slice();
+        for (let k = 82; k >= 0; k--) sufMin[k] = Math.min(sufMin[k], sufMin[k + 1]);
+      }
 
       for (let i = 0; i < 84; i++) {
         const y = Math.floor(i / 12), m = i % 12;
@@ -1612,8 +1620,17 @@
           lock = Math.min(y === 0 ? D.efLock27 : D.efLock, Math.max(0, D.efTarget - ef));
           ef += lock; bal -= lock;
         }
-        const toEtfS = y === 0 ? (D.yuanta27[m] || 0) : 0;   // 2027：試算表元大存入（009816）
+        let toEtfS = y === 0 ? (D.yuanta27[m] || 0) : 0;   // 2027：試算表元大存入（009816）
         if (toEtfS) { bal -= toEtfS; etf += toEtfS; }
+        let extraEF = 0;
+        if (sufMin && y >= 1 && isBonusM) {
+          const T = Math.max(0, Math.floor((sufMin[i] - moved - (p.etfBuffer || 0)) / 1000) * 1000);
+          if (T) {
+            extraEF = Math.min(T, Math.max(0, D.efTarget - ef));
+            ef += extraEF; etf += T - extraEF; toEtfS += T - extraEF;
+            bal -= T; moved += T;
+          }
+        }
         if (!yeti && i === lumpIdx && lump.total > 0) {
           let L = lump.total, toEF = 0, toLoan = 0, toEtf = 0, toCash = 0;
           if (p.fillEF) { toEF = Math.min(L, Math.max(0, D.efTarget - ef)); ef += toEF; L -= toEF; }
@@ -1647,24 +1664,10 @@
         rows.push({
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, etf, e0050, loanBal, lock, ev,
-          pay: payM, bonus, backpay, retro, toEtf: toEtfS, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
+          pay: payM, bonus, backpay, retro, toEtf: toEtfS, extraEF, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
           daily, lifeEnv, optIrr, extra, taxIns: car$ - loan$ - fee, fee, penalty,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
-      }
-      // 選項：2028 起每年年終入帳月，把「之後所有月份都不會讓日常平衡金低於安全墊」的金額（取整千）轉進 009816
-      if (p.etfYearly) {
-        for (let yy = 1; yy < 7; yy++) {
-          const i0 = yy * 12 + D.bonusM;
-          let mn = Infinity;
-          for (let k = i0; k < 84; k++) mn = Math.min(mn, rows[k].bal);
-          const T = Math.max(0, Math.floor((mn - (p.etfBuffer || 0)) / 1000) * 1000);
-          if (!T) continue;
-          rows[i0].toEtf += T;
-          for (let k = i0; k < 84; k++) { rows[k].bal -= T; rows[k].total -= T; rows[k].etf += T * Math.pow(1 + g, k - i0 + 1); }
-        }
-        minBal = Infinity;
-        rows.forEach(x => { if (x.i > 0 && x.bal + x.float + x.ef < minBal) { minBal = x.bal + x.float + x.ef; minBalIdx = x.i; } });
       }
       const residual = yeti ? 10000 : Math.round(car.price * 0.35);
       const last = rows[83];
@@ -2238,6 +2241,7 @@
       h += grp('資金移動');
       h += line('平衡金回補當月赤字', x => x.net < 0 ? -x.net : 0, { warn: true, src: '對照總表「永豐回補日常戶」' });
       h += line('存入緊急備用金（年終撥出）', x => -x.lock, { hideZero: true, neg: true });
+      h += line('多的錢補緊急備用金', x => -(x.extraEF || 0), { hideZero: true, neg: true, src: '2028 起依選項' });
       h += line('轉入 009816', x => -(x.toEtf || 0), { hideZero: true, neg: true, src: '2027 照試算表元大；2028 起依選項' });
       h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
       h += line('退稅／賣車款補進備用金', x => x.lumpEF, { hideZero: true });
@@ -2562,13 +2566,13 @@
 
       let b = 0, e = 0, badB = null, badE = null;
       rows.forEach(x => {
-        b += x.net - x.lock + x.lumpCash + x.draw - x.penalty - (x.toEtf || 0);
-        e += x.lock + x.lumpEF - x.draw;
+        b += x.net - x.lock + x.lumpCash + x.draw - x.penalty - (x.toEtf || 0) - (x.extraEF || 0);
+        e += x.lock + x.lumpEF - x.draw + (x.extraEF || 0);
         if (!badB && !near(b, x.bal)) badB = x;
         if (!badE && !near(e, x.ef)) badE = x;
       });
-      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 − 轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
-      add('公式', '緊急備用金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
+      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 − 多的錢補備用金或轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
+      add('公式', '緊急備用金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 ＋ 多的錢補入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
 
       if (carId !== 'YETI') {
         const mr = p.rate / 12, P0 = r.principal0, pay0 = P0 * mr / (1 - Math.pow(1 + mr, -84));
@@ -2624,7 +2628,7 @@
       }
 
       // B. 和試算表對帳
-      const base = Object.assign({}, p, { incMode: 'sheet', regular: D.baseMonth, irregular: 0, lifeEnv: 0, optIrr: 0, edu: 0, yetiRepair: 0, subsCut: 0, lockEF: true, dca: true });
+      const base = Object.assign({}, p, { incMode: 'sheet', etfYearly: false, regular: D.baseMonth, irregular: 0, lifeEnv: 0, optIrr: 0, edu: 0, yetiRepair: 0, subsCut: 0, lockEF: true, dca: true });
       const o = simulate(base, 'YETI').rows.slice(0, 12);
       const inc = o.reduce((t, x) => t + x.inc, 0), res = o.reduce((t, x) => t + x.tw + x.tax + x.subs + x.post + x.dca + x.lock, 0), daily = o.reduce((t, x) => t + x.daily, 0);
       add('試算表', '全年收入（不含永豐回補）', near(inc, SHEET27.income), `看板 ${fmt(inc)}｜試算表 收入表 ${fmt(SHEET27.inc.total)} − 永豐回補 ${fmt(SHEET27.inc.refill)} ＝ ${fmt(SHEET27.income)}`);
@@ -3264,7 +3268,7 @@
       showTab('buy');
       if (location.hash === '#nego') openNego();
       // 樂觀的入帳月份、2028 起轉 009816：情境選項，記在這台裝置
-      try { const o = JSON.parse(localStorage.getItem('kakeiboCarOpts') || '{}'); if (o.s2Month) $('s2Month').value = o.s2Month; $('etfYearly').checked = !!o.etfYearly; if (o.etfBuffer != null) $('etfBuffer').value = o.etfBuffer; } catch (e) {}
+      try { const o = JSON.parse(localStorage.getItem('kakeiboCarOpts') || '{}'); if (o.s2Month) $('s2Month').value = o.s2Month; if (o.etfYearly != null) $('etfYearly').checked = !!o.etfYearly; if (o.etfBuffer != null) $('etfBuffer').value = o.etfBuffer; } catch (e) {}
       ['s2Month', 'etfYearly', 'etfBuffer'].forEach(id => $(id).addEventListener('change', () => {
         try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
       }));

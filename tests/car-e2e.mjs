@@ -104,13 +104,18 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     for (const t of ['cars', 'trend', 'ledger']) { await r.pg.click('#tabbtn-' + t); await r.pg.waitForTimeout(300); }
   {
     const sim = mode => r.pg.evaluate(m => { const p = Object.assign(read(), { incMode: m }); const x = simulate(p, 'CQ373'); return { feb: x.rows[1].toEtf, retroM: x.rows.findIndex(z => z.retro), retro: x.rows.reduce((t, z) => t + z.retro, 0), pay: x.rows.map(z => z.pay), etf33: x.rows[83].etf, bad: runVerify().filter(v => v.level === 'bad').map(v => v.name) }; }, mode);
-    await r.pg.evaluate(() => { const e = document.getElementById('incMode'); e.value = 's2'; e.dispatchEvent(new Event('change')); });
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
     const a = await sim('s2');
     expect(a.feb === 20000 && a.retroM === 2 && a.retro > 0 && a.pay[1] === B.pay && a.pay[2] === PROFILE.net2 && !a.bad.length, '樂觀：2 月照試算表轉元大 20,000、3 月起第二階段並補發、核對全過' + (a.bad.length ? '（' + a.bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const b = await sim('s2');
-    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0 }); const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); return { t: x.rows.filter(z => z.i >= 12).reduce((t, z) => t + z.toEtf, 0), minBal: Math.min(...x.rows.filter(z => z.i >= 13).map(z => z.bal)), more: x.rows[83].etf > x0.rows[83].etf, same: JSON.stringify(x.rows.map(z => z.net)) === JSON.stringify(x0.rows.map(z => z.net)) }; });
-    expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && !b.bad.length, '2028 起轉 009816（生活費低、有結餘時）：有轉入、日常平衡金不為負、ETF 變多、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
+    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false }); const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); const fill = x.rows.findIndex(z => z.ef >= D.efTarget - 0.5), fill0 = x0.rows.findIndex(z => z.ef >= D.efTarget - 0.5);
+      const firstEtf = x.rows.findIndex(z => z.i >= 12 && z.toEtf > 0);
+      return { t: x.rows.filter(z => z.i >= 12).reduce((t, z) => t + z.toEtf + z.extraEF, 0), minBal: Math.min(...x.rows.filter(z => z.i >= 13).map(z => z.bal)),
+        more: x.rows[83].etf > x0.rows[83].etf, same: JSON.stringify(x.rows.map(z => z.net)) === JSON.stringify(x0.rows.map(z => z.net)),
+        efOk: x.rows.every(z => z.ef <= D.efTarget + 0.5) && fill >= 0 && (fill0 < 0 || fill <= fill0),
+        order: firstEtf < 0 || x.rows[firstEtf].ef >= D.efTarget - 0.5, used: x.rows.some(z => z.extraEF > 0) }; });
+    expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && yearly.efOk && yearly.order && yearly.used && !b.bad.length, '2028 起多的錢（生活費低、有結餘時）：先補備用金到目標（不超過、不比不補慢），滿了才轉 009816、日常平衡金不為負、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
   }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
