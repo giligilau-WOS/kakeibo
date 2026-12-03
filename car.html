@@ -1112,6 +1112,7 @@
           <span id="cPill" class="status-badge">計算中…</span>
           <h2 id="cHead" class="hero-headline"></h2>
         </div>
+        <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden>⚠️ 大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
         <div class="cmp-grid" id="cCompare"></div>
         <div class="hero-actions">
           <button type="button" id="cReportBtn" class="btn primary">📄 產生決策報告</button>
@@ -1140,7 +1141,11 @@
     <!-- ========================================================= -->
     <div id="tab-cars" class="panel" role="tabpanel" aria-labelledby="tabbtn-cars" hidden>
       <!-- Hero Verdict Banner -->
-      <p class="lead" style="margin:0">這一頁用上方你自己調的生活費、大白處理方式與退稅用途試算。</p>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+        <p class="lead" style="margin:0">這一頁用上方你自己調的生活費、大白處理方式與退稅用途試算。</p>
+        <button type="button" class="btn sm" id="resetSet" title="生活費照 2027 預算、3 月交車、大白報廢、退稅先補備用金後留現金">↺ 恢復預設</button>
+      </div>
+      <div class="callout red" id="yetiWarnCars" hidden>⚠️ 大白選「賣車商」但賣出價是 0，退稅與賣車款會少算。請在上方填賣出價，或改選「報廢」。</div>
       <section class="hero-banner" id="heroBanner" aria-label="依目前設定的試算">
         <div class="hero-top">
           <span id="vPill" class="status-badge">計算中…</span>
@@ -1157,6 +1162,7 @@
             <span class="k">扣掉養車後，每月還剩下</span>
             <span id="t3" class="v num">—</span>
             <span class="s">每月留 1,000 元以上才算寬裕</span>
+            <span class="s" id="t3m"></span>
           </div>
           <div class="hkpi">
             <span class="k">7 年最吃緊時，可動用的錢還剩</span>
@@ -1618,8 +1624,10 @@
       // 先補緊急備用金到目標，滿了才轉 009816。先不分配跑一次，拿每個月之後的最低點
       let sufMin = null, moved = 0;
       if (p.etfYearly) {
-        const b0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows.map(x => x.bal);
+        const base0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows, b0 = base0.map(x => x.bal);
         sufMin = b0.slice();
+        // 模擬只到 2033 年底：最後一年也要留隔年 1 月的赤字（用 2033 年 1 月的結餘估）
+        sufMin[83] = Math.min(b0[83], b0[83] + Math.min(0, base0[72].net));
         for (let k = 82; k >= 0; k--) sufMin[k] = Math.min(sufMin[k], sufMin[k + 1]);
       }
 
@@ -1849,11 +1857,33 @@
       const empty = r.rows.find(x => x.draw > 0.5 && x.ef < 0.5), borrow = r.rows.find(x => x.i > 0 && x.bal < -0.5);
       if (empty && borrow) {
         const stop = `最快 ${ym(empty)}備用金見底歸零，${ym(borrow)}起開始侵蝕稅保信封`;
-        return { used: true, last, stop, exhausted: true, text: `${yspan}，${when}會動用緊急備用金補日常；${stop}` };
+        return { used: true, seasons: ys.length, last, stop, exhausted: true, text: `${yspan}，${when}會動用緊急備用金補日常；${stop}` };
       }
       const stop = stopIdx >= 84 ? '到 2033 年底都還在動用' : `${ym(r.rows[stopIdx])}起不再動用`;
-      return { used: true, last, stop, text: `${yspan}，${when}會動用緊急備用金補日常${janOnly && lateStart.length ? `（其中 ${janOnly} 年到隔年 1 月才動用）` : ''}，撐到隔年年終入帳（${D.bonusM + 1} 月）補回；${stop}` };
+      return { used: true, seasons: ys.length, stillUsing: stopIdx >= 84, last, stop, text: `${yspan}，${when}會動用緊急備用金補日常${janOnly && lateStart.length ? `（其中 ${janOnly} 年到隔年 1 月才動用）` : ''}，撐到隔年年終入帳（${D.bonusM + 1} 月）補回；${stop}` };
     }
+    // 平常月份（2028 年 3 月）的真實現金流：薪水夠不夠付當月支出，不足的部分由年終撐
+    function monthFlow(r, spare) {
+      const x = r.rows.find(z => z.y === 2028 && z.m === 3), out = x.living + x.fixed + x.car;
+      return { inc: x.inc, out, net: x.net,
+        text: `平常月份：收入 ${fmt(x.inc)} － 支出 ${fmt(out)} ＝ 每月${x.net >= 0 ? '剩' : '差'} ${fmt(Math.abs(x.net))}` + (x.net < 0 ? `，由 ${D.bonusM + 1} 月年終撐` : '') + (spare != null ? `；全年平均每月${spare >= 0 ? '剩' : '缺'} ${fmt(Math.abs(spare))}` : '') };
+    }
+    // 目前的假設（報告與 PDF 開頭列出來，避免測試時改過的設定沒注意到）
+    function livSource(p) {
+      const tot = p.regular + p.irregular, pn = presetNow();
+      if (state.plan && state.plan.carId === state.car && p.regular === state.plan.regular && p.lifeEnv === state.plan.life && p.optIrr === 0) return '一鍵配預算';
+      if (p.regular === pn.r && p.irregular === pn.i) return '照 2026 實際';
+      if (tot === D.baseMonth) return '照 2027 預算';
+      if (tot === D.baseMonth - 3000) return '省一點生活';
+      return '手動調整';
+    }
+    function settingsTxt(p) {
+      const yeti = p.yetiMode === 'sell' ? `大白賣車商 ${fmt(p.yetiSale)}` : `大白報廢（殘值 ${fmt(p.scrap)}）`;
+      const dest = { cash: '留現金', paydown: '提前還本', etf: '買 009816' }[p.dest];
+      return `生活費 ${livSource(p)}（${fmt(p.regular + p.irregular)}）｜${p.startMonth} 月交車｜${yeti}｜退稅與賣車款${p.fillEF ? '先補備用金、' : ''}${dest}`;
+    }
+    const yetiUnset = p => p.yetiMode === 'sell' && !(p.yetiSale > 0);
+
     // 可動用的錢（日常平衡金＋緊急備用金）第一次歸零的月份（2027/1 年終前的暫借不算）
     function availZero(r) { return r.rows.find(x => x.i > 0 && x.bal + x.ef < 0.5) || null; }
     // 生活費口徑：一般月份實際（含加薪奉獻）與全年平均（含春節、暑假加碼）
@@ -1948,6 +1978,8 @@
       $('vHead').textContent = head;
 
       $('t1').textContent = fmt(r.carMonthly) + ' 元';
+      $('t3m').textContent = monthFlow(r).text;
+      $('yetiWarnCars').hidden = !yetiUnset(p);
       $('t1s').textContent = yeti ? '大白預估年維修攤提' : `貸款 ${fmt(r.payment0)} ＋ 新增稅險 ${fmt(p.taxIns)}（實貸 ${wan(r.principal0)}）`;
       $('t3').textContent = (h.spare >= 0 ? '+' : '') + fmt(h.spare) + ' 元';
       $('t3').className = 'v num ' + (h.spare >= 1000 ? 'pos' : (h.spare < 0 ? 'neg' : ''));
@@ -2511,6 +2543,7 @@
 
       let b = '';
       const az = availZero(r), lead = h.level === 'red' ? '太吃緊，不建議選' : h.level === 'amber' ? '買得起但要省著花，選' : '建議選';
+      b += `<p class="pa-meta" style="margin:0 0 8px">目前設定：${esc(settingsTxt(p))}</p>` + (yetiUnset(p) ? `<p style="color:var(--red);font-weight:800;margin:0 0 8px">⚠️ 大白選「賣車商」但賣出價是 0，退稅與賣車款會少算；請在挑車頁上方填金額。</p>` : '');
       b += `<h3>一、結論</h3><p><span class="status-badge ${h.level}" style="font-size:12px;padding:3px 10px">${LV[h.level]}</span> ${lead} <b>${car.id}</b>：照下面的預算，穩定年度扣掉養車後每月剩 <b>${fmt(h.spare)}</b>，` +
            (!az ? '2027～2033 年可動用的錢（日常平衡金＋緊急備用金）都不會歸零。' : `<b style="color:var(--red)">可動用的錢（日常平衡金＋緊急備用金）最快 ${ym(az)}歸零</b>` + (r.firstBreak !== null ? `，${ym(r.rows[r.firstBreak])}連稅保信封都用完。` : '，之後得暫借稅保信封周轉。')) + '</p>';
       b += `<h3>二、車與貸款</h3><dl class="kv">
@@ -2539,6 +2572,7 @@
       b += `<p>照這個預算，一般月份實際是 <b>${fmt(lv.normal)}</b>${lv.tithe ? `（含加薪奉獻 ${fmt(lv.tithe)}）` : ''}，含春節、暑假加碼的全年平均每月 <b>${fmt(lv.avg)}</b>。</p>`;
       b += `<h3>四、財務檢核</h3><dl class="kv">
         <dt>穩定年度每月剩</dt><dd>${fmt(h.spare)}（2028 年起的全年平均，${incTxt(p)}）</dd>
+        <dt>每個月的真實現金流</dt><dd>${monthFlow(r, h.spare).text}</dd>
         <dt>7 年內最吃緊時可動用</dt><dd>${fmt(r.minBal)}（${ym(r.rows[r.minBalIdx])}；日常平衡金＋緊急備用金，不含稅保信封；當月備用金 ${fmt(r.rows[r.minBalIdx].ef)}，達成率 ${D.efTarget ? Math.floor(r.rows[r.minBalIdx].ef / D.efTarget * 100) : 0}%）</dd>
         <dt>同月永豐活存（含稅保信封）</dt><dd>${fmt(r.rows[r.minBalIdx].total)}（只供對帳，不是安全墊）</dd>
         <dt>緊急備用金</dt><dd>${S.efFull ? `${ym(S.efFull)}第一次達到 ${fmt(D.efTarget)}` : `7 年內達不到 ${fmt(D.efTarget)}`}；${efCy.text}。</dd>
@@ -2575,7 +2609,7 @@
       b += `<h3>六、前提與待確認</h3><ul>
         <li>收入用${incTxt(p)}${p.incMode === 's2' ? `；4% 補發${p.meritRetro ? '含' : '不含'} 115 年度考績差額` : ''}，之後收入持平；學費增加、通膨、新車定保與耗材尚未估入。</li>
         ${D.gemini ? `<li>固定訂閱：Gemini 年費 2027 年 11 月到期，之後改月費 ${fmt(D.gemini)}，所以 2028 年起每月訂閱比 2027 年多這一筆（想省可以在進階設定勾選停掉）。</li>` : ''}
-        ${efCy.used ? `<li>緊急備用金每年秋冬都會動用、隔年年終補回，建議放在可以隨時動用的高利活存，不要整筆放定存。</li>` : ''}
+        <li>緊急備用金：${efCy.text}。${efCy.exhausted ? '備用金會被領光，要先調整預算或車型。' : efCy.used && (efCy.stillUsing || efCy.seasons >= 3) ? '幾乎每年都要動用，建議放在可以隨時動用的高利活存，不要整筆放定存。' : efCy.used ? `只有前 ${efCy.seasons} 年會動用，那幾年的備用金要能隨時領出（定存要能提前解約）。` : ''}</li>
         <li>退稅資格（新購小客車、舊換新、客貨車是否適用）與入帳月份，要向業代或國稅局確認。</li>
         <li>土銀提前還本是降月付還是縮短期數、違約金比例，要先問；本報告假設降月付、違約金 ${p.prepayPct}%。</li>
         <li>一般月份要真的控制在新預算內；2026 年 ${D.actualLabel}實際平均是 ${fmt(D.actualRegular + D.actualIrregular)}。</li>
@@ -2823,6 +2857,7 @@
       const p = read(), carId = state.car, car = CARS.find(c => c.id === carId), yeti = carId === 'YETI';
       const bp = planOf(p, carId), N = colOf(nowQ(p), carId), A = colOf(bp.plan, carId);
       state.concl = { bp, N, A };
+      $('yetiWarnBuy').hidden = !yetiUnset(p);
 
       let head, cls, pill;
       if (yeti) {
@@ -2852,7 +2887,8 @@
         <div style="font-size:12px;color:var(--muted)">一般月份生活費，每天約 ${fmt(c.living / 30)} 元</div>
         <dl>
           <dt>結果</dt><dd class="${lvCls(c.h.level)}">${LVS[c.h.level]}</dd>
-          <dt>${yeti ? '' : '全額貸款時，'}扣掉養車每月剩</dt><dd class="${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</dd>
+          <dt>平常月份（薪水－當月支出）</dt><dd class="${monthFlow(c.r).net < 0 ? 't-amber' : ''}">${monthFlow(c.r).net >= 0 ? '剩 ' : '差 '}${fmt(Math.abs(monthFlow(c.r).net))}</dd>
+          <dt>${yeti ? '' : '全額貸款時，'}扣掉養車每月剩（全年平均）</dt><dd class="${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</dd>
           <dt>要準備頭期款</dt><dd>${downTxt(c)}</dd>
           <dt>7 年內存款</dt><dd class="${c.r.firstBreak === null ? '' : 't-red'}">${c.r.firstBreak === null ? '不會見底' : ym(c.r.rows[c.r.firstBreak]) + '見底'}</dd>
           <dt>最吃緊時可動用（不含稅保信封）</dt><dd class="${c.r.minBal < 0 ? 't-red' : ''}">${fmt(c.r.minBal)}</dd>
@@ -3247,7 +3283,7 @@
           `<div class="tbl"><table>${$('yearTable').innerHTML}</table></div></div>`;
       }
       const lvP = state.lastR ? livingOf(state.lastR, 2028) : null, liv = lvP ? lvP.normal : p.regular + p.irregular;
-      const head = `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}${lvP && lvP.tithe ? `（含加薪奉獻 ${fmt(lvP.tithe)}）` : ''}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
+      const head = `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}${lvP && lvP.tithe ? `（含加薪奉獻 ${fmt(lvP.tithe)}）` : ''}｜${esc(settingsTxt(p))}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
       const area = $('printArea');
       area.className = landscape ? 'landscape' : '';
       area.innerHTML = head + body;
@@ -3499,6 +3535,12 @@
       $('rpPrint').addEventListener('click', () => printDoc('report'));
       $('dtPrint').addEventListener('click', () => printDoc('detail'));
       $('trPrint').addEventListener('click', () => printDoc('trend'));
+      $('resetSet').addEventListener('click', () => {
+        $('regular').value = D.baseMonth - 4000; $('lifeEnv').value = 4000; $('optIrr').value = 0; $('subsCut').value = 0;
+        $('startMonth').value = 3; $('fillEF').checked = true;
+        state.yetiMode = 'trade'; state.dest = 'cash'; state.plan = null; state.showRec = false; $('recCard').hidden = true;
+        render();
+      });
       $('srcLoad').addEventListener('click', () => loadData(true));
       $('srcCfg').addEventListener('click', openCfg);
       $('pfSave').addEventListener('click', saveProfile);

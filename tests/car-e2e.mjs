@@ -201,6 +201,26 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(x.level === 'red' && x.exhausted && x.noStop && x.lead && x.az && x.tlOk && x.years > 0, '備用金領光時：不寫「不再動用」改寫見底與侵蝕信封、結論寫「太吃緊，不建議選」、用可動用的錢歸零的月份、時程寫借用稅保信封');
     await r.pg.click('#livPreset button:nth-child(2)'); await r.pg.waitForTimeout(150);
   }
+  { // 平常月份現金流、目前設定、大白未填警告、恢復預設、最後一年預留 2034/1、備用金提醒依試算
+    const q = await r.pg.evaluate(() => {
+      const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, etfYearly: true });
+      const x = simulate(p, 'CQ373'), m = x.rows.find(z => z.y === 2028 && z.m === 3), mf = monthFlow(x, 0);
+      return { flowOk: mf.net === m.net && mf.out === m.living + m.fixed + m.car && mf.inc === m.inc,
+        lastOk: x.rows[83].bal + Math.min(0, x.rows[72].net) >= -0.5 && x.rows[73].toEtf >= 0 };
+    });
+    expect(q.flowOk && q.lastOk, '平常月份現金流＝2028/3 收入－支出；2033 年轉 009816 後仍留隔年 1 月的赤字');
+    await r.pg.click('#tabbtn-cars');
+    await r.pg.evaluate(() => { document.querySelector('#yetiMode [data-v="sell"]').click(); const e = document.getElementById('yetiSale'); e.value = 0; e.dispatchEvent(new Event('input')); });
+    await r.pg.waitForTimeout(200);
+    const w = await r.pg.evaluate(() => ({ cars: !document.getElementById('yetiWarnCars').hidden, flow: /平常月份：收入/.test(document.getElementById('t3m').textContent) }));
+    await r.pg.click('#reportBtn'); await r.pg.waitForTimeout(300);
+    const rp = await r.pg.evaluate(() => { const t = document.getElementById('rpBody').innerText; return { set: /目前設定：生活費 .+｜\d+ 月交車｜大白賣車商 0｜退稅與賣車款/.test(t), warn: /大白選「賣車商」但賣出價是 0/.test(t), flow: /每個月的真實現金流/.test(t), ef: t.includes('緊急備用金：' + efCycle(state.report.r).text), stale: /每年秋冬都會動用/.test(t) }; });
+    await r.pg.click('#rpClose');
+    await r.pg.click('#resetSet'); await r.pg.waitForTimeout(200);
+    const rs = await r.pg.evaluate(() => { const p = read(); return { liv: p.regular + p.irregular === D.baseMonth, sm: p.startMonth === 3, yeti: p.yetiMode === 'trade', dest: p.dest === 'cash', warn: document.getElementById('yetiWarnCars').hidden, src: livSource(p) }; });
+    expect(w.cars && w.flow && rp.set && rp.warn && rp.flow && rp.ef && !rp.stale, '大白賣車商 0 元時挑車頁與報告都警告；報告列出目前設定、真實現金流、依試算的備用金提醒');
+    expect(rs.liv && rs.sm && rs.yeti && rs.dest && rs.warn && rs.src === '照 2027 預算', '恢復預設：2027 預算、3 月交車、大白報廢、留現金');
+  }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
