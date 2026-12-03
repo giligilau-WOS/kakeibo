@@ -64,7 +64,11 @@ function fixtures(mut = {}) {
     [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複：', '700', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-08`, '國旅專款(不扣日常預算)', '民宿', '9,000', '卡', '聯邦信用卡']
   ];
-  const map = { '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
+  const subs = [['【聯邦信用卡帳單…】'], ['項目 / 月份', '1月'], ['① 聯邦固定數位訂閱小計(月初預扣)', ...R12('0')],
+    ['   ├─ 影音訂閱甲', ...R12('300')], ['   ├─ 雲端空間乙', ...R12('100')], ['   ├─ Gemini 某方案', ...Array(11).fill('0'), String(GEMINI)],
+    ['   ├─ 年繳服務丙', ...Array(9).fill('0'), '1,200', '0', '0'], ['   └─ PCHOME 分期（某期）', '1,500', '1,500', '1,500', ...Array(9).fill('0')],
+    ['【自動連動：各月非固定刷卡】']];
+  const map = { '卡費!A1:N20': subs, '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
   for (let m = 7; m <= 11; m++) map[`2026年${m}月!K16:P515`] = led(m);
   if (mut.fn) mut.fn(map);
   return map;
@@ -74,7 +78,7 @@ const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000
 function carData(profile) {
   const fx = fixtures();
   return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
-    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })) };
+    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'] };
 }
 async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache } = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
@@ -160,12 +164,24 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
 
   r = await page(b, { handler: ok(null) });
   { const s = await st(r.pg); expect(s.inc === 's1' && /通過/.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
+  { // 沒存過的欄位顯示使用中的值與來源；樂觀用估算值
+    const v = await r.pg.evaluate(() => { const g = id => document.getElementById(id).value, tag = id => document.querySelector(`.pf-src[data-for="${id}"]`).textContent;
+      return { g2: +g('gross2'), n2: +g('net2'), t2: tag('gross2'), ef: +g('pfEfTarget'), tef: tag('pfEfTarget'), pch: +g('pfPchome'), gem: +g('pfGemini'), tgem: tag('pfGemini'), hint: !document.getElementById('s2Hint').hidden,
+        items: [...document.querySelectorAll('#pfSubsList label')].map(l => l.textContent.replace(/\s+/g, ' ').trim()), D: [D.efTarget, D.pchome, D.gemini] }; });
+    const wh = 0.95, g1 = Math.round(B.merit / (2 * wh) / 10) * 10, g2 = Math.round(g1 * 1.04 / 10) * 10;
+    expect(v.g2 === g2 && v.n2 === B.pay + Math.round((g2 - g1) * 0.93) && v.t2 === '估算' && v.hint, '沒存過：樂觀的應發、實發自動帶入估算值並標「估算」');
+    expect(v.ef === 100000 && v.tef === '來自試算表' && v.pch === 1500 && v.gem === GEMINI && v.tgem === '來自卡費表' && v.D.join() === [100000, 1500, GEMINI].join(), '沒存過：備用金目標、PCHOME、Gemini 顯示使用中的值與來源');
+    expect(v.items.length === 4 && !v.items.some(x => /PCHOME/.test(x)) && v.items.some(x => /年繳服務丙\s*100$/.test(x)), '可停訂閱：列出卡費表的訂閱（不含分期），年繳攤成每月平均');
+    const none = await r.pg.evaluate(() => budgetPlan(read(), 'CQ373').steps.some(x => x.k === '訂閱'));
+    await r.pg.evaluate(() => { [...document.querySelectorAll('#pfSubsList [data-sub]')].slice(0, 2).forEach(c => { c.checked = true; }); document.getElementById('pfSubsList').dispatchEvent(new Event('change')); });
+    const two = await r.pg.evaluate(() => ({ amt: SUBS_CUT.amount, step: budgetPlan(Object.assign(read(), { regular: 40000 }), 'CQ373').steps.find(x => x.k === '訂閱') }));
+    expect(!none && two.amt === 400 && two.step && two.step.cut === 400, '可停訂閱：沒勾就不停；勾兩項時一鍵配預算可停 400');
+  }
   { // 事故：沒填收入時按「收入」切到保守／樂觀，計算沒變、奉獻核對卻判成不符
     expect(/保守/.test(await r.pg.$eval('#incBadge', e => e.textContent)), '沒有個人參數：收入按鈕顯示「保守」');
     await r.pg.click('#tabbtn-cars'); await r.pg.click('#incBadge'); await r.pg.waitForTimeout(300);
     const bad = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
-    expect(await r.pg.$eval('#advDlg', e => e.open) && await r.pg.$eval('#incMode', e => e.value) === 's1' && !bad.length, '沒填第二階段時按收入：打開進階設定、不切到樂觀、核對沒有不符' + (bad.length ? '（' + bad.join('、') + '）' : ''));
-    await r.pg.click('#closeAdvBtn');
+    expect(await r.pg.$eval('#incMode', e => e.value) === 's2' && /樂觀/.test(await r.pg.$eval('#incBadge', e => e.textContent)) && !bad.length, '沒存過第二階段時按收入：用估算值切到樂觀、核對沒有不符' + (bad.length ? '（' + bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('incMode'); e.value = 's2'; e.dispatchEvent(new Event('change')); }); await r.pg.waitForTimeout(200);
     const bad2 = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
     expect(!bad2.length, '沒有個人參數但手動選樂觀：核對沒有不符' + (bad2.length ? '（' + bad2.join('、') + '）' : ''));

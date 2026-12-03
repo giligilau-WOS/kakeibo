@@ -151,6 +151,11 @@
     @media (max-width: 720px) { .cmp-grid { grid-template-columns: 1fr; } }
     .ctrl-toggle { display: none; }
     #printArea { display: none; }
+    .pf-src { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-bg); border-radius: 6px; padding: 0 5px; }
+    .pf-src:empty { display: none; }
+    .subs-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 12px; margin: 4px 0; }
+    .subs-list label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+    .subs-list label .amt { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
     @media print {
       * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       html, body { background: #fff !important; }
@@ -1414,8 +1419,8 @@
           </select>
         </label>
         <div class="two-col">
-          <label class="f-row">第二階段每月應發<input id="gross2" type="number" step="10" value="0" /></label>
-          <label class="f-row">第二階段每月實發（含優存）<input id="net2" type="number" step="1" value="0" /></label>
+          <label class="f-row">第二階段每月應發 <small class="pf-src" data-for="gross2"></small><input id="gross2" type="number" step="10" value="0" /></label>
+          <label class="f-row">第二階段每月實發（含優存） <small class="pf-src" data-for="net2"></small><input id="net2" type="number" step="1" value="0" /></label>
           <label class="f-row">考績
             <select id="merit"><option value="2" selected>甲等（2 個月）</option><option value="1.5">乙等（1.5 個月）</option></select>
           </label>
@@ -1428,13 +1433,17 @@
         <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 2028 年起，每年 2 月把多的錢先補緊急備用金到目標，滿了再轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
         <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
-          <label class="f-row">緊急備用金目標<input id="pfEfTarget" type="number" step="10000" value="0" /></label>
-          <label class="f-row">每年年終存入備用金<input id="pfEfLock" type="number" step="1000" value="0" /></label>
-          <label class="f-row">PCHOME 分期月付（2028 年 1～3 月結束）<input id="pfPchome" type="number" step="1" value="0" /></label>
-          <label class="f-row">Gemini 月費（2028 年起）<input id="pfGemini" type="number" step="1" value="0" /></label>
-          <label class="f-row">可刪減的訂閱（每月）<input id="pfSubsCut" type="number" step="1" value="0" /></label>
-          <label class="f-row">可刪減的訂閱說明<input id="pfSubsText" type="text" maxlength="100" value="" /></label>
+          <label class="f-row">緊急備用金目標 <small class="pf-src" data-for="pfEfTarget"></small><input id="pfEfTarget" type="number" step="10000" value="0" /></label>
+          <label class="f-row">每年年終存入備用金（2028 起） <small class="pf-src" data-for="pfEfLock"></small><input id="pfEfLock" type="number" step="1000" value="0" /></label>
+          <label class="f-row">PCHOME 分期月付（2028 年 1～3 月結束） <small class="pf-src" data-for="pfPchome"></small><input id="pfPchome" type="number" step="1" value="0" /></label>
+          <label class="f-row">Gemini 月費（2028 年起） <small class="pf-src" data-for="pfGemini"></small><input id="pfGemini" type="number" step="1" value="0" /></label>
         </div>
+        <div class="f-row" style="margin-top:6px">
+          <span>必要時可以停掉的訂閱（一鍵配預算不夠時才會停；金額＝2027 年 12 個月平均）</span>
+          <div id="pfSubsList" class="subs-list"></div>
+          <span id="pfSubsSum" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+        <p id="s2Hint" style="font-size:12px;color:var(--muted);margin:4px 0 0" hidden></p>
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 4px"><button type="button" class="btn primary sm" id="pfSave">💾 儲存到後端（家人的手機也會用這組）</button><span id="pfMsg" style="font-size:12px;color:var(--muted)"></span></div>
         <p class="sm" style="margin:4px 0 10px;color:var(--muted);font-size:12px">保守：薪資、年終、考績都照試算表收入表（試算表以甲等 2 個月計，選乙等時考績等比例換算）。樂觀：4% 從上面選的月份起入帳，當月補發 1 月起的差額與 115 年度考績差額（考績依 116/1/1 待遇）；2028 年起年終、考績都用第二階段應發 ×（月數）×（1－預扣）。年終和考績的月份照試算表（2 月）。超出試算表收入的部分抽 10% 奉獻（取百元）；試算表預算已含試算表收入的奉獻。</p>
       </div>
@@ -1782,7 +1791,7 @@
       let need = T == null ? Infinity : baseSum + life - T, subsCut = 0;
       for (const [k, floor] of LEVERS) {
         if (need <= 0) break;
-        if (k === '訂閱') { subsCut = SUBS_CUT.amount; need -= subsCut; steps.push({ k, cut: subsCut }); continue; }
+        if (k === '訂閱') { if (!SUBS_CUT.amount) continue; subsCut = SUBS_CUT.amount; need -= subsCut; steps.push({ k, cut: subsCut }); continue; }   // 沒勾任何訂閱就跳過
         const c = Math.min(need, Math.max(0, cats[k] - floor));
         const cut = Math.ceil(c / 100) * 100;
         if (cut > 0) { cats[k] -= Math.min(cut, cats[k] - floor); need -= cut; steps.push({ k, cut }); }
@@ -2871,7 +2880,7 @@
     // ===== 從家計簿後端讀試算表（只讀；後端 carData 回傳原始範圍，這裡解析與核對） =====
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '' };
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
-    const NEED_BACKEND = '2026.12.03-0900';
+    const NEED_BACKEND = '2026.12.03-1500';
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -2900,7 +2909,8 @@
       nd.budget27 = t('每月日常支出');
       nd.tw = t('【剛性預留】台銀')[0];
       nd.tax = t('【平滑中心】永豐');
-      nd.subs27 = t('聯邦卡費').map((v, m) => v + (m < 11 ? D.gemini : 0));
+      nd.subs27net = t('聯邦卡費');
+      nd.subs27 = nd.subs27net.map((v, m) => v + (m < 11 ? D.gemini : 0));
       nd.post = t('【定海神針】郵局')[0];
       nd.efLock27 = sum(t('【緊急備用金】永豐'));
       const efLbl = String(rowOf(T, 1, '★ 永豐緊急備用金', '總表')[1]).match(/目標\s*([\d,]+)/);
@@ -2943,6 +2953,23 @@
       const sh = { pool, refill, reserved, tax: sum(nd.tax), daily: sum(nd.budget27), income: incTotal - incRefill, inc: { total: incTotal, refill: incRefill } };
       Object.assign(nd, parseActual(R.months));
       return { nd, sh, cats };
+    }
+
+    // 卡費表的訂閱區：「① 聯邦固定數位訂閱小計」下面到下一個「【」為止；分期不能中途停，不列入可停清單
+    function parseSubs(rows) {
+      const a = (rows || []).findIndex(r => String(r[0] || '').trim().startsWith('① 聯邦固定數位訂閱小計'));
+      if (a < 0) return { list: [], gemini: 0, pchome: 0 };
+      const out = [];
+      let gemini = 0, pchome = 0;
+      for (let i = a + 1; i < rows.length; i++) {
+        const name = String(rows[i][0] || '').replace(/^[\s├└─]+/, '').trim();
+        if (!name || name.startsWith('【')) break;
+        const v = m12(rows[i], 1);
+        if (/gemini/i.test(name)) gemini = [...v].reverse().find(x => x > 0) || 0;   // 2027 年 12 月起的月費
+        if (/PCHOME/i.test(name)) { pchome = v.find(x => x > 0) || 0; continue; }
+        out.push({ name, avg: Math.round(sum(v) / 12) });
+      }
+      return { list: out.filter(x => x.avg > 0), gemini, pchome };
     }
 
     function parseActual(months) {
@@ -3029,35 +3056,72 @@
       const d = $('cfgDlg'); if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
     }
 
-    // 個人參數（收入、備用金目標等）：存在後端 Script Properties，不寫在網頁程式裡
+    // 個人參數（收入、備用金目標等）：存在後端 Script Properties，不寫在網頁程式裡。
+    // 還沒存過（或存 0）的欄位顯示「目前使用中的值」：試算表推算、卡費表或試算表原值，並標出來源。
     const PF = [['gross2', 'gross2'], ['net2', 'net2'], ['backpay', 'backpay'], ['yetiSale', 'yetiSale'],
-      ['efTarget', 'pfEfTarget'], ['efLock', 'pfEfLock'], ['pchome', 'pfPchome'], ['gemini', 'pfGemini'], ['subsCutAmt', 'pfSubsCut']];
-    let profile = null;
-    function applyProfile(p) {
-      profile = p || null;
-      if (!p) return;
-      PF.forEach(([k, id]) => { if (p[k] != null) $(id).value = p[k]; });
-      $('pfSubsText').value = p.subsCutText || '';
-      D.efTarget = p.efTarget; D.efLock = p.efLock; D.pchome = p.pchome; D.gemini = p.gemini;
-      SUBS_CUT.amount = p.subsCutAmt; SUBS_CUT.text = p.subsCutText || '可刪減的訂閱';
+      ['efTarget', 'pfEfTarget'], ['efLock', 'pfEfLock'], ['pchome', 'pfPchome'], ['gemini', 'pfGemini']];
+    let profile = null, subsInfo = { list: [], gemini: 0, pchome: 0 }, subsPicked = null;
+    function s2Estimate() {   // 由試算表考績回推第一階段應發，再 ×1.04；實發增加約為應發增加的 93%（公保、退撫跟著本俸加）
+      const wh = 1 - (parseFloat($('bonusWH').value) || 5) / 100;
+      const g1 = Math.round(D.merit27 / (2 * wh) / 10) * 10;
+      const g2 = Math.round(g1 * 1.04 / 10) * 10;
+      return { g1, g2, n2: D.pay + Math.round((g2 - g1) * 0.93) };
     }
+    function pfDefaults() {
+      const e = s2Estimate();
+      return { gross2: [e.g2, '估算'], net2: [e.n2, '估算'], efTarget: [D.efTargetSheet, '來自試算表'], efLock: [D.efLock27, '同 2027 試算表'],
+        pchome: [subsInfo.pchome, '來自卡費表'], gemini: [subsInfo.gemini, '來自卡費表'], backpay: [0, ''], yetiSale: [0, ''] };
+    }
+    function fillProfileInputs() {
+      const dft = pfDefaults();
+      PF.forEach(([k, id]) => {
+        const saved = profile && profile[k] > 0, tag = document.querySelector(`.pf-src[data-for="${id}"]`);
+        $(id).value = saved ? profile[k] : dft[k][0];
+        if (tag) tag.textContent = saved ? '' : dft[k][1];
+      });
+      const e = s2Estimate(), est = !(profile && profile.gross2 > 0);
+      $('s2Hint').hidden = !est;
+      $('s2Hint').textContent = `第二階段估算：試算表考績 ${fmt(D.merit27)} ÷ 2 個月 ÷ ${(1 - (parseFloat($('bonusWH').value) || 5) / 100).toFixed(2)} ≈ 第一階段應發 ${fmt(e.g1)}；× 1.04 ≈ ${fmt(e.g2)}。實發 ≈ 試算表薪資 ${fmt(D.pay)} ＋ 應發增加 ${fmt(e.g2 - e.g1)} × 93% ＝ ${fmt(e.n2)}。請對照薪資單修正後按「儲存到後端」。`;
+      renderSubsList();
+      applyInputs();
+    }
+    function renderSubsList() {
+      const picked = subsPicked || (profile && profile.subsCutText ? profile.subsCutText.split('、').map(x => x.trim()) : []);
+      $('pfSubsList').innerHTML = subsInfo.list.length ? subsInfo.list.map((x, i) => `<label><input type="checkbox" data-sub="${i}" ${picked.includes(x.name) ? 'checked' : ''} /> ${esc(x.name)}<span class="amt">${fmt(x.avg)}</span></label>`).join('') : '<span style="font-size:12px;color:var(--muted)">卡費表沒有讀到訂閱項目</span>';
+    }
+    function pickedSubs() { return [...document.querySelectorAll('#pfSubsList [data-sub]')].filter(c => c.checked).map(c => subsInfo.list[+c.dataset.sub]); }
+    // 把欄位上的值套到計算（不必先存）
+    function applyInputs() {
+      const v = id => parseFloat($(id).value) || 0;
+      D.efTarget = v('pfEfTarget'); D.efLock = v('pfEfLock'); D.pchome = v('pfPchome'); D.gemini = v('pfGemini');
+      if (D.subs27net) D.subs27 = D.subs27net.map((x, m) => x + (m < 11 ? D.gemini : 0));
+      const ps = pickedSubs();
+      SUBS_CUT.amount = ps.reduce((t, x) => t + x.avg, 0);
+      SUBS_CUT.text = ps.map(x => `${x.name} ${fmt(x.avg)}`).join('＋');
+      $('pfSubsSum').textContent = ps.length ? `勾了 ${ps.length} 項，每月最多可省 ${fmt(SUBS_CUT.amount)}` : '沒有勾：一鍵配預算不會停任何訂閱';
+    }
+    function applyProfile(p) { profile = p || null; }
     function saveProfile() {
       const cfg = cfgOf(); if (!cfg) return openCfg();
-      const args = { gross1: 0, net1: 0 }; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; }); args.subsCutText = $('pfSubsText').value;
+      const args = { gross1: 0, net1: 0 }; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; });
+      const ps = pickedSubs();
+      args.subsCutAmt = ps.reduce((t, x) => t + x.avg, 0); args.subsCutText = ps.map(x => x.name).join('、');
       $('pfSave').disabled = true; $('pfMsg').textContent = '儲存中…';
       callApi(cfg, 'carProfile', args)
-        .then(p => { applyProfile(p); $('pfMsg').textContent = '已儲存，所有裝置都會用這組。'; return loadData(true); })
+        .then(p => { applyProfile(p); subsPicked = null; $('pfMsg').textContent = '已儲存，所有裝置都會用這組。'; return loadData(true); })
         .catch(e => { $('pfMsg').textContent = '儲存失敗：' + (e && e.message ? e.message : e); })
         .finally(() => { $('pfSave').disabled = false; });
     }
 
     function useData(data, mode) {
-      if (data.profile) applyProfile(data.profile);
+      applyProfile(data.profile);
+      subsInfo = parseSubs(data.subs);
+      D.gemini = profile && profile.gemini > 0 ? profile.gemini : subsInfo.gemini;   // 解析訂閱列要用
       const months = (data.months || []).filter(x => x.values.some(r => r && r[0]));
       if (!months.length) throw new Error('2026 年 7 月以後的月表沒有記帳資料');
       const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, months });
       setData(parsed.nd, parsed.sh, parsed.cats);
-      if (!profile) { D.efTarget = D.efTargetSheet; D.efLock = D.efLock27; }
+      fillProfileInputs();
       if (!state.livInit) {   // 第一次拿到資料：生活費預設「照 2026 實際」
         state.livInit = true;
         const pn = presetNow();
@@ -3378,6 +3442,9 @@
       $('srcLoad').addEventListener('click', () => loadData(true));
       $('srcCfg').addEventListener('click', openCfg);
       $('pfSave').addEventListener('click', saveProfile);
+      ['pfEfTarget', 'pfEfLock', 'pfPchome', 'pfGemini'].forEach(id => $(id).addEventListener('change', () => { const t = document.querySelector(`.pf-src[data-for="${id}"]`); if (t) t.textContent = ''; applyInputs(); render(); }));
+      ['gross2', 'net2'].forEach(id => $(id).addEventListener('change', () => { const t = document.querySelector(`.pf-src[data-for="${id}"]`); if (t) t.textContent = ''; }));
+      $('pfSubsList').addEventListener('change', () => { subsPicked = pickedSubs().map(x => x.name); applyInputs(); render(); });
       $('cfgCancel').addEventListener('click', () => $('cfgDlg').close());
       $('cfgForm').addEventListener('submit', e => {
         e.preventDefault();

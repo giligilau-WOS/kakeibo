@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.03-0900';
+const BACKEND_VERSION = '2026.12.03-1500';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2342,7 +2342,8 @@ function lifePay_(a) {
 // 收入等不在試算表裡的個人參數存在 Script Properties「CAR_PROFILE」（repo 是公開的，不能寫在程式裡）。
 const CAR_RANGES_2027 = {
   total: ['總表', 'A1:O60'], income: ['收入', 'A1:O15'],
-  yongfeng: ['永豐銀行準備金定期定額', 'A1:O70'], march: ['2027年3月', 'A6:H8']
+  yongfeng: ['永豐銀行準備金定期定額', 'A1:O70'], march: ['2027年3月', 'A6:H8'],
+  subs: ['卡費', 'A1:N20']   // 固定訂閱區（購車頁勾選可停的訂閱）
 };
 const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale'];
 function carTrim_(rows) {                    // 去掉尾端整列空白，減少回傳量

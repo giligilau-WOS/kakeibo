@@ -23,7 +23,8 @@ test('carData 只讀：呼叫前後兩本試算表一格不差，Script Properti
     assert.equal(snap(wb.book), s27);
     assert.equal(snap(w26.book), s26);
     assert.equal(JSON.stringify([...g.props]), props);
-    assert.ok(Array.isArray(d.total) && Array.isArray(d.income) && Array.isArray(d.yongfeng) && Array.isArray(d.march));
+    assert.ok(Array.isArray(d.total) && Array.isArray(d.income) && Array.isArray(d.yongfeng) && Array.isArray(d.march) && Array.isArray(d.subs));
+    assert.ok(d.subs.some(r => String(r[0]).startsWith('① 聯邦固定數位訂閱小計')), '要讀到卡費表的訂閱區');
     assert.equal(d.profile, null);
   }
 });
