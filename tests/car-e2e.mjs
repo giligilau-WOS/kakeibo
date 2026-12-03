@@ -125,6 +125,10 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { ok, dup };
     });
     expect(t.ok && t.dup === 0, '逐月明細：緊急預備金獨立一區、月底水位＝上月＋本月進出、舊的三列沒有重複');
+    const lbl = async on => { await r.pg.evaluate(v => { const m = document.getElementById('incMode'); m.value = 's2'; const c = document.getElementById('meritRetro'); c.checked = v; c.dispatchEvent(new Event('change')); m.dispatchEvent(new Event('change')); }, on); await r.pg.waitForTimeout(150); return r.pg.evaluate(() => [...document.querySelectorAll('#detailTable tr')].map(tr => tr.cells[0].textContent).find(t => t.startsWith('4% 補發')) || ''); };
+    const off = await lbl(false), on = await lbl(true);
+    await r.pg.evaluate(() => { const c = document.getElementById('meritRetro'); c.checked = false; c.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+    expect(/1 月起薪資差額/.test(off) && !/考績/.test(off) && /考績差額/.test(on), '逐月明細：4% 補發的列名跟著「含考績差額」開關');
   }
   {
     const sim = mode => r.pg.evaluate(m => { const p = Object.assign(read(), { incMode: m }); const x = simulate(p, 'CQ373'); return { feb: x.rows[1].toEtf, retroM: x.rows.findIndex(z => z.retro), retro: x.rows.reduce((t, z) => t + z.retro, 0), pay: x.rows.map(z => z.pay), etf33: x.rows[83].etf, bad: runVerify().filter(v => v.level === 'bad').map(v => v.name) }; }, mode);
@@ -165,12 +169,15 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       let lb = Math.max(0, x.rows[83].loanBal), rest = 0, k = 0; while (lb > 0.5 && k < 12) { const it = lb * read().rate / 12; rest += it; lb -= Math.min(lb, x.paymentNow - it); k++; }
       const d27 = x.rows.filter(z => z.y === 2027 && z.draw > 0.5 && z.m > 2);
       return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
+        livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)}`) && html.includes(`一天約 ${f(livingOf(x, 2028).normal / 30)} 元`),
+        janOk: [1, 2, 3, 4, 5, 6].every(y => { const jan = x.rows[y * 12]; if (!(jan.draw > 0.5)) return true; const line = html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || ''; return line.includes(x.rows[y * 12 - 1].draw > 0.5 ? '延續上一季動用' : '單月動用'); }),
         d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /009816 以年化/.test(html), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
     expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；每年時程、備用金循環、生活費實際與平均、可動用最低點都和試算一致');
     expect(rp.stress, '樂觀時壓力測試多一欄「4% 沒通過」');
     expect(rp.intOk && rp.d27Ok && rp.etfNote && rp.titheS2, '報告：84 期完整利息、2027 秋冬動用寫進時程、009816 估算方式、樂觀時註明加薪奉獻');
+    expect(rp.livOk && rp.janOk, '報告：可貸額度與每天可用都用含加薪奉獻的一般月份；1 月動用依前一年 12 月判斷「延續上一季／單月」');
     await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
     await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
     const s1 = await r.pg.evaluate(() => document.getElementById('rpBody').innerText);

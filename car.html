@@ -2286,7 +2286,7 @@
       h += line('薪資實領（含優存）', x => x.pay, { src: p.incMode === 'sheet' ? '收入表第 3 列' : (p.incMode === 's2' ? '第二階段 +4%' : '第一階段加給 +4,000') });
       h += line('年終＋考績', x => x.bonus, { hideZero: true, src: p.incMode === 'sheet' ? '收入表第 4、5 列' : `照試算表 ${D.bonusM + 1} 月，考績${p.merit === 2 ? '甲' : '乙'}等` });
       h += line('加給補發（當 1 月期初）', x => x.backpay, { hideZero: true, src: '115/7～12 補發' });
-      h += line('4% 補發（1 月起差額＋考績差額）', x => x.retro, { hideZero: true, src: '樂觀情境' });
+      h += line(p.meritRetro ? '4% 補發（1 月起薪資差額＋115 年度考績差額）' : '4% 補發（1 月起薪資差額）', x => x.retro, { hideZero: true, src: '樂觀情境' });
       h += line('國旅卡核銷', x => x.travel, { hideZero: true, src: '收入表第 6 列' });
       h += line('上年度結餘', x => x.init, { hideZero: true, src: '收入表第 9 列' });
       h += line('收入合計（不含永豐回補）', x => x.inc, { tot: true });
@@ -2494,6 +2494,7 @@
       const S = state.report; if (!S) return;
       const { p, car, h, r, tiers, plan } = S;
       const pd = p.dest === 'paydown' && r.lumpUse && r.lumpUse.toLoan > 0;
+      const lv = livingOf(r, 2028), lvTxt = `一般月份實際 ${fmt(lv.normal)}${lv.tithe ? `，含加薪奉獻 ${fmt(lv.tithe)}` : ''}`;   // 可貸額度、每天可用都用同一個口徑
       const d = S.at, stamp = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
       $('rpTitle').textContent = `購車方案報告：${car.id} ${car.name}`;
       const vf = runVerify(), vbad = vf.filter(x => x.level === 'bad').length;
@@ -2507,7 +2508,7 @@
         <dt>車型</dt><dd>${car.id} ${car.name}（${car.cert}${car.adas ? '，Level 2 ADAS' : ''}），定價 ${wan(car.price)}</dd>
         <dt>辦到好總價</dt><dd><b>${wan(r.principal0)}</b>（定價＋辦到好淨加 ${wan(p.addon)}：配件、首年保險、領牌規費，扣空車折讓）</dd>
         <dt>向土銀申請</dt><dd><b>${wan(r.principal0)}</b>，7 年 84 期，全額貸款（不付頭期款）｜${fit}</dd>
-        <dt>能貸多少</dt><dd>照報告的生活費（一般月份 ${fmt(p.regular + p.irregular)}）：每月還剩 2,000 可貸 ${tiers.comfort == null ? '—' : wan(tiers.comfort)}｜還剩 1,000（建議）${tiers.opt == null ? '—' : wan(tiers.opt)}｜剛好打平（極限）${tiers.max == null ? '—' : wan(tiers.max)}</dd>
+        <dt>能貸多少</dt><dd>照報告的生活費（${lvTxt}）：每月還剩 2,000 可貸 ${tiers.comfort == null ? '—' : wan(tiers.comfort)}｜還剩 1,000（建議）${tiers.opt == null ? '—' : wan(tiers.opt)}｜剛好打平（極限）${tiers.max == null ? '—' : wan(tiers.max)}</dd>
         <dt>每月養車</dt><dd>貸款 ${fmt(r.payment0)}＋新增稅險 ${fmt(p.taxIns)}＝<b>${fmt(r.payment0 + p.taxIns)}</b>${pd ? `；${p.lumpMonth} 月還本後降為 <b>${fmt(r.paymentNow + p.taxIns)}</b>` : ''}</dd>
         <dt>84 期總利息</dt><dd>約 ${fmt(r.interestAll)}${r.interestAll - r.interestTotal > 0.5 ? `（其中 ${fmt(r.interestAll - r.interestTotal)} 在 2034 年最後幾期）` : ''}</dd>
         <dt>貸款費用</dt><dd>開辦費等 ${fmt(p.loanFee)}（起貸月付）${p.dest === 'paydown' ? `；提前還本違約金 ${p.prepayPct}%＝${fmt(r.rows.reduce((t, x) => t + x.penalty, 0))}` : ''}</dd>
@@ -2520,12 +2521,12 @@
           Object.keys(BUDGET27).map(k => `<tr><td>${k}</td><td class="num">${fmt(BUDGET27[k])}</td><td class="num"><b>${fmt(plan.cats[k])}</b></td><td class="num ${plan.cats[k] < BUDGET27[k] ? 'neg' : ''}">${plan.cats[k] === BUDGET27[k] ? '—' : fmt(plan.cats[k] - BUDGET27[k])}</td></tr>`).join('') +
           `<tr><td>生活備用信封</td><td class="num">0</td><td class="num"><b>${fmt(plan.life)}</b></td><td class="num pos">+${fmt(plan.life)}</td></tr>` +
           `<tr class="tot"><td>合計</td><td class="num">${fmt(D.baseMonth)}</td><td class="num"><b>${fmt(plan.total)}</b></td><td class="num neg">${fmt(plan.total - D.baseMonth)}</td></tr></table></div>` +
-          `<p>一天約 ${fmt(plan.total / 30)} 元。${plan.subsCut ? `固定訂閱每月少 ${fmt(plan.subsCut)}（${SUBS_CUT.text}）。` : ''}2 月春節、7～8 月暑假的加碼照試算表。</p>`;
+          `<p>${lv.tithe ? `表上是預算科目；加上加薪奉獻 ${fmt(lv.tithe)} 後，一般月份實際 ${fmt(lv.normal)}，` : ''}一天約 ${fmt(lv.normal / 30)} 元。${plan.subsCut ? `固定訂閱每月少 ${fmt(plan.subsCut)}（${SUBS_CUT.text}）。` : ''}2 月春節、7～8 月暑假的加碼照試算表。</p>`;
       } else {
-        b += `<p>規律花費 ${fmt(p.regular)}＋生活備用 ${fmt(p.lifeEnv)}＋其他不規則 ${fmt(p.optIrr)}＝一般月份 <b>${fmt(p.regular + p.irregular)}</b>（一天約 ${fmt((p.regular + p.irregular) / 30)} 元）。${p.subsCut ? `固定訂閱每月少 ${fmt(p.subsCut)}。` : ''}</p>`;
+        b += `<p>規律花費 ${fmt(p.regular)}＋生活備用 ${fmt(p.lifeEnv)}＋其他不規則 ${fmt(p.optIrr)}＝一般月份 <b>${fmt(p.regular + p.irregular)}</b>${lv.tithe ? `，加上加薪奉獻 ${fmt(lv.tithe)} 實際 <b>${fmt(lv.normal)}</b>` : ''}（一天約 ${fmt(lv.normal / 30)} 元）。${p.subsCut ? `固定訂閱每月少 ${fmt(p.subsCut)}。` : ''}</p>`;
       }
 
-      const efCy = efCycle(r), lv = livingOf(r, 2028);
+      const efCy = efCycle(r);
       b += `<p>照這個預算，一般月份實際是 <b>${fmt(lv.normal)}</b>${lv.tithe ? `（含加薪奉獻 ${fmt(lv.tithe)}）` : ''}，含春節、暑假加碼的全年平均每月 <b>${fmt(lv.avg)}</b>。</p>`;
       b += `<h3>四、財務檢核</h3><dl class="kv">
         <dt>穩定年度每月剩</dt><dd>${fmt(h.spare)}（2028 年起的全年平均，${incTxt(p)}）</dd>
@@ -2539,7 +2540,7 @@
       const tl = [
         ['2026/12', '加給補發入帳：抽奉獻、還台銀 B 帳戶借款，剩下轉進永豐；年底控制開銷，確認台銀轉出稅保本金；請車商與中古車商估大白'],
         ['2027/1', `1/27 年終入帳（試算表記在 2 月）；確認第二階段調薪是否通過；向業代下訂 ${car.id}（訂作車）；家計簿建立生活備用信封、照新預算調整各月科目`],
-        [`2027/${D.bonusM + 1}`, `年終＋考績 ${fmt(r.rows[D.bonusM].bonus)}：存緊急備用金 ${fmt(r.rows[D.bonusM].lock)}${r.rows[D.bonusM].toEtf ? `、轉 009816 ${fmt(r.rows[D.bonusM].toEtf)}` : ''}，其餘轉進永豐日常平衡金；春節照預算`],
+        [`2027/${D.bonusM + 1}`, `年終＋考績 ${fmt(r.rows[D.bonusM].bonus)}：存緊急備用金 ${fmt(r.rows[D.bonusM].lock)}${r.rows[D.bonusM].toEtf ? `、轉入 009816：${fmt(r.rows[D.bonusM].toEtf)}` : ''}，其餘轉進永豐日常平衡金；春節照預算`],
         [`2027/${p.startMonth}`, `交車，土銀貼心相貸撥款 ${wan(r.principal0)}，第一期貸款月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns)}）；永豐平滑中心加入新車稅險`],
         [`2027/${p.lumpMonth}`, `退稅與大白款 ${fmt(r.lump.total)} 入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}` + (pd ? `、提前還本 ${fmt(r.lumpUse.toLoan)}（貸款月付降為 ${fmt(r.paymentNow)}，含稅險 ${fmt(r.paymentNow + p.taxIns)}）` : '')],
       ];
@@ -2550,11 +2551,11 @@
         const parts = [`年終＋考績 ${fmt(bm.bonus)}`];
         if (bm.lock) parts.push(`存緊急備用金 ${fmt(bm.lock)}`);
         if (bm.extraEF) parts.push(`多的錢補備用金 ${fmt(bm.extraEF)}`);
-        if (bm.toEtf) parts.push(`備用金已到目標，多的錢轉 009816 ${fmt(bm.toEtf)}`);
+        if (bm.toEtf) parts.push(`備用金已到目標，多的錢轉入 009816：${fmt(bm.toEtf)}`);
         parts.push(`備用金 ${fmt(bm.ef)}（${D.efTarget ? Math.floor(bm.ef / D.efTarget * 100) : 0}%）`);
         const early = dr.filter(x => x.m - 1 <= D.bonusM), late = dr.filter(x => x.m - 1 > D.bonusM), sumD = a => fmt(a.reduce((t, x) => t + x.draw, 0));
         const used = [];
-        if (early.length) used.push(`${mRange(early[0].m, early[early.length - 1].m)}延續上一季動用 ${sumD(early)}`);
+        if (early.length) { const prevDec = r.rows[y * 12 - 1]; used.push(`${mRange(early[0].m, early[early.length - 1].m)}${prevDec && prevDec.draw > 0.5 ? '延續上一季動用' : '單月動用'} ${sumD(early)}`); }
         if (late.length) used.push(`${mRange(late[0].m, late[late.length - 1].m)}動用備用金 ${sumD(late)}`);
         tl.push([`${2027 + y}/${D.bonusM + 1}`, parts.join('、') + (used.length ? '；' + used.join('；') : '；全年不動用備用金')]);
       }
