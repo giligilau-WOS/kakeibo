@@ -115,15 +115,15 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const t = await r.pg.evaluate(() => {
       const rows = [...document.querySelectorAll('#detailTable tr')].map(tr => [...tr.cells].map(c => c.textContent.trim()));
       const n = v => v === '—' || v === '' ? 0 : Number(v.replace(/[,%]/g, ''));
-      const head = rows.findIndex(x => /^緊急預備金（目標/.test(x[0]));
+      const head = rows.findIndex(x => /^永豐緊急備用金（第一層/.test(x[0]));
       const get = name => rows.slice(head).find(x => x[0].startsWith(name));
-      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '郵局優存每月存入', '動用永豐備用金補日常', '動用郵局優存補日常'].map(get).filter(Boolean);
+      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
       let ok = head >= 0 && !!lv && !!get('達成率');
       const ef = state.lastR.rows.filter(x => x.y === 2027);
       for (let m = 0; m < 12 && ok; m++) {
-        const prev = m ? n(lv[m]) : D.postOpen;   // 2027 年從郵局優存期初開始
+        const prev = m ? n(lv[m]) : 0;   // 永豐 2027 年從 0 開始
         const move = flows.reduce((t, f) => t + n(f[m + 1]), 0);
-        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef) && n(get('其中郵局優存')[m + 1]) === Math.round(ef[m].postBal) && Math.abs(ef[m].ef - ef[m].efY - ef[m].postBal) < 0.5;
+        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef) && n(get('郵局公教優存累計')[m + 1]) === Math.round(ef[m].postBal) && n(get('廣義緊急預備金')[m + 1]) === Math.round(ef[m].ef + ef[m].postBal);
       }
       const dup = rows.filter(x => /存入緊急備用金|退稅／賣車款補進備用金|動用備用金補日常|緊急預備金（永豐定存）/.test(x[0])).length;
       return { ok, dup };
@@ -175,7 +175,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
         livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)}`) && html.includes(`一天約 ${f(livingOf(x, 2028).normal / 30)} 元`),
         janOk: [1, 2, 3, 4, 5, 6].every(y => { const jan = x.rows[y * 12]; if (!(jan.draw > 0.5)) return true; const line = html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || ''; return line.includes(x.rows[y * 12 - 1].draw > 0.5 ? '延續上一季動用' : '單月動用'); }),
-        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /009816 與 0050 市值（年化/.test(html), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('b').textContent) && n(el.querySelector('b').textContent) === x.net2033 && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
     expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；每年時程、備用金循環、生活費實際與平均、可動用最低點都和試算一致');
@@ -241,7 +241,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         bal: Math.abs(xb.rows[i].bal - (x0.rows[i].bal - A)) < 0.5 && Math.abs(xb.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xb.rows[i].toEtf - x0.rows[i].toEtf === A && xb.rows[i].lumpEtf === A,
         ext: Math.abs(xe.rows[i].bal - x0.rows[i].bal) < 0.5 && Math.abs(xe.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xe.rows[i].extEtf === A && !xe.rows[i].toEtf === !x0.rows[i].toEtf,
         crash: x0.rows[36].etf > 0 ? Math.abs(xc.rows[36].etf - x0.rows[36].etf * 0.7) < 1 && Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1 : Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1,
-        net: Math.abs(x0.net2033 - (L.bal + L.ef + L.etf + L.e0050 + x0.residual - Math.max(0, L.loanBal))) < 0.5,
+        net: x0.net2033 === [L.bal, L.ef, L.postBal, L.etf, L.e0050, x0.residual, -Math.max(0, L.loanBal)].reduce((t, v) => t + Math.round(v), 0),
         adv: adv.length === 7 && fd(xa) >= fd(x0) && (a1.max === 0 || fd(xo) < fd(x0) || fd(x0) === 999 && fd(xo) < 999)
       };
     });
@@ -264,27 +264,43 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.click('#rpClose');
     await r.pg.evaluate(() => { localStorage.removeItem('kakeiboCarLumps'); loadLumps(); renderLumps(); render(); });
   }
-  { // 郵局優存算進緊急預備金：目標合計、每月只加定額、動用順序、年終前一個月不動用、補不回去
+  { // 郵局優存：只進不出（不補日常赤字）、合計超過目標時郵局多的整千轉 009816、做法 B 合併上限
     const q = await r.pg.evaluate(() => {
-      const base = Object.assign(read(), { etfYearly: false, etfLumps: [] });
-      const x = simulate(base, 'CQ373').rows, hi = simulate(Object.assign({}, base, { regular: base.regular + 30000 }), 'CQ373').rows;
-      const pre = D.bonusM === 0 ? 12 : D.bonusM;
-      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postDraw)) < 0.5);
-      const capped = x.filter(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock - 0.5);
+      const base = Object.assign(read(), { etfYearly: false, etfLumps: [], efMerge: false, postToEtf: true });
+      const sim = o => simulate(Object.assign({}, base, o), 'CQ373').rows;
+      const x = sim({}), hi = sim({ regular: base.regular + 30000 }), off = sim({ postToEtf: false });
+      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postEtf)) < 0.5);
+      // 做法 B：目標調低到郵局很快就超過，才看得到「補到目標－郵局」與郵局轉出
+      const T0 = D.efTarget; D.efTarget = 60000;
+      const bA = sim({}), bB = sim({ efMerge: true }), bAoff = sim({ postToEtf: false }), bBlump = simulate(Object.assign({}, base, { efMerge: true, fillEF: true }), 'CQ373');
+      D.efTarget = T0;
+      const li = bBlump.rows.findIndex(z => z.lumpEF > 0);
       return {
-        sum: x.every(z => Math.abs(z.ef - z.efY - z.postBal) < 0.5) && step(x) && step(hi) && x[11].postBal === D.postEnd27[11],
-        cap: capped.every(z => Math.abs(z.ef - D.efTarget) < 0.5) && x.filter(z => z.i >= 12 && z.lock > 0.5).every(z => z.ef <= D.efTarget + 0.5),
-        used: hi.some(z => z.postDraw > 0.5), order: hi.every(z => !(z.postDraw > 0.5) || z.efY < 0.5), pre: hi.every(z => !(z.postDraw > 0.5) || z.m !== pre),
-        last: hi.every(z => !(z.bal < -0.5 && z.i > 0 && z.m !== pre) || z.postBal < 0.5),
-        verify: runVerify().filter(v => /郵局優存|動用順序|年終入帳前一個月/.test(v.name)).map(v => v.level)
+        noDraw: step(x) && step(hi) && hi.some(z => z.draw > 0.5) && hi.some(z => z.bal < -0.5 && z.i > 0) && hi.every(z => !(z.bal < -0.5 && z.i > 0) || z.ef < 0.5),
+        y27: x[11].postBal + x.slice(0, 12).reduce((t, z) => t + z.postEtf, 0) === D.postEnd27[11],
+        under: x.every(z => z.postEtf === 0 || z.ef + z.postBal + z.postEtf > T0) && off.every(z => z.postEtf === 0) && off.every((z, i) => z.postBal === D.postOpen + D.post * (i + 1)),
+        over: [x, bA, bB].every(rows => rows.every(z => z.postEtf % 1000 === 0 && (z.postEtf === 0 || z.ef + z.postBal >= (rows === x ? T0 : 60000) - 0.5))) && bA.some(z => z.postEtf > 0) && bB.some(z => z.postEtf > 0) && bA.every((z, i) => z.ef === bAoff[i].ef && z.bal === bAoff[i].bal),
+        etfUp: bA.some(z => z.postEtf > 0) && sim({}).at(-1).etf >= off.at(-1).etf,
+        mergeCap: bB.filter(z => z.i >= 12 && z.m === D.bonusM + 1).every(z => Math.abs(z.lock - Math.min(D.efLock, Math.max(0, 60000 - (z.postBal + z.postEtf) - bB[z.i - 1].ef))) < 0.5) && bB.some(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock) && bB.reduce((t, z) => t + z.lock, 0) < bA.reduce((t, z) => t + z.lock, 0),
+        lumpCap: li > 0 && Math.abs(bBlump.rows[li].lumpEF - Math.min(bBlump.lump.total, Math.max(0, 60000 - (bBlump.rows[li].postBal + bBlump.rows[li].postEtf) - bBlump.rows[li - 1].ef))) < 0.5,
+        verify: runVerify().filter(v => /郵局優存/.test(v.name)).map(v => v.level)
       };
     });
-    expect(q.sum, '郵局優存：預備金＝永豐＋優存，優存每月只加定額存入、動用後補不回去，2027 年底和試算表一致');
-    expect(q.cap, '郵局優存：2028 起年終只鎖到「目標－優存」，鎖完合計不超過目標');
-    expect(q.used && q.order && q.pre && q.last, '郵局優存：永豐用完才動用、年終入帳前一個月不動用、優存還有錢就不借信封');
-    expect(q.verify.length === 3 && q.verify.every(l => l === 'ok'), '帳目核對：優存年底餘額、動用順序、年終前不動用三項都通過');
-    const yt = await r.pg.evaluate(() => document.getElementById('yearTable').innerText);
-    expect(/緊急預備金（永豐＋優存）/.test(yt) && /其中郵局優存/.test(yt), '年底結算表列出預備金合計與其中郵局優存');
+    expect(q.noDraw, '郵局優存：日常赤字只動用永豐、永豐用完借信封，郵局只加每月存入、不被扣減');
+    expect(q.under && q.y27, '郵局優存：合計沒超過目標時不轉 009816；關掉開關就一直累積；2027 年底和試算表一致');
+    expect(q.over && q.etfUp, '郵局優存：合計超過目標時郵局多的整千轉 009816，轉完合計不低於目標、永豐不被清空');
+    expect(q.mergeCap && q.lumpCap, '做法 B：年終與退稅只把永豐補到「目標－郵局優存」');
+    expect(q.verify.length === 2 && q.verify.every(l => l === 'ok'), '帳目核對：郵局優存只進不出、2027 年底餘額都通過');
+    await r.pg.click('#tabbtn-trend');
+    const yt = await r.pg.evaluate(() => ({ t: document.getElementById('yearTable').innerText, cal: document.querySelector('#cal .mcell').innerText }));
+    expect(/永豐緊急備用金/.test(yt.t) && /郵局公教優存累計/.test(yt.t) && /廣義緊急預備金（永豐＋郵局）/.test(yt.t) && /永豐 .*含郵局/.test(yt.cal), '年底結算表與月曆：永豐、郵局累計、廣義緊急預備金分開列');
+    // 做法 B 開關：目前設定與報告標註、報告提醒永豐變薄
+    await r.pg.evaluate(() => { document.getElementById('efMerge').checked = true; document.getElementById('efMerge').dispatchEvent(new Event('change', { bubbles: true })); });
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const rb = await r.pg.evaluate(() => ({ t: document.getElementById('rpBody').innerText, merge: read().efMerge }));
+    await r.pg.click('#rpClose');
+    await r.pg.evaluate(() => { document.getElementById('efMerge').checked = false; document.getElementById('efMerge').dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(rb.merge && /備用金做法 B（合併郵局優存）/.test(rb.t) && /做法 B 提醒/.test(rb.t) && /含郵局優存的廣義安全墊/.test(rb.t), '做法 B：目前設定與報告標註開關、提醒永豐單戶變薄；報告列出第一層與廣義安全墊');
   }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
