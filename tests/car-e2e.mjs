@@ -171,7 +171,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
         livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)}`) && html.includes(`一天約 ${f(livingOf(x, 2028).normal / 30)} 元`),
         janOk: [1, 2, 3, 4, 5, 6].every(y => { const jan = x.rows[y * 12]; if (!(jan.draw > 0.5)) return true; const line = html.split('\n').find(l => l.startsWith(`${2027 + y}/${D.bonusM + 1}`)) || ''; return line.includes(x.rows[y * 12 - 1].draw > 0.5 ? '延續上一季動用' : '單月動用'); }),
-        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /009816 以年化/.test(html), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /009816 與 0050 市值（年化/.test(html), titheS2: /含加薪奉獻/.test(html), cyc: html.includes(efCycle(x).text), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
     expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；每年時程、備用金循環、生活費實際與平均、可動用最低點都和試算一致');
@@ -220,6 +220,45 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const rs = await r.pg.evaluate(() => { const p = read(); return { liv: p.regular + p.irregular === D.baseMonth, sm: p.startMonth === 3, yeti: p.yetiMode === 'trade', dest: p.dest === 'cash', warn: document.getElementById('yetiWarnCars').hidden, src: livSource(p) }; });
     expect(w.cars && w.flow && rp.set && rp.warn && rp.flow && rp.ef && !rp.stale, '大白賣車商 0 元時挑車頁與報告都警告；報告列出目前設定、真實現金流、依試算的備用金提醒');
     expect(rs.liv && rs.sm && rs.yeti && rs.dest && rs.warn && rs.src === '照 2027 預算', '恢復預設：2027 預算、3 月交車、大白報廢、留現金');
+  }
+  {
+    // 一次投入 009816：日常平衡金來源扣現金、看板外只加市值；大跌情境；淨值含 0050；建議上限不會讓動用備用金提早
+    const e = await r.pg.evaluate(() => {
+      const base = Object.assign(read(), { etfYearly: false, etfLumps: [] }), i = 12 + D.bonusM, A = 30000, Ag = A * Math.pow(1 + base.etfRate, 1 / 12);   // 投入當月就照月報酬成長
+      const x0 = simulate(base, 'CQ373'), xb = simulate(Object.assign({}, base, { etfLumps: [{ y: 2028, m: D.bonusM + 1, amt: A, src: 'bal' }] }), 'CQ373');
+      const xe = simulate(Object.assign({}, base, { etfLumps: [{ y: 2028, m: D.bonusM + 1, amt: A, src: 'ext' }] }), 'CQ373');
+      const xc = simulate(Object.assign({}, base, { etfCrash: true }), 'CQ373');
+      const L = x0.rows[83];
+      const fd = rr => { const z = rr.rows.find(q => q.draw > 0.5); return z ? z.i : 999; };
+      const adv = lumpAdvice(base, 'CQ373'), a1 = adv[1];
+      const xa = simulate(Object.assign({}, base, { etfLumps: [{ y: a1.y, m: a1.m, amt: a1.max, src: 'bal' }] }), 'CQ373');
+      const xo = simulate(Object.assign({}, base, { etfLumps: [{ y: a1.y, m: a1.m, amt: a1.max + 200000, src: 'bal' }] }), 'CQ373');
+      return {
+        bal: Math.abs(xb.rows[i].bal - (x0.rows[i].bal - A)) < 0.5 && Math.abs(xb.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xb.rows[i].toEtf - x0.rows[i].toEtf === A && xb.rows[i].lumpEtf === A,
+        ext: Math.abs(xe.rows[i].bal - x0.rows[i].bal) < 0.5 && Math.abs(xe.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xe.rows[i].extEtf === A && !xe.rows[i].toEtf === !x0.rows[i].toEtf,
+        crash: x0.rows[36].etf > 0 ? Math.abs(xc.rows[36].etf - x0.rows[36].etf * 0.7) < 1 && Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1 : Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1,
+        net: Math.abs(x0.net2033 - (L.bal + L.ef + L.etf + L.e0050 + x0.residual - Math.max(0, L.loanBal))) < 0.5,
+        adv: adv.length === 7 && fd(xa) >= fd(x0) && (a1.max === 0 || fd(xo) < fd(x0) || fd(x0) === 999 && fd(xo) < 999)
+      };
+    });
+    expect(e.bal && e.ext, '一次投入 009816：日常平衡金來源扣現金、看板外存款只加市值');
+    expect(e.crash && e.net, 'ETF 大跌情境 2030 年市值 ×0.7；2033 淨值含 009816 與 0050');
+    expect(e.adv, '一次投入建議上限：投入上限不會讓動用備用金提早，超過很多就會');
+    // 介面：新增一筆、存在這台裝置、年表與報告都出現 ETF 市值與三種情境
+    await r.pg.click('#openAdvBtn'); await r.pg.waitForTimeout(200);
+    await r.pg.click('#etfLumpAdd');
+    await r.pg.fill('#etfLumpList [data-k="amt"]', '20000'); await r.pg.dispatchEvent('#etfLumpList [data-k="amt"]', 'change');
+    await r.pg.selectOption('#etfLumpList [data-k="src"]', 'ext');
+    const u = await r.pg.evaluate(() => ({ ls: JSON.parse(localStorage.getItem('kakeiboCarLumps') || '[]'), p: read().etfLumps, hint: document.getElementById('etfLumpHint').textContent,
+      yt: document.getElementById('yearTable').innerText }));
+    expect(u.ls.length === 1 && u.ls[0].amt === 20000 && u.ls[0].src === 'ext' && u.p.length === 1 && /建議|上限/.test(u.hint) && /2033\/\d+/.test(u.hint), '一次投入：新增一筆存在這台裝置、帶進試算、顯示每年建議上限');
+    expect(/009816 市值/.test(u.yt) && /0050 累積市值/.test(u.yt) && /總資產/.test(u.yt), '年底結算表列出 009816、0050 市值與總資產');
+    const adv = await r.pg.$('#advDlg, dialog[open]'); if (adv) await r.pg.keyboard.press('Escape');
+    await r.pg.evaluate(() => { const b = document.getElementById('reportBtn') || document.getElementById('cReportBtn'); b.click(); }); await r.pg.waitForTimeout(300);
+    const rt = await r.pg.evaluate(() => document.getElementById('rpBody').innerText); const bmY = await r.pg.evaluate(() => `2028/${D.bonusM + 1}`);
+    expect(/ETF 市值/.test(rt) && /保守 3%/.test(rt) && /基準 7%/.test(rt) && /大跌 30%/.test(rt) && /最急時可以賣/.test(rt) && /看板外存款/.test(rt) && rt.split('\n').some(l => l.startsWith(bmY + '　') && l.includes('一次投入 009816：看板外存款 20,000')), '報告：ETF 三種情境、最吃緊月份可賣的市值、列出一次投入（時程寫在投入那年）');
+    await r.pg.click('#rpClose');
+    await r.pg.evaluate(() => { localStorage.removeItem('kakeiboCarLumps'); loadLumps(); renderLumps(); render(); });
   }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
