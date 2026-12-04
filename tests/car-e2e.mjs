@@ -274,6 +274,28 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(/^壓力與走勢_/.test(tr.x.title) && /2027 年每個月的現金壓力/.test(tr.x.html) && /年底結算/.test(tr.x.html) && restored(tr), '列印壓力與走勢：月曆與年度結算、印完還原');
     await r.pg.evaluate(() => document.documentElement.removeAttribute('data-theme'));
   }
+  { // 壓力月曆：年度可切換、和逐月明細的年度連動、7 年全部、點月份看明細、列印照選擇
+    await r.pg.click('#tabbtn-trend');
+    await r.pg.selectOption('#calYear', '2029'); await r.pg.waitForTimeout(100);
+    const one = await r.pg.evaluate(() => ({ ids: [...document.querySelectorAll('#cal [data-cal-m]')].map(e => +e.dataset.calM), det: document.getElementById('detailYear').value, t: document.getElementById('calTitle').textContent,
+      bal: document.querySelector('#cal [data-cal-m="28"] .mcell-bal').textContent === fmt(state.lastR.rows[28].bal) }));
+    await r.pg.click('#cal [data-cal-m="28"]'); await r.pg.waitForTimeout(100);
+    const ins = await r.pg.evaluate(() => ({ t: document.getElementById('monthInspector').innerText, bal: fmt(state.lastR.rows[28].bal), act: document.querySelector('#cal .mcell.active').dataset.calM }));
+    await r.pg.click('#tabbtn-ledger'); await r.pg.click('#ledgerSubTabs [data-sub="monthly"]');
+    await r.pg.selectOption('#detailYear', '2031'); await r.pg.waitForTimeout(100); await r.pg.click('#tabbtn-trend');
+    const sync = await r.pg.evaluate(() => ({ cy: document.getElementById('calYear').value, act: (document.querySelector('#cal .mcell.active') || {}).dataset?.calM, t: document.getElementById('monthInspector').innerText }));
+    await r.pg.check('#calAll'); await r.pg.waitForTimeout(100);
+    const all = await r.pg.evaluate(() => ({ n: document.querySelectorAll('#cal [data-cal-m]').length, h: [...document.querySelectorAll('#cal .cal-yr')].map(e => e.textContent).join(), t: document.getElementById('calTitle').textContent }));
+    await r.pg.evaluate(() => { window.print = () => { window.__p = document.getElementById('printArea').innerHTML; }; });
+    await r.pg.click('#trPrint'); await r.pg.waitForTimeout(200);
+    const pr = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    expect(one.ids.join() === Array.from({ length: 12 }, (_, i) => 24 + i).join() && one.det === '2029' && /^2029 年每個月的現金壓力/.test(one.t) && one.bal, '壓力月曆：選 2029 顯示那年 12 個月、逐月明細年度跟著變');
+    expect(/2029 年 5 月明細/.test(ins.t) && ins.t.includes(ins.bal) && ins.act === '28', '壓力月曆：點 2029 年 5 月，明細顯示那個月');
+    expect(sync.cy === '2031' && sync.act === '52' && /2031 年 5 月明細/.test(sync.t), '逐月明細改年度時，壓力月曆跟著換年、停在同一個月');
+    expect(all.n === 84 && all.h === '2027 年,2028 年,2029 年,2030 年,2031 年,2032 年,2033 年' && /^2027～2033 年/.test(all.t), '壓力月曆：7 年全部顯示 84 個月、每年有標題');
+    expect((pr.match(/class="cal-grid"/g) || []).length === 7 && /2027～2033 年每個月的現金壓力/.test(pr) && !/點擊月份/.test(pr), '列印壓力與走勢：照畫面印 7 年月曆');
+    await r.pg.uncheck('#calAll'); await r.pg.selectOption('#calYear', '2027'); await r.pg.waitForTimeout(100);
+  }
   await r.pg.click('#openAdvBtn'); await r.pg.fill('#net2', '65000'); await r.pg.click('#pfSave'); await r.pg.waitForTimeout(1000);
   expect(/已儲存/.test(await r.pg.$eval('#pfMsg', e => e.textContent)) && r.calls.filter(c => c.method === 'carProfile').map(c => c.args.net2).join() === '65000', '儲存個人參數：送出改過的值');
   if (r.errs.length) console.log('    errs:', r.errs.slice(0, 3));

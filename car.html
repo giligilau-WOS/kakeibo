@@ -184,6 +184,7 @@
       #printArea.landscape table.detail { font-size: 7.5pt; }
       #printArea.landscape table.detail th, #printArea.landscape table.detail td { padding: 2px 4px; }
       #printArea .cal-grid { grid-template-columns: repeat(4, 1fr) !important; gap: 6px !important; }
+      #printArea .cal-yr { break-after: avoid; }
       #printArea .check label { display: block; margin: 3px 0; }
     }
     .gate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: var(--bg); text-align: center; }
@@ -746,6 +747,8 @@
     .cc-meta div { display: flex; justify-content: space-between; }
 
     /* De-noised 2027 Calendar (Tab 3) */
+    .cal-yr { margin: 18px 0 8px; font-size: 15px; }
+    .cal-yr:first-child { margin-top: 4px; }
     .cal-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1289,9 +1292,19 @@
     <div id="tab-trend" class="panel" role="tabpanel" aria-labelledby="tabbtn-trend" hidden>
       <div style="display:flex;justify-content:flex-end"><button type="button" class="btn sm" id="trPrint">🖨️ 列印／存成 PDF</button></div>
       <section class="card">
-        <h2>2027 年每個月的現金壓力（點擊月份看明細）</h2>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+          <h2 id="calTitle" style="margin:0">2027 年每個月的現金壓力（點擊月份看明細）</h2>
+          <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700">年度
+              <select id="calYear" style="font:inherit;padding:5px 10px;border-radius:8px;border:1px solid var(--line)">
+                <option>2027</option><option>2028</option><option>2029</option><option>2030</option><option>2031</option><option>2032</option><option>2033</option>
+              </select>
+            </label>
+            <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="calAll" /> 7 年全部</label>
+          </span>
+        </div>
         <p class="lead">大字為當月月底日常平衡金。日常不夠時先動用緊急備用金（隔年年終補回）；備用金用完才會借用稅保專款（紅字）。</p>
-        <div class="cal-grid" id="cal"></div>
+        <div id="cal"></div>
         <div class="month-inspector" id="monthInspector"></div>
       </section>
 
@@ -2230,15 +2243,20 @@
       }
 
       // ---- Tab 3: De-noised 2027 Calendar ----
-      $('cal').innerHTML = r.rows.slice(0, 12).map((row, i) => {
+      const calY = +$('calYear').value - 2027, calAll = $('calAll').checked;
+      const calYears = calAll ? [0, 1, 2, 3, 4, 5, 6] : [calY];
+      if (!calYears.includes(Math.floor(state.selectedCalMonth / 12))) state.selectedCalMonth = calY * 12 + state.selectedCalMonth % 12;
+      $('calTitle').textContent = `${calAll ? '2027～2033 年' : 2027 + calY + ' 年'}每個月的現金壓力（點擊月份看明細）`;
+      const calCell = (row, gi) => {
+        const i = gi % 12;
         const drew = row.draw > 0.5;
-        const isBorrow = row.bal < -0.5 && i > 0;
+        const isBorrow = row.bal < -0.5 && gi > 0;
         const cls = isBorrow ? 'red' : (drew || row.bal < 10000) ? 'amber' : 'green';
         const stTxt = isBorrow ? '借用稅保專款' : drew ? '動用預備金' : row.bal < 10000 ? '餘額偏低' : '安全';
 
         let keyEv = '';
         let evCls = '';
-        if (i === 0 && row.bal < 0 && !row.bonus) { keyEv = '年終前先暫借稅保'; evCls = 'warn'; }
+        if (gi === 0 && row.bal < 0 && !row.bonus) { keyEv = '年終前先暫借稅保'; evCls = 'warn'; }
         else if (row.bonus > 0) { keyEv = '💰 年終＋考績入帳'; }
         else if (row.ev.includes('交車起貸')) { keyEv = `🚗 交車起貸 ${fmt(r.payment0)}`; }
         else if (row.ev.includes('退稅／賣車款入帳')) { keyEv = `🎉 入帳 ${wan(r.lump.total)}`; }
@@ -2246,9 +2264,9 @@
         else if (drew) { keyEv = `動用預備金 ${fmt(row.draw)}`; evCls = 'warn'; }
         else if (i === 6) { keyEv = `國旅卡 ${fmt(D.travel)} 入帳`; }
 
-        const isSel = state.selectedCalMonth === i;
+        const isSel = state.selectedCalMonth === gi;
         return `
-          <div class="mcell ${cls} ${isSel ? 'active' : ''}" data-cal-m="${i}" role="button" tabindex="0">
+          <div class="mcell ${cls} ${isSel ? 'active' : ''}" data-cal-m="${gi}" role="button" tabindex="0" aria-label="${row.y} 年 ${i + 1} 月">
             <div class="mcell-top">
               <span class="mcell-mo">${i + 1} 月</span>
               <span class="mcell-st">${stTxt}</span>
@@ -2258,7 +2276,9 @@
             ${keyEv ? `<div class="mcell-event ${evCls}">${keyEv}</div>` : ''}
           </div>
         `;
-      }).join('');
+      };
+      $('cal').innerHTML = calYears.map(y => (calAll ? `<h3 class="cal-yr">${2027 + y} 年</h3>` : '') +
+        `<div class="cal-grid">${r.rows.slice(y * 12, y * 12 + 12).map((row, k) => calCell(row, y * 12 + k)).join('')}</div>`).join('');
 
       renderMonthInspector(r, state.selectedCalMonth);
 
@@ -2301,17 +2321,17 @@
 
     function renderMonthInspector(r, idx) {
       const row = r.rows[idx];
-      const days = new Date(2027, idx + 1, 0).getDate();
+      const days = new Date(row.y, row.m, 0).getDate(), mi = idx % 12;
       $('monthInspector').innerHTML = `
         <div>
-          <b style="font-size:15px">📅 2027 年 ${idx + 1} 月明細</b>
+          <b style="font-size:15px">📅 ${row.y} 年 ${row.m} 月明細</b>
           <span style="color:var(--muted);font-size:12.5px;margin-left:8px">日常預算每天約 ${fmt(row.living / days)} 元</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px" class="num">
           <span>月底平衡金：<b>${fmt(row.bal)}</b></span>
           <span>信封專款：<b>${fmt(row.float)}</b></span>
           <span>永豐活存合計：<b>${fmt(row.total)}</b></span>
-          <span>當月稅保繳出：<b>${fmt(D.bills[idx])}</b>（${D.billNote[idx]}）</span>
+          <span>當月稅保繳出：<b>${fmt(D.bills[mi])}</b>（${D.billNote[mi]}${row.y > 2027 ? '；照 2027 試算表估' : ''}）</span>
         </div>
       `;
     }
@@ -3336,7 +3356,8 @@
           `<ul class="notes">${notes}</ul>`;
       } else {
         const img = c => c ? `<img alt="" src="${c.toBase64Image('image/png', 1)}" />` : '';
-        body = `<h2>2027 年每個月的現金壓力</h2><div class="cal-grid">${$('cal').innerHTML}</div>` +
+        const calT = $('calTitle').textContent.replace(/（點擊月份看明細）$/, '');
+        body = `<h2>${esc(calT)}</h2>${$('cal').innerHTML}` +
           `<div class="pb"><h2>未來 7 年（2027～2033）可動用的錢</h2>${img(chart)}<h3>每年年底，錢放在哪裡</h3>${img(chart2)}` +
           `<div class="callout ${esc($('absorb').className.replace('callout', '').trim())}">${$('absorb').innerHTML}</div>` +
           `<div class="tbl"><table>${$('yearTable').innerHTML}</table></div></div>`;
@@ -3408,7 +3429,9 @@
         render();
       });
 
-      $('detailYear').addEventListener('change', render);
+      $('detailYear').addEventListener('change', () => { $('calYear').value = $('detailYear').value; render(); });
+      $('calYear').addEventListener('change', () => { $('detailYear').value = $('calYear').value; state.selectedCalMonth = (+$('calYear').value - 2027) * 12 + state.selectedCalMonth % 12; render(); });
+      $('calAll').addEventListener('change', render);
 
       // Advanced settings modal
       const advDlg = $('advDlg');
@@ -3479,7 +3502,7 @@
         $('subsCut').value = 0;
         $('lockEF').checked = true;
         $('dca').checked = true;
-        $('detailYear').value = 2027;
+        $('detailYear').value = 2027; $('calYear').value = 2027;
         state.showRec = false;
         $('recCard').hidden = true;
         render();
