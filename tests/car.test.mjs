@@ -25,6 +25,7 @@ test('carData 只讀：呼叫前後兩本試算表一格不差，Script Properti
     assert.equal(JSON.stringify([...g.props]), props);
     assert.ok(Array.isArray(d.total) && Array.isArray(d.income) && Array.isArray(d.yongfeng) && Array.isArray(d.march) && Array.isArray(d.subs));
     assert.ok(d.subs.some(r => String(r[0]).startsWith('① 聯邦固定數位訂閱小計')), '要讀到卡費表的訂閱區');
+    assert.ok(Array.isArray(d.post) && d.post.some(r => String(r[0]).startsWith('(=) 期末累計結餘')), '要讀到郵局優存帳戶的期末結餘');
     assert.equal(d.profile, null);
   }
 });

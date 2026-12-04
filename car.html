@@ -1303,7 +1303,7 @@
             <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="calAll" /> 7 年全部</label>
           </span>
         </div>
-        <p class="lead">大字為當月月底日常平衡金。日常不夠時先動用緊急備用金（隔年年終補回）；備用金用完才會借用稅保專款（紅字）。</p>
+        <p class="lead">大字為當月月底日常平衡金。「預備金」是永豐緊急備用金＋郵局優存。日常不夠時先動用永豐備用金（隔年年終補回），用完再動用郵局優存；兩個都用完才會借用稅保專款（紅字）。</p>
         <div id="cal"></div>
         <div class="month-inspector" id="monthInspector"></div>
       </section>
@@ -1372,7 +1372,7 @@
           <details class="more" style="margin-top:20px">
             <summary>展開檢視：試算表對帳依據與歷史備註</summary>
             <ul class="notes">
-              <li><b>緊急預備金</b>：每年 1 月從年終存入，補到進階設定的目標；退稅和賣車款可以先補。</li>
+              <li><b>緊急預備金</b>：永豐緊急備用金＋郵局公教優存合計。每年年終存進永豐，和優存合計補到進階設定的目標；退稅和賣車款可以先補。優存只能每月定額存入。</li>
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
               <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
@@ -1457,7 +1457,7 @@
         <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 2028 年起，每年 2 月把多的錢先補緊急備用金到目標，滿了再轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
         <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
-          <label class="f-row">緊急備用金目標 <small class="pf-src" data-for="pfEfTarget"></small><input id="pfEfTarget" type="number" step="10000" value="0" /></label>
+          <label class="f-row">緊急預備金目標（永豐＋郵局優存合計） <small class="pf-src" data-for="pfEfTarget"></small><input id="pfEfTarget" type="number" step="10000" value="0" /></label>
           <label class="f-row">每年年終存入備用金（2028 起） <small class="pf-src" data-for="pfEfLock"></small><input id="pfEfLock" type="number" step="1000" value="0" /></label>
           <label class="f-row">PCHOME 分期月付（2028 年 1～3 月結束） <small class="pf-src" data-for="pfPchome"></small><input id="pfPchome" type="number" step="1" value="0" /></label>
           <label class="f-row">Gemini 月費（2028 年起） <small class="pf-src" data-for="pfGemini"></small><input id="pfGemini" type="number" step="1" value="0" /></label>
@@ -1563,7 +1563,7 @@
     const Z12 = () => Array(12).fill(0);
     const D = {
       pay: 0, bonus: 0, travel: 0, init: 0, budget27: Z12(), baseMonth: 0, tw: 0, tax: Z12(), subs27: Z12(),
-      pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
+      pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, postOpen: 0, postEnd27: Z12(), float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
       actual: { 奉獻: 0, 食物: 0, 教育: 0, 油料: 0, 娛樂: 0, 其他: 0 }, actualRegular: 0, actualIrregular: 0, irregularItems: [],
       bonusM: 0, actualLabel: '—', envJan: { open: 0, alloc: 0, pay: 0 }, sheetStatus: '',
       yearEnd27: 0, merit27: 0, yuanta27: Z12(), efTargetSheet: 0
@@ -1640,7 +1640,8 @@
       const startIdx = p.startMonth - 1;
       const lump = lumpOf(p, car);
       const lumpIdx = Math.max(startIdx, p.lumpMonth - 1);
-      let bal = 0, ef = 0, etf = 0, e0050 = 0, carFloat = 0;
+      let bal = 0, ef = 0, postBal = D.postOpen, etf = 0, e0050 = 0, carFloat = 0;   // ef＝永豐緊急備用金；postBal＝郵局公教優存（只能每月定額存入，動用後補不回去）
+      const efNeed = () => Math.max(0, D.efTarget - postBal - ef);   // 緊急預備金目標含優存：永豐只要補到「目標－優存」
       let firstBorrow = null, firstDraw = null, firstBreak = null, drawTotal = 0, minBal = Infinity, minBalIdx = 0;
       const g = Math.pow(1 + p.etfRate, 1 / 12) - 1;
       const rows = [];
@@ -1693,10 +1694,11 @@
           }
         }
         bal += inc - living - fixed - car$;
+        postBal += D.post;
         const net = inc - living - fixed - car$;
-        let lock = 0, lumpCash = 0, lumpEF = 0, draw = 0;
-        if (isBonusM && p.lockEF) {
-          lock = Math.min(y === 0 ? D.efLock27 : D.efLock, Math.max(0, D.efTarget - ef));
+        let lock = 0, lumpCash = 0, lumpEF = 0, draw = 0, postDraw = 0;
+        if (isBonusM && p.lockEF) {   // 2027 照試算表原本的鎖入金額；2028 起只補到「目標－優存」
+          lock = y === 0 ? Math.min(D.efLock27, Math.max(0, D.efTarget - ef)) : Math.min(D.efLock, efNeed());
           ef += lock; bal -= lock;
         }
         let toEtfS = y === 0 ? (D.yuanta27[m] || 0) : 0;   // 2027：試算表元大存入（009816）
@@ -1711,14 +1713,14 @@
         if (sufMin && y >= 1 && isBonusM) {
           const T = Math.max(0, Math.floor((sufMin[i] - moved - (p.etfBuffer || 0)) / 1000) * 1000);
           if (T) {
-            extraEF = Math.min(T, Math.max(0, D.efTarget - ef));
+            extraEF = Math.min(T, efNeed());
             ef += extraEF; etf += T - extraEF; toEtfS += T - extraEF;
             bal -= T; moved += T;
           }
         }
         if (!yeti && i === lumpIdx && lump.total > 0) {
           let L = lump.total, toEF = 0, toLoan = 0, toEtf = 0, toCash = 0;
-          if (p.fillEF) { toEF = Math.min(L, Math.max(0, D.efTarget - ef)); ef += toEF; L -= toEF; }
+          if (p.fillEF) { toEF = Math.min(L, efNeed()); ef += toEF; L -= toEF; }
           if (p.dest === 'paydown') {
             toLoan = Math.min(L, loanBal); loanBal -= toLoan; L -= toLoan;
             payment = pmt(loanBal, mr, N - paid);
@@ -1742,14 +1744,17 @@
         if (bal < 0) {
           const d = Math.min(-bal, ef);
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
+          // 永豐備用金用完，最後一道防線動用郵局優存（補不回去）；年終入帳前一個月只差幾週，照試算表先暫借稅保信封，不動優存
+          const d2 = (m + 1) % 12 === I.bonusM ? 0 : Math.min(Math.max(0, -bal), postBal);
+          if (d2 > 0.5) { postBal -= d2; bal += d2; drawTotal += d2; draw += d2; postDraw = d2; if (firstDraw === null) firstDraw = i; }
         }
         if (bal < -0.5 && i > 0 && firstBorrow === null) firstBorrow = i;
         if (bal + float < -0.5 && firstBreak === null) firstBreak = i;
-        if (i > 0 && bal + ef < minBal) { minBal = bal + ef; minBalIdx = i; }   // 可動用＝日常平衡金＋緊急備用金；稅保信封是已分配的錢，不算
+        if (i > 0 && bal + ef + postBal < minBal) { minBal = bal + ef + postBal; minBalIdx = i; }   // 可動用＝日常平衡金＋緊急預備金（永豐＋優存）；稅保信封是已分配的錢，不算
 
         rows.push({
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
-          bal, ef, etf, e0050, loanBal, lock, ev,
+          bal, ef: ef + postBal, efY: ef, postBal, postDraw, etf, e0050, loanBal, lock, ev,
           pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
           daily, lifeEnv, optIrr, extra, taxIns: car$ - loan$ - fee, fee, penalty,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
@@ -2301,7 +2306,8 @@
       $('yearTable').innerHTML = '<tr><th>年底結算</th>' + ys.map(x => `<th>${x.y} 年</th>`).join('') + '</tr>' +
         '<tr><td>日常平衡金</td>' + ys.map(x => `<td class="num">${fmt(x.bal)}</td>`).join('') + '</tr>' +
         '<tr><td>稅保信封餘額</td>' + ys.map(x => `<td class="num">${fmt(x.float)}</td>`).join('') + '</tr>' +
-        '<tr><td>緊急預備金</td>' + ys.map(x => `<td class="num">${fmt(x.ef)}</td>`).join('') + '</tr>' +
+        '<tr><td>緊急預備金（永豐＋優存）</td>' + ys.map(x => `<td class="num">${fmt(x.ef)}</td>`).join('') + '</tr>' +
+        '<tr><td>　其中郵局優存</td>' + ys.map(x => `<td class="num">${fmt(x.postBal)}</td>`).join('') + '</tr>' +
         '<tr><td>車貸剩餘本金</td>' + ys.map(x => `<td class="num">${fmt(Math.max(0, x.loanBal))}</td>`).join('') + '</tr>' +
         '<tr><td>0050 累積市值</td>' + ys.map(x => `<td class="num">${fmt(x.e0050)}</td>`).join('') + '</tr>' +
         `<tr><td>009816 市值（年化 ${(p.etfRate * 100).toFixed(1)}% 估）</td>` + ys.map(x => `<td class="num">${fmt(x.etf)}</td>`).join('') + '</tr>' +
@@ -2424,13 +2430,17 @@
       h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
 
       // 緊急預備金：存入、動用與水位放在一起，看得出每個月的水位怎麼變來的
-      h += grp(`緊急預備金（目標 ${fmt(D.efTarget)}）`);
+      h += grp(`緊急預備金（目標 ${fmt(D.efTarget)}，含郵局優存）`);
       h += line('年終存入', x => x.lock, { hideZero: true, src: '總表「緊急備用金定存鎖入」' });
       h += line('退稅／賣車款補進', x => x.lumpEF, { hideZero: true });
       h += line('多的錢補入', x => x.extraEF || 0, { hideZero: true, src: '2028 起依選項' });
-      h += line('動用補日常', x => -x.draw, { hideZero: true, neg: true, src: '日常平衡金不夠時' });
-      const prevEf = x => x.i > 0 ? r.rows[x.i - 1].ef : 0;
+      h += line('郵局優存每月存入', x => x.post, { hideZero: true, src: '已列在上面的支出，只能定額存入' });
+      h += line('動用永豐備用金補日常', x => -(x.draw - x.postDraw), { hideZero: true, neg: true, src: '日常平衡金不夠時' });
+      h += line('動用郵局優存補日常', x => -x.postDraw, { hideZero: true, neg: true, src: '永豐備用金用完才動用，補不回去' });
+      const prevEf = x => x.i > 0 ? r.rows[x.i - 1].ef : D.postOpen;
       h += `<tr class="tot"><td>月底水位</td>${rows.map(x => { const down = x.ef < prevEf(x) - 0.5; return `<td class="num"${down ? ' style="color:var(--red);font-weight:800" title="比上個月少 ' + fmt(prevEf(x) - x.ef) + '"' : ''}>${fmt(x.ef)}</td>`; }).join('')}<td></td></tr>`;
+      h += end('　其中永豐備用金', x => x.efY);
+      h += end('　其中郵局優存', x => x.postBal);
       h += `<tr><td>達成率</td>${rows.map(x => { const pc = D.efTarget ? x.ef / D.efTarget * 100 : 0; return `<td class="num"${pc < 99.95 ? ' style="color:var(--amber)"' : ''}>${D.efTarget ? Math.floor(pc) + '%' : '—'}</td>`; }).join('')}<td></td></tr>`;
       h += grp('月底水位');
       h += end('日常平衡金（負數＝借用信封）', x => x.bal, { tot: true });
@@ -2439,7 +2449,7 @@
       if (!r.car || r.car.id !== 'YETI') h += end('車貸餘額', x => Math.max(0, x.loanBal));
       const notes = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
-        '緊急預備金：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入－動用；比上個月少的月份標紅色，達成率不到 100% 標琥珀色。',
+        '緊急預備金＝永豐緊急備用金＋郵局公教優存：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入＋優存每月存入－動用；目標扣掉優存後才是永豐要補的金額。缺錢時先動用永豐，用完才動用優存（優存只能每月定額存入，動用後補不回去）。比上個月少的月份標紅色，達成率不到 100% 標琥珀色。',
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
         p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');
@@ -2644,9 +2654,9 @@
         <dt>每個月的真實現金流</dt><dd>${monthFlow(r, h.spare).text}</dd>
         <dt>7 年內最吃緊時可動用</dt><dd>${fmt(r.minBal)}（${ym(r.rows[r.minBalIdx])}；日常平衡金＋緊急備用金，不含稅保信封；當月備用金 ${fmt(r.rows[r.minBalIdx].ef)}，達成率 ${D.efTarget ? Math.floor(r.rows[r.minBalIdx].ef / D.efTarget * 100) : 0}%）</dd>
         <dt>同月永豐活存（含稅保信封）</dt><dd>${fmt(r.rows[r.minBalIdx].total)}（只供對帳，不是安全墊）</dd>
-        <dt>緊急備用金</dt><dd>${S.efFull ? `${ym(S.efFull)}第一次達到 ${fmt(D.efTarget)}` : `7 年內達不到 ${fmt(D.efTarget)}`}；${efCy.text}。</dd>
+        <dt>緊急預備金</dt><dd>目標 ${fmt(D.efTarget)}＝永豐緊急備用金＋郵局優存；${S.efFull ? `${ym(S.efFull)}第一次達到` : '7 年內達不到'}；${efCy.text}。2033 年底永豐 ${fmt(r.rows[83].efY)}＋優存 ${fmt(r.rows[83].postBal)}${r.rows.some(x => x.postDraw > 0.5) ? `；<b>會動用郵局優存共 ${fmt(r.rows.reduce((t, x) => t + x.postDraw, 0))}（${ym(r.rows.find(x => x.postDraw > 0.5))}起，優存補不回去）</b>` : ''}。</dd>
         <dt>還能吸收的新支出</dt><dd>2028 年起每月 ${S.absorb == null ? '0' : fmt(S.absorb)}（例如學費增加；超過就會吃備用金）</dd>
-        <dt>2033 年底淨值</dt><dd>${fmt(r.net2033)}＝日常平衡金＋緊急備用金＋009816＋車子殘值 ${fmt(r.residual)}（${r.car && r.car.price ? '定價 ' + Math.round(r.residual / r.car.price * 100) + '%' : '估計'}）－車貸餘額＋009816 與 0050 市值（年化 ${(p.etfRate * 100).toFixed(1)}% 估，投資報酬不保證）；不含郵局優存與不動產</dd>
+        <dt>2033 年底淨值</dt><dd>${fmt(r.net2033)}＝日常平衡金＋緊急預備金（含郵局優存）＋車子殘值 ${fmt(r.residual)}（${r.car && r.car.price ? '定價 ' + Math.round(r.residual / r.car.price * 100) + '%' : '估計'}）－車貸餘額＋009816 與 0050 市值（年化 ${(p.etfRate * 100).toFixed(1)}% 估，投資報酬不保證）；不含不動產</dd>
       </dl>`;
       { const etfEnd = q => { const z = simulate(Object.assign({}, p, q), car.id).rows[83]; return z.etf + z.e0050; };
         const tight = r.rows[r.minBalIdx], lumps = (p.etfLumps || []).filter(L => L.amt > 0);
@@ -2791,15 +2801,15 @@
       });
       add('公式', '每月收支：收入 − 日常 − 剛性預留 − 養車 ＝ 當月結餘', worst < 0.5, `84 個月逐月核對，最大誤差 ${worst.toFixed(2)} 元` + (wm && worst >= 0.5 ? `（${ym(wm)}）` : ''));
 
-      let b = 0, e = 0, badB = null, badE = null;
+      let b = 0, e = D.postOpen, badB = null, badE = null;
       rows.forEach(x => {
         b += x.net - x.lock + x.lumpCash + x.draw - x.penalty - (x.toEtf || 0) - (x.extraEF || 0);
-        e += x.lock + x.lumpEF - x.draw + (x.extraEF || 0);
+        e += x.lock + x.lumpEF - x.draw + (x.extraEF || 0) + x.post;
         if (!badB && !near(b, x.bal)) badB = x;
         if (!badE && !near(e, x.ef)) badE = x;
       });
       add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 − 多的錢補備用金或轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
-      add('公式', '緊急備用金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 ＋ 多的錢補入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
+      add('公式', '緊急預備金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 ＋ 多的錢補入 ＋ 優存存入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
 
       if (carId !== 'YETI') {
         const mr = p.rate / 12, P0 = r.principal0, pay0 = P0 * mr / (1 - Math.pow(1 + mr, -84));
@@ -2813,8 +2823,16 @@
       const badT = rows.find(x => !near(x.total, x.bal + x.float));
       add('公式', '永豐活存合計＝日常平衡金＋信封裡的錢', !badT, badT ? `${ym(badT)} 不一致` : '84 個月逐月一致');
 
-      const badD = rows.find(x => (x.draw > 0.5 && !near(x.bal, 0, 1) && x.ef > 0.5) || (x.bal < -0.5 && x.ef > 0.5 && x.i > 0));
+      const preM = D.bonusM === 0 ? 12 : D.bonusM;   // 年終入帳前一個月：照試算表先暫借信封，不動優存
+      const badD = rows.find(x => (x.draw > 0.5 && !near(x.bal, 0, 1) && x.efY > 0.5) || (x.bal < -0.5 && x.i > 0 && (x.efY > 0.5 || (x.postBal > 0.5 && x.m !== preM))));
       add('公式', '平衡金不夠時先動用緊急備用金（補到 0 為止），備用金用完才借信封', !badD, badD ? `${ym(badD)} 平衡金 ${fmt(badD.bal)}、備用金還有 ${fmt(badD.ef)}，順序不對` : `${rows.filter(x => x.draw > 0.5).length} 個月動用備用金，${rows.filter(x => x.bal < -0.5 && x.i > 0).length} 個月借信封（都在備用金用完之後）`);
+
+      const badP = rows.find(x => x.postDraw > 0.5 && x.efY > 0.5);
+      const badJ = rows.find(x => x.postDraw > 0.5 && x.m === preM);
+      add('公式', '年終入帳前一個月不動用郵局優存（先暫借稅保信封）', !badJ, badJ ? `${ym(badJ)} 動用了優存` : '一致');
+      add('公式', '動用順序：永豐緊急備用金用完，才動用郵局優存', !badP, badP ? `${ym(badP)} 永豐還有 ${fmt(badP.efY)} 就動用優存` : `${rows.filter(x => x.postDraw > 0.5).length} 個月動用優存（都在永豐備用金用完之後）`);
+      if (!rows.slice(0, 12).some(x => x.postDraw > 0.5))
+        add('試算表', '郵局優存 2027 年底餘額', near(rows[11].postBal, D.postEnd27[11]), `看板 ${fmt(rows[11].postBal)}｜試算表郵局優存帳戶期末累計結餘 ${fmt(D.postEnd27[11])}`);
 
       const E = D.envJan, envJ = E.open + E.alloc - E.pay;
       add('試算表', '信封 1 月：期初＋平攤－繳費＝稅保專款餘額', near(envJ, D.float27[0]), `${fmt(E.open)}＋${fmt(E.alloc)}－${fmt(E.pay)}＝${fmt(envJ)}｜試算表稅保專款餘額 ${fmt(D.float27[0])}`);
@@ -3055,7 +3073,7 @@
     // ===== 從家計簿後端讀試算表（只讀；後端 carData 回傳原始範圍，這裡解析與核對） =====
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '' };
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
-    const NEED_BACKEND = '2026.12.03-1500';
+    const NEED_BACKEND = '2026.12.04-1200';
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -3087,6 +3105,10 @@
       nd.subs27net = t('聯邦卡費');
       nd.subs27 = nd.subs27net.map((v, m) => v + (m < 11 ? D.gemini : 0));
       nd.post = t('【定海神針】郵局')[0];
+      if (R.post) {   // 郵局公教優存：只能每月定額存入，算進緊急預備金目標
+        const pp = q => m12(rowOf(R.post, 0, q, '郵局優存表'), 1);
+        nd.postOpen = pp('上期結餘')[0]; nd.postEnd27 = pp('(=) 期末累計結餘');
+      }
       nd.efLock27 = sum(t('【緊急備用金】永豐'));
       const efLbl = String(rowOf(T, 1, '★ 永豐緊急備用金', '總表')[1]).match(/目標\s*([\d,]+)/);
       nd.efTargetSheet = efLbl ? cellNum(efLbl[1]) : 0;
@@ -3294,7 +3316,8 @@
       D.gemini = profile && profile.gemini > 0 ? profile.gemini : subsInfo.gemini;   // 解析訂閱列要用
       const months = (data.months || []).filter(x => x.values.some(r => r && r[0]));
       if (!months.length) throw new Error('2026 年 7 月以後的月表沒有記帳資料');
-      const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, months });
+      if (!data.post) throw new Error('後端沒有回傳郵局優存帳戶（後端需要更新到 ' + NEED_BACKEND + '）');
+      const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, post: data.post, months });
       setData(parsed.nd, parsed.sh, parsed.cats);
       fillProfileInputs();
       if (!state.livInit) {   // 第一次拿到資料：生活費預設「照 2026 實際」

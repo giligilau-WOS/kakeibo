@@ -173,5 +173,9 @@ export function buildWorkbook2027(g, R) {
   for (let m = 1; m <= 12; m++) { tw.set(7, 1 + m, 25318); tw.set(11, 1 + m, 25318); tw.set(5, 1 + m, 3000); tw.set(14, 1 + m, 0); }
   tw.set(6, 1, '【實際支出明細】').set(7, 1, '房貸').set(10, 1, '【每月標準預扣平攤表】').set(11, 1, '房貸');
   g.props.set('SCHEMA2_2027', '2026-11-01 00:00');
+  // 郵局優存帳戶：版面照真實試算表（第 3 列月份、第 4～7 列結餘與存入），金額虛構
+  const post = book.sheet('郵局優存帳戶');
+  post.set(1, 1, '【某說明】').set(3, 1, '月份').set(4, 1, '上期結餘').set(5, 1, '(+) 本期存入').set(6, 1, '(-) 本期支出').set(7, 1, '(=) 期末累計結餘');
+  for (let m = 1; m <= 12; m++) post.set(3, 1 + m, m + '月').set(4, 1 + m, 1000 * m).set(5, 1 + m, 1000).set(6, 1 + m, 0).set(7, 1 + m, 1000 * (m + 1));
   return { book, yf, inc, top, month: m => book.getSheetByName('2027年' + m + '月') };
 }

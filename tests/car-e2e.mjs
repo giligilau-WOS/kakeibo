@@ -68,7 +68,11 @@ function fixtures(mut = {}) {
     ['   ├─ 影音訂閱甲', ...R12('300')], ['   ├─ 雲端空間乙', ...R12('100')], ['   ├─ Gemini 某方案', ...Array(11).fill('0'), String(GEMINI)],
     ['   ├─ 年繳服務丙', ...Array(9).fill('0'), '1,200', '0', '0'], ['   └─ PCHOME 分期（某期）', '1,500', '1,500', '1,500', ...Array(9).fill('0')],
     ['【自動連動：各月非固定刷卡】']];
-  const map = { '卡費!A1:N20': subs, '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
+  const POST0 = 5000;   // 虛構的郵局優存期初
+  const postT = [['【某說明】'], [], ['月份', ...Array.from({ length: 12 }, (_, i) => `${i + 1}月`), '全年總計'],
+    ['上期結餘', ...Array.from({ length: 12 }, (_, i) => f(POST0 + B.post * i))], ['(+) 本期存入', ...R12(f(B.post))], ['(-) 本期支出', ...R12('0')],
+    ['(=) 期末累計結餘', ...Array.from({ length: 12 }, (_, i) => f(POST0 + B.post * (i + 1)))]];
+  const map = { '郵局優存帳戶!A1:O12': postT, '卡費!A1:N20': subs, '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
   for (let m = 7; m <= 11; m++) map[`2026年${m}月!K16:P515`] = led(m);
   if (mut.fn) mut.fn(map);
   return map;
@@ -78,7 +82,7 @@ const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000
 function carData(profile) {
   const fx = fixtures();
   return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
-    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'] };
+    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'], post: fx['郵局優存帳戶!A1:O12'] };
 }
 async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache } = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
@@ -113,13 +117,13 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const n = v => v === '—' || v === '' ? 0 : Number(v.replace(/[,%]/g, ''));
       const head = rows.findIndex(x => /^緊急預備金（目標/.test(x[0]));
       const get = name => rows.slice(head).find(x => x[0].startsWith(name));
-      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
+      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '郵局優存每月存入', '動用永豐備用金補日常', '動用郵局優存補日常'].map(get).filter(Boolean);
       let ok = head >= 0 && !!lv && !!get('達成率');
       const ef = state.lastR.rows.filter(x => x.y === 2027);
       for (let m = 0; m < 12 && ok; m++) {
-        const prev = m ? n(lv[m]) : 0;   // 2027 年從 0 開始
+        const prev = m ? n(lv[m]) : D.postOpen;   // 2027 年從郵局優存期初開始
         const move = flows.reduce((t, f) => t + n(f[m + 1]), 0);
-        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef);
+        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef) && n(get('其中郵局優存')[m + 1]) === Math.round(ef[m].postBal) && Math.abs(ef[m].ef - ef[m].efY - ef[m].postBal) < 0.5;
       }
       const dup = rows.filter(x => /存入緊急備用金|退稅／賣車款補進備用金|動用備用金補日常|緊急預備金（永豐定存）/.test(x[0])).length;
       return { ok, dup };
@@ -137,11 +141,11 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(a.feb === 20000 && a.retroM === 2 && a.retro > 0 && a.pay[1] === B.pay && a.pay[2] === PROFILE.net2 && !a.bad.length, '樂觀：2 月照試算表轉元大 20,000、3 月起第二階段並補發、核對全過' + (a.bad.length ? '（' + a.bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = true; e.dispatchEvent(new Event('change')); });
     const b = await sim('s2');
-    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false }); const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); const fill = x.rows.findIndex(z => z.ef >= D.efTarget - 0.5), fill0 = x0.rows.findIndex(z => z.ef >= D.efTarget - 0.5);
+    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, lockEF: false }); /* 優存算進目標後年終鎖入就夠了，關掉鎖入才會走到「多的錢補備用金」 */ const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); const fill = x.rows.findIndex(z => z.ef >= D.efTarget - 0.5), fill0 = x0.rows.findIndex(z => z.ef >= D.efTarget - 0.5);
       const firstEtf = x.rows.findIndex(z => z.i >= 12 && z.toEtf > 0);
       return { t: x.rows.filter(z => z.i >= 12).reduce((t, z) => t + z.toEtf + z.extraEF, 0), minBal: Math.min(...x.rows.filter(z => z.i >= 13).map(z => z.bal)),
         more: x.rows[83].etf > x0.rows[83].etf, same: JSON.stringify(x.rows.map(z => z.net)) === JSON.stringify(x0.rows.map(z => z.net)),
-        efOk: x.rows.every(z => z.ef <= D.efTarget + 0.5) && fill >= 0 && (fill0 < 0 || fill <= fill0),
+        efOk: x.rows.every(z => !(z.lock + z.extraEF + z.lumpEF > 0.5) || z.ef <= D.efTarget + 0.5) && fill >= 0 && (fill0 < 0 || fill <= fill0),
         order: firstEtf < 0 || x.rows[firstEtf].ef >= D.efTarget - 0.5, used: x.rows.some(z => z.extraEF > 0) }; });
     expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && yearly.efOk && yearly.order && yearly.used && !b.bad.length, '2028 起多的錢（生活費低、有結餘時）：先補備用金到目標（不超過、不比不補慢），滿了才轉 009816、日常平衡金不為負、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
     await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
@@ -260,6 +264,28 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.click('#rpClose');
     await r.pg.evaluate(() => { localStorage.removeItem('kakeiboCarLumps'); loadLumps(); renderLumps(); render(); });
   }
+  { // 郵局優存算進緊急預備金：目標合計、每月只加定額、動用順序、年終前一個月不動用、補不回去
+    const q = await r.pg.evaluate(() => {
+      const base = Object.assign(read(), { etfYearly: false, etfLumps: [] });
+      const x = simulate(base, 'CQ373').rows, hi = simulate(Object.assign({}, base, { regular: base.regular + 30000 }), 'CQ373').rows;
+      const pre = D.bonusM === 0 ? 12 : D.bonusM;
+      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postDraw)) < 0.5);
+      const capped = x.filter(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock - 0.5);
+      return {
+        sum: x.every(z => Math.abs(z.ef - z.efY - z.postBal) < 0.5) && step(x) && step(hi) && x[11].postBal === D.postEnd27[11],
+        cap: capped.every(z => Math.abs(z.ef - D.efTarget) < 0.5) && x.filter(z => z.i >= 12 && z.lock > 0.5).every(z => z.ef <= D.efTarget + 0.5),
+        used: hi.some(z => z.postDraw > 0.5), order: hi.every(z => !(z.postDraw > 0.5) || z.efY < 0.5), pre: hi.every(z => !(z.postDraw > 0.5) || z.m !== pre),
+        last: hi.every(z => !(z.bal < -0.5 && z.i > 0 && z.m !== pre) || z.postBal < 0.5),
+        verify: runVerify().filter(v => /郵局優存|動用順序|年終入帳前一個月/.test(v.name)).map(v => v.level)
+      };
+    });
+    expect(q.sum, '郵局優存：預備金＝永豐＋優存，優存每月只加定額存入、動用後補不回去，2027 年底和試算表一致');
+    expect(q.cap, '郵局優存：2028 起年終只鎖到「目標－優存」，鎖完合計不超過目標');
+    expect(q.used && q.order && q.pre && q.last, '郵局優存：永豐用完才動用、年終入帳前一個月不動用、優存還有錢就不借信封');
+    expect(q.verify.length === 3 && q.verify.every(l => l === 'ok'), '帳目核對：優存年底餘額、動用順序、年終前不動用三項都通過');
+    const yt = await r.pg.evaluate(() => document.getElementById('yearTable').innerText);
+    expect(/緊急預備金（永豐＋優存）/.test(yt) && /其中郵局優存/.test(yt), '年底結算表列出預備金合計與其中郵局優存');
+  }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
@@ -326,6 +352,10 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const bad2 = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
     expect(!bad2.length, '沒有個人參數但手動選樂觀：核對沒有不符' + (bad2.length ? '（' + bad2.join('、') + '）' : ''));
   }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign(carData(PROFILE), { post: undefined }) } : { ok: true, data: { backend: 'x' } } });
+  { const s = await st(r.pg); expect(/郵局優存/.test(s.gate + s.src) && /後端需要更新/.test(s.gate + s.src), '後端沒回傳郵局優存：提示更新後端'); }
   await r.pg.context().close();
 
   r = await page(b, { handler: async () => ({ ok: false, error: '未知的功能：carData' }) });
