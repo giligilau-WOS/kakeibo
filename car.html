@@ -3028,7 +3028,12 @@
       add('試算表', '全年日常分科預算', near(daily, SHEET27.daily), `看板 ${fmt(daily)}｜試算表 總表第 5 列 ${fmt(SHEET27.daily)}`);
       const refillBad = o.map((x, i) => i === D.bonusM ? null : (near(-x.net, SHEET27.refill[i]) ? null : `${i + 1} 月 ${fmt(-x.net)} vs ${fmt(SHEET27.refill[i])}`)).filter(Boolean);
       add('試算表', `每月永豐回補（年終入帳的 ${D.bonusM + 1} 月以外）＝ 原預算下當月不足額`, !refillBad.length, refillBad.length ? refillBad.join('；') : `11 個月逐月相同（1 月 ${fmt(SHEET27.refill[0])}、12 月 ${fmt(SHEET27.refill[11])}）`);
-      add('試算表', '原試算表設定下不會動用緊急備用金', o.every(x => x.draw < 0.5), `平衡金最低 ${fmt(Math.min(...o.map(x => x.bal)))}，都在信封的錢可以暫借的範圍內`);
+      { // 試算表自己的規則：年終入帳後日常平衡金要 ≥ 0；變負時看板會動用緊急備用金。這是試算表規劃的問題，不是看板算錯，所以用警告
+        const dr = o.filter(x => x.draw > 0.5), pre = o.slice(0, D.bonusM);
+        add('試算表', '原試算表設定下不會動用緊急備用金', !dr.length, dr.length
+          ? `試算表 ${dr.map(x => `${x.m} 月日常平衡金 ${fmt(x.bal - x.draw)}`).join('、')}（永豐表「日常平衡金餘額」那一列，試算表自己寫「年終入帳後須 ≥ 0」），照原試算表要動用緊急備用金共 ${fmt(dr.reduce((t, x) => t + x.draw, 0))}；請調整 2027 試算表那幾個月的預算或收入`
+          : `年終入帳前最低 ${pre.length ? fmt(Math.min(...pre.map(x => x.bal))) : '—'}（先由信封的錢暫墊），入帳後都 ≥ 0`, 'warn');
+      }
       const poolBad = o.map((x, i) => near(x.bal - x.draw, SHEET27.pool[i]) ? null : `${i + 1} 月 ${fmt(x.bal - x.draw)} vs ${fmt(SHEET27.pool[i])}`).filter(Boolean);
       add('試算表', '每月日常平衡金餘額（永豐表第 64 列）', !poolBad.length, poolBad.length ? poolBad.join('；') : `12 個月逐月相同（12 月 ${fmt(SHEET27.pool[11])}，試算表自己的驗算：${D.sheetStatus}）`);
 

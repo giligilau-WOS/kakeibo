@@ -161,6 +161,10 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         floatOk: Math.abs(x.rows[12].float - (D.float27[0] + drift + x.rows[12].carFloat)) < 0.5,
         cyc: efCycle(x), draws: x.rows.filter(z => z.draw > 0.5).length };
     });
+    { // 試算表自己年底變負：核對項目要指出月份與金額、用警告（事故：只寫 1 月的最低點，看不出 12 月出問題）
+      const v = await r.pg.evaluate(() => { const old = D.budget27[11]; D.budget27[11] += 60000; const it = runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金'); const ok0 = (D.budget27[11] = old, runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金')); return [it.level, it.how, ok0.level, ok0.how]; });
+      expect(v[0] === 'warn' && /12 月日常平衡金 -/.test(v[1]) && /動用緊急備用金共/.test(v[1]) && v[2] === 'ok' && /年終入帳前最低/.test(v[3]), '核對：試算表年終後日常平衡金變負時，警告寫出月份與要動用的金額');
+    }
     expect(d.minOk && d.retroOk && d.floatOk, '指標：最低水位只算日常平衡金＋備用金、考績差額預設不補發、稅保信封跨年承接');
     // 報告：時程與財務檢核由試算結果產生，和逐月明細一致
     await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
