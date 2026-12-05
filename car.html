@@ -161,6 +161,44 @@
     .subs-list label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
     .subs-list label .amt { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
     @media print {
+      /* 列印一律用淺色（不靠切換主題的時機：iPhone 的列印完成事件可能比實際列印早觸發） */
+      :root:root:root, :root:root:root[data-theme] {
+        --bg: #F5F7FA;
+        --surface: #FFFFFF;
+        --surface-alt: #F8FAFC;
+        --ink: #0F172A;
+        --sub: #475569;
+        --muted: #64748B;
+        --line: #E2E8F0;
+        --chip: #EEF2F6;
+        --main: #1D4ED8;
+        --main-soft: #EFF6FF;
+        --main-ink: #1E3A8A;
+        --green: #15803D;
+        --green-bg: #F0FDF4;
+        --green-soft: #DCFCE7;
+        --green-ink: #14532D;
+        --amber: #B45309;
+        --amber-bg: #FFFBEB;
+        --amber-soft: #FEF3C7;
+        --amber-ink: #78350F;
+        --red: #B91C1C;
+        --red-bg: #FEF2F2;
+        --red-soft: #FEE2E2;
+        --red-ink: #7F1D1D;
+        --teal: #0F766E;
+        --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+        --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
+        --line-strong: #CBD5E1;
+        --track: #E2E8F0;
+        --green-line: #BBF7D0;
+        --amber-line: #FDE68A;
+        --red-line: #FECACA;
+        --glass: rgba(245, 247, 250, 0.92);
+        --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #8b5cf6;
+        --f: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
+        color-scheme: light;
+      }
       * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       html, body { background: #fff !important; }
       body { padding: 0 !important; font-size: 10.5pt; }
@@ -3505,11 +3543,10 @@
         window.removeEventListener('afterprint', done);
         document.title = oldTitle;
         if (prevTheme) root.setAttribute('data-theme', prevTheme); else root.removeAttribute('data-theme');
-        area.innerHTML = '';
-        render();
+        render();   // 內容留在 #printArea（畫面上隱藏），下次列印會覆蓋；iPhone 可能在真正列印前就觸發 afterprint
       };
       window.addEventListener('afterprint', done);
-      requestAnimationFrame(() => setTimeout(() => window.print(), 30));
+      window.print();   // 一定要在點擊當下同步呼叫：iPhone Safari 會擋掉延遲呼叫的 print()（事故：手機按了完全沒反應）
     }
 
     // ===== 7. 分頁與事件綁定 =====

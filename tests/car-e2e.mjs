@@ -349,15 +349,25 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
     await r.pg.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); window.print = () => { const a = document.getElementById('printArea'); window.__p = { title: document.title, theme: document.documentElement.getAttribute('data-theme'), html: a.innerHTML, land: a.className, page: (document.getElementById('printPage') || {}).textContent || '' }; }; });
-    const run = async (open, btn) => { await open(); await r.pg.click(btn); await r.pg.waitForTimeout(200); const x = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint'))); const after = await r.pg.evaluate(() => [document.title, document.documentElement.getAttribute('data-theme'), document.getElementById('printArea').innerHTML]); return { x, after }; };
+    const run = async (open, btn) => { await open(); await r.pg.click(btn); await r.pg.waitForTimeout(200); const x = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint'))); const after = await r.pg.evaluate(() => [document.title, document.documentElement.getAttribute('data-theme'), getComputedStyle(document.getElementById('printArea')).display]); return { x, after }; };
     const rp = await run(async () => { await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200); await r.pg.check('#rpWithNego'); }, '#rpPrint');
     const dt = await run(async () => { await r.pg.click('#tabbtn-ledger'); await r.pg.click('#ledgerSubTabs [data-sub="monthly"]'); await r.pg.check('#dtAll'); }, '#dtPrint');
     const tr = await run(async () => { await r.pg.click('#tabbtn-trend'); }, '#trPrint');
-    const restored = o => o.after[0] === 'J Space 購車評估' && o.after[1] === 'dark' && o.after[2] === '';
+    const restored = o => o.after[0] === 'J Space 購車評估' && o.after[1] === 'dark' && o.after[2] === 'none';   // 內容保留但畫面上隱藏
     expect(/J Space 購車方案報告｜CQ373｜\d{4}\/\d+\/\d+<\/b><\/div>/.test(rp.x.html) && !/pa-head[^]*?退稅與賣車款[^]*?<\/div>\s*<div class="report">/.test(rp.x.html) && /class="report nego-page"/.test(rp.x.html), '列印報告：頁首單行（車型＋日期）、談價攻略獨立一頁');
     expect(/^購車方案報告_CQ373_\d{8}$/.test(rp.x.title) && rp.x.theme === 'light' && /購車方案報告：/.test(rp.x.html) && /車商談價攻略/.test(rp.x.html) && /portrait/.test(rp.x.page) && restored(rp), '列印報告：含談價攻略、淺色、直式、檔名帶車型日期、印完還原');
     expect(/^逐月明細_/.test(dt.x.title) && (dt.x.html.match(/年逐月收支與水位/g) || []).length === 7 && dt.x.land === 'landscape' && /landscape/.test(dt.x.page) && restored(dt), '列印逐月明細：7 年全部、橫式、印完還原');
     expect(/^壓力與走勢_/.test(tr.x.title) && /2027 年每個月的現金壓力/.test(tr.x.html) && /年底結算/.test(tr.x.html) && restored(tr), '列印壓力與走勢：月曆與年度結算、印完還原');
+    { // iPhone Safari 只接受點擊當下同步呼叫 print()（事故：手機按了完全沒反應）；深色主題下列印仍是淺色
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200);
+      const sync = await r.pg.evaluate(() => { let n = 0; window.print = () => { n++; }; document.getElementById('rpPrint').click(); const a = n; document.getElementById('dtPrint').click(); document.getElementById('trPrint').click(); return [a, n]; });
+      await r.pg.evaluate(() => { window.dispatchEvent(new Event('afterprint')); document.documentElement.setAttribute('data-theme', 'dark'); });
+      await r.pg.emulateMedia({ media: 'print' });
+      const pc = await r.pg.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), getComputedStyle(document.getElementById('printArea')).display, document.getElementById('printArea').innerText.length]);
+      await r.pg.emulateMedia({ media: null }); await r.pg.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      expect(sync[0] === 1 && sync[1] === 3, '列印：三個列印按鈕都在點擊當下同步呼叫 print()');
+      expect(pc[0].toUpperCase() === '#F5F7FA' && pc[1].toUpperCase() === '#0F172A' && pc[2] === 'block' && pc[3] > 100, '列印：afterprint 提早觸發、主題已切回深色時，列印仍是淺色且內容還在');
+    }
     { // 列印媒體下：談價清單每一題都有方框（事故：第 5 題漏印）
       await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200); await r.pg.check('#rpWithNego');
       await r.pg.evaluate(() => { window.print = () => {}; }); await r.pg.click('#rpPrint'); await r.pg.waitForTimeout(200);
