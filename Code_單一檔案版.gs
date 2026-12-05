@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.04-1200';
+const BACKEND_VERSION = '2026.12.05-1100';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -884,9 +884,11 @@ function getAllocation_(y, m) {
     add('郵局日常戶', '永豐定存', emer, '緊急備用金');
     add('郵局日常戶', '元大交割戶', g2, '投資');
     toSino = h2; sinoNote = '平滑中心＋0050 定期定額';
+    const trav = Math.round(travelAlloc_(y, m));
+    if (trav) sinoNote = '平滑中心（含國旅專款攤提 $' + fmt_(trav) + '）＋0050 定期定額';
     if (lifeReady_(y)) {   // 生活備用的錢也在這一筆裡，留在永豐活存
       const L = LIFE[y], life = num_(ss_(y).getSheetByName(L.sheet).getRange(L.allocRow, L.col0 + m - 1).getValue());
-      if (life) sinoNote = '平滑中心＋生活備用 $' + fmt_(life) + '（留在永豐活存）＋0050 定期定額';
+      if (life) sinoNote = sinoNote.replace('＋0050', '＋生活備用 $' + fmt_(life) + '（留在永豐活存）＋0050');
     }
   } else {
     // 2026：回補分成永豐、郵局優存、台銀三個來源
@@ -1885,12 +1887,20 @@ const ENV = {
   2027: [{ acct: '台銀', sheet: '台銀帳戶_預扣及攤平', payCol: 2, allocCol: 2, allocOffset: 4, balRow: 5, borrowRow: 14, rows: [7, 8],
            attr: {}, lines: [{ row: 14, label: '信封調用（借出／歸還）', borrow: true }], opening: { row: 2, col: 2, label: '電費週轉金（期初）' } },
          { acct: '永豐', sheet: '永豐銀行準備金定期定額', payCol: 2, allocCol: 2, allocOffset: 25, balRow: 65, borrowRow: 66,
-           rows: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 67],
-           allocRows: { 67: 68 }, optionalRows: [67],   // 生活備用（見 LIFE）：預存在第 68 列；還沒建立時略過
-           attr: {}, lines: [{ row: 61, label: '旅遊專款撥出' }, { row: 66, label: '信封調用（借出／歸還）', borrow: true }], carryIn: true }]
+           rows: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 61, 67],
+           allocRows: { 67: 68, 61: 70 }, optionalRows: [67],   // 生活備用（見 LIFE）：預存在第 68 列；還沒建立時略過
+           // 國旅專款（見 TRAVEL）：第 61 列 8 月撥出、第 70 列每月攤提（2026-12-05 起，原本 7 月一次存 15,000）
+           attr: {}, lines: [{ row: 66, label: '信封調用（借出／歸還）', borrow: true }], carryIn: true }]
 };
+// 國旅專款：每月攤提存在永豐活存（第 70 列，總表第 7 列平滑中心加上它），8 月撥出（第 61 列）
+const TRAVEL = { 2027: { sheet: '永豐銀行準備金定期定額', payRow: 61, allocRow: 70, col0: 2, name: '國旅專款' } };
+function travelAlloc_(y, m) {
+  const T = TRAVEL[y]; if (!T) return 0;
+  return num_(safe_(function () { return ss_(y).getSheetByName(T.sheet).getRange(T.allocRow, T.col0 + m - 1).getValue(); }));
+}
 function envName_(y, acct, row) {
   if (LIFE[y] && acct === '永豐' && row === LIFE[y].payRow) return '生活備用';
+  if (TRAVEL[y] && acct === '永豐' && row === TRAVEL[y].payRow) return TRAVEL[y].name;
   const it = (PREPAID[y] || []).reduce(function (a, g) { return a.concat(g.items.map(function (x) { return { acct: g.acct, row: x[0], name: x[1] }; })); }, [])
     .filter(function (x) { return x.acct === acct && x.row === row; })[0];
   return it ? it.name : '';
@@ -1930,7 +1940,7 @@ function envRaw_(y) {
   return cached_('ENV2_' + y, ttlFor_(y, 12), function () {
     const out = [];
     (ENV[y] || []).forEach(function (a) {
-      const sh = ss_(y).getSheetByName(a.sheet), v = sh.getRange(1, 1, 70, 30).getValues();
+      const sh = ss_(y).getSheetByName(a.sheet), v = sh.getRange(1, 1, 70, 30).getValues();   // 讀到第 70 列（2027 國旅專款攤提）；用到更下面的列要一起加大
       const n = function (r, c) { return Math.round(num_((v[r - 1] || [])[c - 1])); };   // 逐月取整數，和表上顯示一致
       const row12 = function (r) { const p = []; for (let i = 0; i < 12; i++) p.push(n(r, a.payCol + i)); return p; };
       const rows = a.rows.filter(function (row) { return (a.optionalRows || []).indexOf(row) < 0 || String((v[row - 1] || [])[0] || '') !== ''; });
