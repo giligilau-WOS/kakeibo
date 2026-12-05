@@ -418,16 +418,71 @@ try {
     assert.deepEqual(v.slice(0, 11), Array(11).fill(630), '11 月以前（已扣款）不能動');
     assert.equal(v[11], 680);
     assert.deepEqual(Array.from(subRow(2027, '影音B').values), Array(12).fill(630), '沒勾明年就不動 2027');
+    // 存檔後畫面停在修改起始那一期（後端回傳 getSubs_(y, from)＝12 月），所以只要再按一次下個月就是 2027 年 1 月。
+    // （事故：原本按兩次，第二次其實跳到 2027 年 2 月，只有剛好拍到 1 月那一瞬間的畫面才會過，偶爾逾時）
+    const subsAt = (h1, ...res) => page.waitForFunction(([h, rs]) => { const v = document.getElementById('v-subs'), t = v.querySelector('h1');
+      return t && t.innerText === h && !v.classList.contains('dim') && rs.every(r => new RegExp(r).test(v.innerText)); }, [h1, res.map(r => r.source)]);
+    await subsAt('2026年12月', /12 月 6 日帳單/, /\$680/);
     await page.click('#v-subs [data-act="sb-next"]');
-    await page.waitForFunction(() => /12 月 6 日帳單/.test(document.getElementById('v-subs').innerText) && /\$680/.test(document.getElementById('v-subs').innerText));
-    await page.click('#v-subs [data-act="sb-next"]');
-    await page.waitForFunction(() => /2027年1月/.test(document.getElementById('v-subs').innerText) && /購物 分期/.test(document.getElementById('v-subs').innerText));
+    await subsAt('2027年1月', /購物 分期/);
     await shot('15-明年訂閱');
     // 還原，避免影響後面的步驟
     await page.click('#v-subs [data-act="sb-prev"]');
-    await page.waitForFunction(() => /\$680/.test(document.getElementById('v-subs').innerText));
+    await subsAt('2026年12月', /\$680/);
     await page.click('#v-subs [data-sb="undo"]');
     await toastHas(/已復原：影音B/);
+  });
+
+  await step('固定訂閱：換月還在讀取時改從資產頁重開，較慢的舊回應不會蓋掉新的月份（回應順序由測試控制）', async () => {
+    // 在頁面裡攔住 subs 的回應，等兩個請求都到了，再由測試決定先放哪一個。
+    // 放行時給的是已讀完的假 Response（text() 立即完成），App 的處理全在微任務裡跑完；
+    // 再等一個 MessageChannel 任務就保證處理過了（不是計時等待）。
+    await page.evaluate(() => {
+      const real = window.fetch; window.__realFetch = real; window.__held = [];
+      window.fetch = function (u, o) {
+        let b = null; try { b = JSON.parse(o && o.body); } catch (e) {}
+        if (!b || b.method !== 'subs') return real.apply(this, arguments);
+        return real.apply(this, arguments).then(r => r.text()).then(t => new Promise(res => window.__held.push({ key: b.args.y + '-' + b.args.m, go: () => res({ ok: true, status: 200, text: () => Promise.resolve(t) }) })));
+      };
+      window.__release = key => {
+        const i = window.__held.findIndex(h => h.key === key); if (i < 0) throw new Error('沒有攔到 ' + key);
+        window.__held.splice(i, 1)[0].go();
+        return new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+      };
+    });
+    try {
+      const view = () => page.evaluate(() => { const v = document.getElementById('v-subs'); return { h1: v.querySelector('h1').innerText, dim: v.classList.contains('dim'), ym: S.subsYM.y + '-' + S.subsYM.m, data: S.subs.y + '-' + S.subs.m }; });
+      assert.equal((await view()).h1, '2026年12月');
+      // 讀取中整個清單是 dim（不能點），但下方導覽列可以：按下個月 → 馬上切到資產頁再開固定訂閱（回到本期 11 月）
+      await page.click('#v-subs [data-act="sb-next"]');   // 2027/1（較慢）
+      await page.waitForFunction(() => window.__held.length === 1);
+      await page.click('nav [data-view="assets"]');
+      await page.click('#v-assets [data-act="subs"]');    // 2026/11（使用者最後要看的）
+      await page.waitForFunction(() => window.__held.length === 2);
+      await page.evaluate(() => window.__release('2026-11'));
+      assert.deepEqual(await view(), { h1: '2026年11月', dim: false, ym: '2026-11', data: '2026-11' });
+      await page.evaluate(() => window.__release('2027-1'));
+      assert.deepEqual(await view(), { h1: '2026年11月', dim: false, ym: '2026-11', data: '2026-11' }, '舊的 2027 年 1 月回應晚到，不能蓋掉 11 月');
+      assert.match(await page.locator('#v-subs').innerText(), /本期固定訂閱合計/);
+      // 同一個月份但較早送出的請求也要丟掉：11 → 12（慢）→ 11 → 12，先放後面那個 12 月
+      await page.click('#v-subs [data-act="sb-next"]');
+      await page.waitForFunction(() => window.__held.length === 1);
+      await page.click('nav [data-view="assets"]');
+      await page.click('#v-assets [data-act="subs"]');
+      await page.waitForFunction(() => window.__held.length === 2);
+      await page.evaluate(() => window.__release('2026-11'));
+      await page.click('#v-subs [data-act="sb-next"]');
+      await page.waitForFunction(() => window.__held.filter(h => h.key === '2026-12').length === 2);
+      await page.evaluate(() => { const i = window.__held.map(h => h.key).lastIndexOf('2026-12'); window.__held.splice(i, 1)[0].go(); });   // 後送出的 12 月先回來
+      await page.evaluate(() => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); }));
+      assert.deepEqual(await view(), { h1: '2026年12月', dim: false, ym: '2026-12', data: '2026-12' });
+      await page.evaluate(() => { document.querySelector('#v-subs h1').dataset.mark = '1'; });   // 重畫（innerHTML）就會消失
+      await page.evaluate(() => window.__release('2026-12'));   // 較早的 12 月請求晚到
+      assert.equal(await page.evaluate(() => document.querySelector('#v-subs h1').dataset.mark), '1', '較早的請求晚到不能重畫畫面');
+      assert.deepEqual(await view(), { h1: '2026年12月', dim: false, ym: '2026-12', data: '2026-12' });
+    } finally {
+      await page.evaluate(() => { window.fetch = window.__realFetch; (window.__held || []).forEach(h => h.go()); });
+    }
   });
 
   await step('信用卡對帳：顯示本期固定訂閱明細', async () => {
