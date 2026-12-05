@@ -1,0 +1,482 @@
+// 購車評估 car.html 流程測試（Playwright）：假後端攔截 POST，資料全是虛構數字，不連正式網址。
+// 用法：node tests/car-e2e.mjs
+// 涵蓋：沒連線設定→輸入網址（含 ?k=）連線；正常讀取；沒有個人參數；後端舊版；密碼錯但有快取；手機深色。
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+const require = createRequire(import.meta.url);
+const path = { join };
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { chromium } = require('playwright');
+let failed = 0;
+const expect = (ok, what) => { if (!ok) { failed++; console.log('✘ ' + what); } else console.log('✔ ' + what); };
+// 假試算表：數字全部虛構（repo 是公開的，絕對不能用家裡真實的收入、預算、餘額）。
+// 日常平衡金、永豐回補由下面的虛構收入與預算推算，和試算表的機制一致：
+// 2 月獎金結餘扣掉緊急備用金與元大存入後轉進日常平衡金，其他月份的不足額由日常平衡金回補。
+const f = n => typeof n === 'number' ? Math.round(n).toLocaleString('en-US') : n;
+const R12 = v => Array(12).fill(v);
+const GEMINI = 650;   // 和下面 PROFILE.gemini 一致（試算表的訂閱列已扣掉 2027 年 1～11 月的月費）
+const B = {
+  pay: 60000, yearEnd: 110000, merit: 130000, travel: 10000, init: 50,
+  budget27: [25000, 50000, 25000, 25500, 25000, 25000, 28000, 28000, 25000, 25000, 25000, 25000],
+  march: { 奉獻: 6000, 食物: 9000, 教育: 500, 油料: 3000, 娛樂: 1500, 其他: 5000 },
+  tw: 20000, tax: [18500, 18000, 18000, 18000, 18000, 18000, 30000, 18000, 18000, 18000, 18000, 18000],
+  subs: [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3500],
+  post: 2000, dca: 2000, ef: 40000, etf: 20000,
+  envOpen: 30000, envDeposit: 22000, bills: [6000, 20000, 6000, 30000, 25000, 15000, 12000, 22000, 8000, 16000, 18000, 7000],
+  float27: [44000, 40000, 50000, 35000, 25000, 20000, 35000, 25000, 30000, 30000, 25000, 33000]
+};
+function fixtures(mut = {}) {
+  const ye = R12(0), mr = R12(0), tr = R12(0), init = R12(0), ef = R12(0), etf = R12(0);
+  ye[1] = B.yearEnd; mr[1] = B.merit; tr[6] = B.travel; init[0] = B.init; ef[1] = B.ef; etf[1] = B.etf;
+  const pay = R12(B.pay);
+  const fixed = B.tax.map((t, i) => B.tw + t + B.subs[i] + B.post + B.dca);
+  const net = pay.map((p, i) => p + ye[i] + mr[i] + tr[i] + init[i] - B.budget27[i] - fixed[i]);
+  const refill = net.map((n, i) => i === 1 ? 0 : -n);
+  const pool = []; net.reduce((bal, n, i) => (pool[i] = bal + (i === 1 ? n - ef[i] - etf[i] : 0) - refill[i]), 0);
+  if (net.some((n, i) => i !== 1 && n >= 0) || pool.slice(1).some(v => v < 0)) throw new Error('假資料設計錯誤：非 2 月要是赤字、日常平衡金 2 月起不能為負');
+  const res = fixed.map((x, i) => x + ef[i]);
+  const row = (a, b, arr, tot) => [a, b, ...arr.map(f), f(tot == null ? arr.reduce((x, y) => x + y, 0) : tot)];
+  let total = [
+    ['標題'], ['類別', '項目', '1月'],
+    row('支出', '每月日常支出（…）', B.budget27), row('支出', '【剛性預留】台銀_房貸', R12(B.tw)), row('支出', '【平滑中心】永豐_稅保', B.tax),
+    row('支出', '聯邦卡費(固定數位訂閱)', B.subs), row('分配帳戶', '【定海神針】郵局公教優存', R12(B.post)), row('分配帳戶', '【緊急備用金】永豐_緊急備用金定存鎖入', ef), row('① 緊急備用金', '★ 永豐緊急備用金_線上定存鎖定 (目標 100,000)', ef),
+    row('分配帳戶', '【定期定額】永豐_0050定期定額', R12(B.dca)), row('分配帳戶', '【資產增值】元大_ETF投資存入', etf), row('　其中', '永豐回補日常戶（自動）', refill),
+    row('②', '預扣預留合計（…）', res), row('明細頁對帳', '永豐稅保專款餘額（…）', B.float27), ['總驗算', '★ 本月驗算結果（…）', ...R12('✅ 通過'), '✅ 全年通過']
+  ];
+  const inc12 = (a, arr) => [a, ...arr.map(f), f(arr.reduce((x, y) => x + y, 0))];
+  const tot = pay.map((p, i) => p + ye[i] + mr[i] + tr[i] + init[i] + refill[i]);
+  let income = [['項目', '1月'], inc12('總計', tot), inc12('薪資', pay), inc12('年終獎金', ye), inc12('考績獎金', mr), inc12('不休假獎金/國旅卡核銷', tr), inc12('其他(永豐回補：…)', refill), inc12('上年度結餘轉入', init)];
+  const yf = [['標題'], inc12('【A. 活存清算區】期初（…）', [B.envOpen, ...Array(11).fill(0)]), inc12('(+) 本月平滑中心與0050存入(…)', [B.envDeposit, ...Array(11).fill(20000)]),
+    ['【實際支出明細 (…)】', '1月'], inc12('某保險', B.bills), inc12('0050定期定額扣款（…）', R12(B.dca)), inc12('(=) 日常平衡金餘額（…）', pool)];
+  if (B.envOpen + B.envDeposit - B.dca - B.bills[0] !== B.float27[0]) throw new Error('假資料設計錯誤：信封 1 月對不上');
+  const cats = Object.keys(B.march);
+  const march = [['支出項目', ...cats, '總計'], ['預算', ...cats.map(k => f(B.march[k])), f(cats.reduce((t, k) => t + B.march[k], 0))]];
+  const led = m => [
+    [`2026-${String(m).padStart(2, '0')}-01`, '食物', '舊帳轉入', '12,000', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-02`, '奉獻', '舊帳轉入', '6,000', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-03`, '油料', '加油', '4,400', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-04`, '其他', '某大筆', '5,000', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-05`, '其他', '日用', '6,500', '現金', '現金'],
+    [`2026-${String(m).padStart(2, '0')}-06`, '娛樂', 'YouTube Premium', '630', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複', '700', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複：', '700', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-08`, '國旅專款(不扣日常預算)', '民宿', '9,000', '卡', '聯邦信用卡']
+  ];
+  const subs = [['【聯邦信用卡帳單…】'], ['項目 / 月份', '1月'], ['① 聯邦固定數位訂閱小計(月初預扣)', ...R12('0')],
+    ['   ├─ 影音訂閱甲', ...R12('300')], ['   ├─ 雲端空間乙', ...R12('100')], ['   ├─ Gemini 某方案', ...Array(11).fill('0'), String(GEMINI)],
+    ['   ├─ 年繳服務丙', ...Array(9).fill('0'), '1,200', '0', '0'], ['   └─ PCHOME 分期（某期）', '1,500', '1,500', '1,500', ...Array(9).fill('0')],
+    ['【自動連動：各月非固定刷卡】']];
+  const POST0 = 5000;   // 虛構的郵局優存期初
+  const postT = [['【某說明】'], [], ['月份', ...Array.from({ length: 12 }, (_, i) => `${i + 1}月`), '全年總計'],
+    ['上期結餘', ...Array.from({ length: 12 }, (_, i) => f(POST0 + B.post * i))], ['(+) 本期存入', ...R12(f(B.post))], ['(-) 本期支出', ...R12('0')],
+    ['(=) 期末累計結餘', ...Array.from({ length: 12 }, (_, i) => f(POST0 + B.post * (i + 1)))]];
+  const map = { '郵局優存帳戶!A1:O12': postT, '卡費!A1:N20': subs, '總表!A1:O60': total, '收入!A1:O15': income, '永豐銀行準備金定期定額!A1:O70': yf, '2027年3月!A6:H8': march };
+  for (let m = 7; m <= 11; m++) map[`2026年${m}月!K16:P515`] = led(m);
+  if (mut.fn) mut.fn(map);
+  return map;
+}
+const URL0 = 'https://script.google.com/macros/s/FAKE/exec';
+const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000, yetiSale: 70000, efTarget: 100000, efLock: 50000, pchome: 1200, gemini: GEMINI, subsCutAmt: 500, subsCutText: '假訂閱', savedAt: '2026-12-03T00:00:00Z' };
+function carData(profile) {
+  const fx = fixtures();
+  return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
+    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'], post: fx['郵局優存帳戶!A1:O12'] };
+}
+async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache } = {}) {
+  const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
+  const pg = await ctx.newPage(); const errs = []; const calls = [];
+  pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => { if (m.type() === 'error' && !/chart\.umd\.js|ERR_FAILED/.test(m.text() + (m.location().url || ''))) errs.push(m.text()); });
+  await pg.route('**/chart.umd.js', r => r.abort());   // 測試不連 CDN；頁面在沒有 Chart.js 時會略過圖表
+  await pg.route('https://fonts.googleapis.com/**', r => r.fulfill({ body: '', contentType: 'text/css' }));
+  await pg.route(URL0, async r => { const body = JSON.parse(r.request().postData()); calls.push(body); const out = await handler(body); await r.fulfill({ contentType: 'application/json', body: JSON.stringify(out), headers: { 'access-control-allow-origin': '*' } }); });
+  await pg.addInitScript(([cfg, url, cache]) => { if (cfg) localStorage.setItem('kakeiboCfg', JSON.stringify({ url, k: 'pw' })); if (cache) localStorage.setItem('kakeiboCarCache', JSON.stringify(cache)); }, [cfg, URL0, cache || null]);
+  await pg.goto('file://' + path.join(root, 'car.html')); await pg.waitForTimeout(1500);
+  return { pg, errs, calls };
+}
+const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidden ? '' : document.getElementById('gateT').textContent + '｜' + document.getElementById('gateS').textContent,
+  src: document.getElementById('srcText').innerText.replace(/\s+/g, ' '), badge: document.getElementById('verifyBadge').textContent, head: document.getElementById('cHead').textContent, inc: document.getElementById('incMode').value }));
+(async () => {
+  const b = await chromium.launch();
+  const ok = p => async body => body.method === 'carData' ? { ok: true, data: carData(p) } : body.method === 'version' ? { ok: true, data: { backend: 'x' } } : body.method === 'carProfile' ? { ok: true, data: Object.assign({}, body.args, { savedAt: 'now' }) } : { ok: false, error: '未知的功能：' + body.method };
+
+  let r = await page(b, { cfg: false, handler: ok(PROFILE) });
+  { const s = await st(r.pg); expect(/還沒連線/.test(s.gate) && !r.errs.length, '沒連線設定：顯示連線畫面、沒有錯誤'); }
+  await r.pg.click('#gateB button'); await r.pg.fill('#cfgUrl', URL0 + '?k=pw'); await r.pg.fill('#cfgKey', ''); await r.pg.click('#cfgSave'); await r.pg.waitForTimeout(1200);
+  { const s = await st(r.pg), cfg = JSON.parse(await r.pg.evaluate(() => localStorage.getItem('kakeiboCfg'))); expect(!s.gate && cfg.k === 'pw' && !/\?k=/.test(cfg.url) && r.calls.map(c => c.method).join() === 'version,carData', '貼上含 ?k= 的網址：拆出密碼、存進 kakeiboCfg、讀到資料'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(PROFILE) });
+  { const s = await st(r.pg); expect(!s.gate && /家計簿試算表/.test(s.src) && /通過/.test(s.badge) && /^買 CQ373/.test(s.head) && s.inc === 's1' && !r.errs.length, '正常讀取：有結論、帳目核對通過、保守用試算表收入'); }
+    for (const t of ['cars', 'trend', 'ledger']) { await r.pg.click('#tabbtn-' + t); await r.pg.waitForTimeout(300); }
+  { // 逐月明細的緊急預備金區塊：存入、動用、水位放在一起，水位＝上月＋本月進出
+    await r.pg.click('#ledgerSubTabs [data-sub="monthly"]'); await r.pg.waitForTimeout(200);
+    const t = await r.pg.evaluate(() => {
+      const rows = [...document.querySelectorAll('#detailTable tr')].map(tr => [...tr.cells].map(c => c.textContent.trim()));
+      const n = v => v === '—' || v === '' ? 0 : Number(v.replace(/[,%]/g, ''));
+      const head = rows.findIndex(x => /^永豐緊急備用金（第一層/.test(x[0]));
+      const get = name => rows.slice(head).find(x => x[0].startsWith(name));
+      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
+      let ok = head >= 0 && !!lv && !!get('達成率');
+      const ef = state.lastR.rows.filter(x => x.y === 2027);
+      for (let m = 0; m < 12 && ok; m++) {
+        const prev = m ? n(lv[m]) : 0;   // 永豐 2027 年從 0 開始
+        const move = flows.reduce((t, f) => t + n(f[m + 1]), 0);
+        ok = n(lv[m + 1]) === Math.round(prev + move) && n(lv[m + 1]) === Math.round(ef[m].ef) && n(get('郵局公教優存累計')[m + 1]) === Math.round(ef[m].postBal) && n(get('廣義緊急預備金')[m + 1]) === Math.round(ef[m].ef + ef[m].postBal);
+      }
+      const dup = rows.filter(x => /存入緊急備用金|退稅／賣車款補進備用金|動用備用金補日常|緊急預備金（永豐定存）/.test(x[0])).length;
+      return { ok, dup };
+    });
+    expect(t.ok && t.dup === 0, '逐月明細：緊急預備金獨立一區、月底水位＝上月＋本月進出、舊的三列沒有重複');
+    const lbl = async on => { await r.pg.evaluate(v => { const m = document.getElementById('incMode'); m.value = 's2'; const c = document.getElementById('meritRetro'); c.checked = v; c.dispatchEvent(new Event('change')); m.dispatchEvent(new Event('change')); }, on); await r.pg.waitForTimeout(150); return r.pg.evaluate(() => [...document.querySelectorAll('#detailTable tr')].map(tr => tr.cells[0].textContent).find(t => t.startsWith('4% 補發')) || ''); };
+    const off = await lbl(false), on = await lbl(true);
+    await r.pg.evaluate(() => { const c = document.getElementById('meritRetro'); c.checked = false; c.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+    expect(/1 月起薪資差額/.test(off) && !/考績/.test(off) && /考績差額/.test(on), '逐月明細：4% 補發的列名跟著「含考績差額」開關');
+  }
+  {
+    const sim = mode => r.pg.evaluate(m => { const p = Object.assign(read(), { incMode: m }); const x = simulate(p, 'CQ373'); return { feb: x.rows[1].toEtf, retroM: x.rows.findIndex(z => z.retro), retro: x.rows.reduce((t, z) => t + z.retro, 0), pay: x.rows.map(z => z.pay), etf33: x.rows[83].etf, bad: runVerify().filter(v => v.level === 'bad').map(v => v.name) }; }, mode);
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
+    const a = await sim('s2');
+    expect(a.feb === 20000 && a.retroM === 2 && a.retro > 0 && a.pay[1] === B.pay && a.pay[2] === PROFILE.net2 && !a.bad.length, '樂觀：2 月照試算表轉元大 20,000、3 月起第二階段並補發、核對全過' + (a.bad.length ? '（' + a.bad.join('、') + '）' : ''));
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = true; e.dispatchEvent(new Event('change')); });
+    const b = await sim('s2');
+    const yearly = await r.pg.evaluate(() => { const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, lockEF: false }); /* 優存算進目標後年終鎖入就夠了，關掉鎖入才會走到「多的錢補備用金」 */ const x = simulate(p, 'CQ373'), x0 = simulate(Object.assign({}, p, { etfYearly: false }), 'CQ373'); const fill = x.rows.findIndex(z => z.ef >= D.efTarget - 0.5), fill0 = x0.rows.findIndex(z => z.ef >= D.efTarget - 0.5);
+      const firstEtf = x.rows.findIndex(z => z.i >= 12 && z.toEtf > 0);
+      return { t: x.rows.filter(z => z.i >= 12).reduce((t, z) => t + z.toEtf + z.extraEF, 0), minBal: Math.min(...x.rows.filter(z => z.i >= 13).map(z => z.bal)),
+        more: x.rows[83].etf > x0.rows[83].etf, same: JSON.stringify(x.rows.map(z => z.net)) === JSON.stringify(x0.rows.map(z => z.net)),
+        efOk: x.rows.every(z => !(z.lock + z.extraEF + z.lumpEF > 0.5) || z.ef <= D.efTarget + 0.5) && fill >= 0 && (fill0 < 0 || fill <= fill0),
+        order: firstEtf < 0 || x.rows[firstEtf].ef >= D.efTarget - 0.5, used: x.rows.some(z => z.extraEF > 0) }; });
+    expect(yearly.t > 0 && yearly.minBal >= 0 && yearly.more && yearly.same && yearly.efOk && yearly.order && yearly.used && !b.bad.length, '2028 起多的錢（生活費低、有結餘時）：先補備用金到目標（不超過、不比不補慢），滿了才轉 009816、日常平衡金不為負、每月收支不變、核對全過' + (b.bad.length ? '（' + b.bad.join('、') + '）' : ''));
+    await r.pg.evaluate(() => { const e = document.getElementById('etfYearly'); e.checked = false; e.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+  }
+  { // 指標定義（事故：最低水位把稅保信封算進去、報告寫死「已補滿」「1 月年終」、考績差額預設補發）
+    const d = await r.pg.evaluate(() => {
+      const p = Object.assign(read(), { incMode: 's2', regular: 26000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, etfYearly: false });
+      const x = simulate(p, 'CQ373');
+      let mn = Infinity; x.rows.forEach(z => { if (z.i > 0) mn = Math.min(mn, z.bal + z.ef); });
+      const sm = x.rows.findIndex(z => z.retro);
+      const drift = D.float27[11] - D.envJan.open;
+      return { minOk: Math.abs(x.minBal - mn) < 0.5, retroOk: sm > 0 && x.rows[sm].retro === (p.net2 - D.pay) * sm,
+        floatOk: Math.abs(x.rows[12].float - (D.float27[0] + drift + x.rows[12].carFloat)) < 0.5,
+        cyc: efCycle(x), draws: x.rows.filter(z => z.draw > 0.5).length };
+    });
+    expect(d.minOk && d.retroOk && d.floatOk, '指標：最低水位只算日常平衡金＋備用金、考績差額預設不補發、稅保信封跨年承接');
+    // 報告：時程與財務檢核由試算結果產生，和逐月明細一致
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's2'; m.dispatchEvent(new Event('change')); });
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const rp = await r.pg.evaluate(() => {
+      const html = document.getElementById('rpBody').innerText, x = state.report.r, f = n => Math.round(n).toLocaleString('zh-TW');
+      // 7 年滾動總表：每列都和試算一致，合計＝各年加總
+      const cellN = (tr, k) => +tr.cells[k].childNodes[0].textContent.replace(/[^\d-]/g, '') || 0;
+      const trs = [...document.querySelectorAll('#rpYears tr[data-y]')];
+      const yearsOk = trs.length === 7 && trs.every((tr, y) => { const yr = x.rows.slice(y * 12, y * 12 + 12), sm = g => Math.round(yr.reduce((t, z) => t + g(z), 0));
+        return cellN(tr, 1) === sm(z => z.lock + (z.extraEF || 0)) && cellN(tr, 2) === sm(z => z.draw) && cellN(tr, 3) === sm(z => z.postEtf) && cellN(tr, 4) === sm(z => z.toEtf || 0) && cellN(tr, 5) === Math.round(yr[11].ef); })
+        && +document.querySelector('#rpYears tr.tot').cells[3].textContent.replace(/[^\d-]/g, '') === Math.round(x.rows.reduce((t, z) => t + z.postEtf, 0));
+      const lv = livingOf(x, 2028);
+      // 完整 84 期利息＝模擬期間利息＋2034 年剩下期數（照目前月付攤完）
+      let lb = Math.max(0, x.rows[83].loanBal), rest = 0, k = 0; while (lb > 0.5 && k < 12) { const it = lb * read().rate / 12; rest += it; lb -= Math.min(lb, x.paymentNow - it); k++; }
+      const d27 = x.rows.filter(z => z.y === 2027 && z.draw > 0.5);
+      return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
+        livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)} 元（約 ${f(livingOf(x, 2028).normal / 30)} 元/天`) && html.includes(`生活費用一般月份實際 ${f(livingOf(x, 2028).normal)}`),
+        janOk: true,
+        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('[data-total]').textContent) && n(el.querySelector('[data-total]').textContent) === x.net2033 && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: /緊急備用金：(每年會動用.*高利活存|7 年內不會動用|會被領光)/.test(html), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+    });
+    await r.pg.click('#rpClose');
+    expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；7 年滾動總表各欄與試算一致、備用金一句提醒、生活費實際與平均、可動用最低點');
+    expect(rp.stress, '樂觀時壓力測試多一欄「4% 沒通過」');
+    expect(rp.intOk && rp.d27Ok && rp.etfNote && rp.titheS2, '報告：84 期完整利息、2027 秋冬動用寫進時程、009816 估算方式、樂觀時註明加薪奉獻');
+    expect(rp.livOk && rp.janOk, '報告：可貸額度與每天可用都用含加薪奉獻的一般月份，合併成一行');
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+    await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const s1 = await r.pg.evaluate(() => document.getElementById('rpBody').innerText);
+    await r.pg.click('#rpClose');
+    expect(!/含加薪奉獻/.test(s1) && /2028 年起的全年平均/.test(s1), '報告（保守）：沒有加薪奉獻就不寫「含加薪奉獻」；穩定年度從 2028 年起');
+    await r.pg.evaluate(() => { const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
+  }
+  { // 極端情境：備用金被領光、開始借稅保信封（事故：寫成「不再動用」、結論少判斷詞、見底月份用錯定義、時程沒寫借信封）
+    await r.pg.click('#tabbtn-cars');
+    await r.pg.evaluate(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); }; set('regular', 34000); set('lifeEnv', 0); set('optIrr', 0); });
+    await r.pg.waitForTimeout(200);
+    await r.pg.click('#reportBtn'); await r.pg.waitForTimeout(300);
+    const x = await r.pg.evaluate(() => {
+      const R = state.report.r, html = document.getElementById('rpBody').innerText, f = n => Math.round(n).toLocaleString('zh-TW'), az = availZero(R), cy = efCycle(R);
+      const borrowYears = [1, 2, 3, 4, 5, 6].filter(y => R.rows.some(z => z.y === 2027 + y && z.bal < -0.5));
+      const bl = html.split('\n').find(l => l.startsWith('借用稅保信封：')) || '';
+      const tlOk = borrowYears.every(y => bl.includes(`${2027 + y} 年`));
+      return { level: state.report.h.level, exhausted: !!cy.exhausted, noStop: !/不再動用/.test(cy.text) && /見底歸零/.test(cy.text) && /侵蝕稅保信封/.test(cy.text),
+        lead: /太吃緊，不建議選/.test(html), az: !!az && html.includes(`最快 ${az.y} 年 ${az.m} 月歸零`), tlOk, years: borrowYears.length };
+    });
+    await r.pg.click('#rpClose');
+    expect(x.level === 'red' && x.exhausted && x.noStop && x.lead && x.az && x.tlOk && x.years > 0, '備用金領光時：不寫「不再動用」改寫見底與侵蝕信封、結論寫「太吃緊，不建議選」、用可動用的錢歸零的月份、時程寫借用稅保信封');
+    await r.pg.click('#livPreset button:nth-child(2)'); await r.pg.waitForTimeout(150);
+  }
+  { // 平常月份現金流、目前設定、大白未填警告、恢復預設、最後一年預留 2034/1、備用金提醒依試算
+    const q = await r.pg.evaluate(() => {
+      const p = Object.assign(read(), { regular: 20000, irregular: 0, lifeEnv: 0, optIrr: 0, fillEF: false, etfYearly: true });
+      const x = simulate(p, 'CQ373'), m = x.rows.find(z => z.y === 2028 && z.m === 3), mf = monthFlow(x, 0);
+      return { flowOk: mf.net === m.net && mf.out === m.living + m.fixed + m.car && mf.inc === m.inc,
+        lastOk: x.rows[83].bal + Math.min(0, x.rows[72].net) >= -0.5 && x.rows[73].toEtf >= 0 };
+    });
+    expect(q.flowOk && q.lastOk, '平常月份現金流＝2028/3 收入－支出；2033 年轉 009816 後仍留隔年 1 月的赤字');
+    await r.pg.click('#tabbtn-cars');
+    await r.pg.evaluate(() => { document.querySelector('#yetiMode [data-v="sell"]').click(); const e = document.getElementById('yetiSale'); e.value = 0; e.dispatchEvent(new Event('input')); });
+    await r.pg.waitForTimeout(200);
+    const w = await r.pg.evaluate(() => ({ cars: !document.getElementById('yetiWarnCars').hidden, flow: /平常月份：收入/.test(document.getElementById('t3m').textContent) }));
+    await r.pg.click('#reportBtn'); await r.pg.waitForTimeout(300);
+    const rp = await r.pg.evaluate(() => { const t = document.getElementById('rpBody').innerText; return { set: (tags => tags.length === settingsList(read()).length && tags.some(x => /^生活費 /.test(x)) && tags.some(x => /^\d+ 月交車$/.test(x)) && tags.includes('大白賣車商 0') && tags.some(x => /^退稅與賣車款/.test(x)))([...document.querySelectorAll('#rpBody .rp-tag')].map(e => e.textContent)), warn: /大白選「賣車商」但賣出價是 0/.test(t), flow: /每個月的真實現金流/.test(t), ef: /緊急備用金：(每年會動用|7 年內不會動用|會被領光)/.test(t), stale: /每年秋冬都會動用/.test(t) }; });
+    await r.pg.click('#rpClose');
+    await r.pg.click('#resetSet'); await r.pg.waitForTimeout(200);
+    const rs = await r.pg.evaluate(() => { const p = read(); return { liv: p.regular + p.irregular === D.baseMonth, sm: p.startMonth === 3, yeti: p.yetiMode === 'trade', dest: p.dest === 'cash', warn: document.getElementById('yetiWarnCars').hidden, src: livSource(p) }; });
+    expect(w.cars && w.flow && rp.set && rp.warn && rp.flow && rp.ef && !rp.stale, '大白賣車商 0 元時挑車頁與報告都警告；報告列出目前設定、真實現金流、依試算的備用金提醒');
+    expect(rs.liv && rs.sm && rs.yeti && rs.dest && rs.warn && rs.src === '照 2027 預算', '恢復預設：2027 預算、3 月交車、大白報廢、留現金');
+  }
+  {
+    // 一次投入 009816：日常平衡金來源扣現金、看板外只加市值；大跌情境；淨值含 0050；建議上限不會讓動用備用金提早
+    const e = await r.pg.evaluate(() => {
+      const base = Object.assign(read(), { etfYearly: false, etfLumps: [] }), i = 12 + D.bonusM, A = 30000, Ag = A * Math.pow(1 + base.etfRate, 1 / 12);   // 投入當月就照月報酬成長
+      const x0 = simulate(base, 'CQ373'), xb = simulate(Object.assign({}, base, { etfLumps: [{ y: 2028, m: D.bonusM + 1, amt: A, src: 'bal' }] }), 'CQ373');
+      const xe = simulate(Object.assign({}, base, { etfLumps: [{ y: 2028, m: D.bonusM + 1, amt: A, src: 'ext' }] }), 'CQ373');
+      const xc = simulate(Object.assign({}, base, { etfCrash: true }), 'CQ373');
+      const L = x0.rows[83];
+      const fd = rr => { const z = rr.rows.find(q => q.draw > 0.5); return z ? z.i : 999; };
+      const adv = lumpAdvice(base, 'CQ373'), a1 = adv[1];
+      const xa = simulate(Object.assign({}, base, { etfLumps: [{ y: a1.y, m: a1.m, amt: a1.max, src: 'bal' }] }), 'CQ373');
+      const xo = simulate(Object.assign({}, base, { etfLumps: [{ y: a1.y, m: a1.m, amt: a1.max + 200000, src: 'bal' }] }), 'CQ373');
+      return {
+        bal: Math.abs(xb.rows[i].bal - (x0.rows[i].bal - A)) < 0.5 && Math.abs(xb.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xb.rows[i].toEtf - x0.rows[i].toEtf === A && xb.rows[i].lumpEtf === A,
+        ext: Math.abs(xe.rows[i].bal - x0.rows[i].bal) < 0.5 && Math.abs(xe.rows[i].etf - x0.rows[i].etf - Ag) < 0.5 && xe.rows[i].extEtf === A && !xe.rows[i].toEtf === !x0.rows[i].toEtf,
+        crash: x0.rows[36].etf > 0 ? Math.abs(xc.rows[36].etf - x0.rows[36].etf * 0.7) < 1 && Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1 : Math.abs(xc.rows[36].e0050 - x0.rows[36].e0050 * 0.7) < 1,
+        net: x0.net2033 === [L.bal, L.ef, L.postBal, L.etf, L.e0050, x0.residual, -Math.max(0, L.loanBal)].reduce((t, v) => t + Math.round(v), 0),
+        adv: adv.length === 7 && fd(xa) >= fd(x0) && (a1.max === 0 || fd(xo) < fd(x0) || fd(x0) === 999 && fd(xo) < 999)
+      };
+    });
+    expect(e.bal && e.ext, '一次投入 009816：日常平衡金來源扣現金、看板外存款只加市值');
+    expect(e.crash && e.net, 'ETF 大跌情境 2030 年市值 ×0.7；2033 淨值含 009816 與 0050');
+    expect(e.adv, '一次投入建議上限：投入上限不會讓動用備用金提早，超過很多就會');
+    // 介面：新增一筆、存在這台裝置、年表與報告都出現 ETF 市值與三種情境
+    await r.pg.click('#openAdvBtn'); await r.pg.waitForTimeout(200);
+    await r.pg.click('#etfLumpAdd');
+    await r.pg.fill('#etfLumpList [data-k="amt"]', '20000'); await r.pg.dispatchEvent('#etfLumpList [data-k="amt"]', 'change');
+    await r.pg.selectOption('#etfLumpList [data-k="src"]', 'ext');
+    const u = await r.pg.evaluate(() => ({ ls: JSON.parse(localStorage.getItem('kakeiboCarLumps') || '[]'), p: read().etfLumps, hint: document.getElementById('etfLumpHint').textContent,
+      yt: document.getElementById('yearTable').innerText }));
+    expect(u.ls.length === 1 && u.ls[0].amt === 20000 && u.ls[0].src === 'ext' && u.p.length === 1 && /建議|上限/.test(u.hint) && /2033\/\d+/.test(u.hint), '一次投入：新增一筆存在這台裝置、帶進試算、顯示每年建議上限');
+    expect(/009816 市值/.test(u.yt) && /0050 累積市值/.test(u.yt) && /總資產/.test(u.yt), '年底結算表列出 009816、0050 市值與總資產');
+    const adv = await r.pg.$('#advDlg, dialog[open]'); if (adv) await r.pg.keyboard.press('Escape');
+    await r.pg.evaluate(() => { const b = document.getElementById('reportBtn') || document.getElementById('cReportBtn'); b.click(); }); await r.pg.waitForTimeout(300);
+    const rt = await r.pg.evaluate(() => document.getElementById('rpBody').innerText); const bmY = await r.pg.evaluate(() => `2028/${D.bonusM + 1}`);
+    expect(/ETF 市值/.test(rt) && /保守 3%/.test(rt) && /基準 7%/.test(rt) && /大跌 30%/.test(rt) && /最急時可以賣/.test(rt) && /看板外存款/.test(rt) && rt.includes(`一次投入 009816：${bmY} 20,000（看板外存款）`), '報告：ETF 三種情境、最吃緊月份可賣的市值、列出一次投入的年月與來源');
+    await r.pg.click('#rpClose');
+    await r.pg.evaluate(() => { localStorage.removeItem('kakeiboCarLumps'); loadLumps(); renderLumps(); render(); });
+  }
+  { // 郵局優存：只進不出（不補日常赤字）、合計超過目標時郵局多的整千轉 009816、做法 B 合併上限
+    const q = await r.pg.evaluate(() => {
+      const base = Object.assign(read(), { etfYearly: false, etfLumps: [], efMerge: false, postToEtf: true });
+      const sim = o => simulate(Object.assign({}, base, o), 'CQ373').rows;
+      const x = sim({}), hi = sim({ regular: base.regular + 30000 }), off = sim({ postToEtf: false });
+      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postEtf)) < 0.5);
+      // 做法 B：目標調低到郵局很快就超過，才看得到「補到目標－郵局」與郵局轉出
+      const T0 = D.efTarget; D.efTarget = 60000;
+      const bA = sim({}), bB = sim({ efMerge: true }), bAoff = sim({ postToEtf: false }), bBlump = simulate(Object.assign({}, base, { efMerge: true, fillEF: true }), 'CQ373');
+      D.efTarget = T0;
+      const li = bBlump.rows.findIndex(z => z.lumpEF > 0);
+      return {
+        noDraw: step(x) && step(hi) && hi.some(z => z.draw > 0.5) && hi.some(z => z.bal < -0.5 && z.i > 0) && hi.every(z => !(z.bal < -0.5 && z.i > 0) || z.ef < 0.5),
+        y27: x[11].postBal + x.slice(0, 12).reduce((t, z) => t + z.postEtf, 0) === D.postEnd27[11],
+        under: x.every(z => z.postEtf === 0 || z.ef + z.postBal + z.postEtf > T0) && off.every(z => z.postEtf === 0) && off.every((z, i) => z.postBal === D.postOpen + D.post * (i + 1)),
+        over: [x, bA, bB].every(rows => rows.every(z => z.postEtf % 1000 === 0 && (z.postEtf === 0 || z.ef + z.postBal >= (rows === x ? T0 : 60000) - 0.5))) && bA.some(z => z.postEtf > 0) && bB.some(z => z.postEtf > 0) && bA.every((z, i) => z.ef === bAoff[i].ef && z.bal === bAoff[i].bal),
+        etfUp: bA.some(z => z.postEtf > 0) && sim({}).at(-1).etf >= off.at(-1).etf,
+        mergeCap: bB.filter(z => z.i >= 12 && z.m === D.bonusM + 1).every(z => Math.abs(z.lock - Math.min(D.efLock, Math.max(0, 60000 - (z.postBal + z.postEtf) - bB[z.i - 1].ef))) < 0.5) && bB.some(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock) && bB.reduce((t, z) => t + z.lock, 0) < bA.reduce((t, z) => t + z.lock, 0),
+        lumpCap: li > 0 && Math.abs(bBlump.rows[li].lumpEF - Math.min(bBlump.lump.total, Math.max(0, 60000 - (bBlump.rows[li].postBal + bBlump.rows[li].postEtf) - bBlump.rows[li - 1].ef))) < 0.5,
+        verify: runVerify().filter(v => /郵局優存/.test(v.name)).map(v => v.level)
+      };
+    });
+    expect(q.noDraw, '郵局優存：日常赤字只動用永豐、永豐用完借信封，郵局只加每月存入、不被扣減');
+    expect(q.under && q.y27, '郵局優存：合計沒超過目標時不轉 009816；關掉開關就一直累積；2027 年底和試算表一致');
+    expect(q.over && q.etfUp, '郵局優存：合計超過目標時郵局多的整千轉 009816，轉完合計不低於目標、永豐不被清空');
+    expect(q.mergeCap && q.lumpCap, '做法 B：年終與退稅只把永豐補到「目標－郵局優存」');
+    expect(q.verify.length === 2 && q.verify.every(l => l === 'ok'), '帳目核對：郵局優存只進不出、2027 年底餘額都通過');
+    await r.pg.click('#tabbtn-trend');
+    const yt = await r.pg.evaluate(() => ({ t: document.getElementById('yearTable').innerText, cal: document.querySelector('#cal .mcell').innerText }));
+    expect(/永豐緊急備用金/.test(yt.t) && /郵局公教優存累計/.test(yt.t) && /廣義緊急預備金（永豐＋郵局）/.test(yt.t) && /永豐 .*含郵局/.test(yt.cal), '年底結算表與月曆：永豐、郵局累計、廣義緊急預備金分開列');
+    // 做法 B 開關：目前設定與報告標註、報告提醒永豐變薄
+    await r.pg.evaluate(() => { document.getElementById('efMerge').checked = true; document.getElementById('efMerge').dispatchEvent(new Event('change', { bubbles: true })); });
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const rb = await r.pg.evaluate(() => ({ t: document.getElementById('rpBody').innerText, merge: read().efMerge }));
+    await r.pg.click('#rpClose');
+    await r.pg.evaluate(() => { document.getElementById('efMerge').checked = false; document.getElementById('efMerge').dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(rb.merge && /備用金做法 B（合併郵局優存）/.test(rb.t) && /做法 B：永豐單戶比做法 A 薄/.test(rb.t) && /廣義（再加郵局優存）/.test(rb.t), '做法 B：目前設定與報告標註開關、提醒永豐單戶變薄；報告列出第一層與廣義安全墊');
+  }
+  { // 報告版面：標籤、4 格 KPI、可貸三格只標一格、退稅兩行、預算不跨頁、ETF 三卡、7 年表
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const L = await r.pg.evaluate(() => {
+      const B = document.getElementById('rpBody'), S = state.report, x = S.r, f = n => Math.round(n).toLocaleString('zh-TW'), t = x.rows[x.minBalIdx];
+      const k = [...B.querySelectorAll('.rp-kpis:not(.c3) .rp-kpi')].map(e => e.innerText);
+      const hits = B.querySelectorAll('.rp-tiers td.hit').length, over = /超過極限/.test(B.innerText);
+      const flow = [...B.querySelectorAll('.rp-flow li')].map(e => e.innerText);
+      const keepBudget = [...B.querySelectorAll('.rp-keep')].some(e => /三、預算怎麼調/.test(e.innerText) && e.querySelector('table.detail') && /一般月份實際/.test(e.innerText));
+      return { tags: B.querySelectorAll('.rp-tag').length === settingsList(S.p).length,
+        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns)) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
+        tiers: (() => { const T = S.tiers, P = x.principal0, want = T.comfort != null && P <= T.comfort ? 0 : T.opt != null && P <= T.opt ? 1 : T.max != null && P <= T.max ? 2 : 3;
+          const tds = [...B.querySelectorAll('.rp-tiers td')]; return tds.length === 3 && (want === 3 ? hits === 0 && over : hits === 1 && tds[want].classList.contains('hit') && !over); })(),
+        flow: flow.length === 2 && /^來源/.test(flow[0]) && flow[0].includes(f(x.lump.total)) && /^去向/.test(flow[1]),
+        keepBudget, etf3: B.querySelectorAll('.rp-kpis.c3 .rp-kpi').length === 3 && /應變/.test(B.innerText),
+        noLong: !/2027～2032 年，每年/.test(B.innerText) && (B.innerText.match(/建議放在隨時能動用的高利活存/g) || []).length <= 1 };
+    });
+    await r.pg.click('#rpClose');
+    expect(L.tags && L.kpi, '報告：目前設定是一顆顆標籤；結論 4 格 KPI（實貸、養車、月剩、最吃緊含郵局）和試算一致');
+    expect(L.tiers && L.flow && L.keepBudget, '報告：能貸多少三格只標目前那格、退稅與舊車拆成來源／去向兩行、預算表與說明包成不跨頁區塊');
+    expect(L.etf3 && L.noLong, '報告：ETF 三種情境卡＋應變一行；不再重複貼備用金長段敘述');
+    // 不同生活費讓貸款落在不同格：標出來的格子都要對
+    const tierRuns = await r.pg.evaluate(() => {
+      const el = document.getElementById('regular'), old = el.value, out = [], ids = ['lifeEnv', 'optIrr'], olds = ids.map(i => document.getElementById(i).value);
+      ids.forEach(i => { const e = document.getElementById(i); e.value = 0; e.dispatchEvent(new Event('input')); });
+      for (const reg of [18000, 19000, 20000, 21000, 22000, 24000, 27000, 30000]) {
+        el.value = reg; el.dispatchEvent(new Event('input'));
+        state.report = snapshot(); renderReport();
+        const T = state.report.tiers, P = state.report.r.principal0, want = T.comfort != null && P <= T.comfort ? 0 : T.opt != null && P <= T.opt ? 1 : T.max != null && P <= T.max ? 2 : 3;
+        const tds = [...document.querySelectorAll('#rpBody .rp-tiers td')], hit = tds.findIndex(td => td.classList.contains('hit'));
+        out.push([want, hit]);
+      }
+      el.value = old; el.dispatchEvent(new Event('input'));
+      ids.forEach((i, k) => { const e = document.getElementById(i); e.value = olds[k]; e.dispatchEvent(new Event('input')); });
+      return out;
+    });
+    expect(tierRuns.every(([w, h]) => h === (w === 3 ? -1 : w)) && new Set(tierRuns.map(x => x[0])).size >= 3, '報告：能貸多少在寬裕／建議／極限／超過各種情況都標對格子' + ' ' + JSON.stringify(tierRuns));
+  }
+  await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
+  await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
+  { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
+    await r.pg.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); window.print = () => { const a = document.getElementById('printArea'); window.__p = { title: document.title, theme: document.documentElement.getAttribute('data-theme'), html: a.innerHTML, land: a.className, page: (document.getElementById('printPage') || {}).textContent || '' }; }; });
+    const run = async (open, btn) => { await open(); await r.pg.click(btn); await r.pg.waitForTimeout(200); const x = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint'))); const after = await r.pg.evaluate(() => [document.title, document.documentElement.getAttribute('data-theme'), getComputedStyle(document.getElementById('printArea')).display]); return { x, after }; };
+    const rp = await run(async () => { await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200); await r.pg.check('#rpWithNego'); }, '#rpPrint');
+    const dt = await run(async () => { await r.pg.click('#tabbtn-ledger'); await r.pg.click('#ledgerSubTabs [data-sub="monthly"]'); await r.pg.check('#dtAll'); }, '#dtPrint');
+    const tr = await run(async () => { await r.pg.click('#tabbtn-trend'); }, '#trPrint');
+    const restored = o => o.after[0] === 'J Space 購車評估' && o.after[1] === 'dark' && o.after[2] === 'none';   // 內容保留但畫面上隱藏
+    expect(/J Space 購車方案報告｜CQ373｜\d{4}\/\d+\/\d+<\/b><\/div>/.test(rp.x.html) && !/pa-head[^]*?退稅與賣車款[^]*?<\/div>\s*<div class="report">/.test(rp.x.html) && /class="report nego-page"/.test(rp.x.html), '列印報告：頁首單行（車型＋日期）、談價攻略獨立一頁');
+    expect(/^購車方案報告_CQ373_\d{8}$/.test(rp.x.title) && rp.x.theme === 'light' && /購車方案報告：/.test(rp.x.html) && /車商談價攻略/.test(rp.x.html) && /portrait/.test(rp.x.page) && restored(rp), '列印報告：含談價攻略、淺色、直式、檔名帶車型日期、印完還原');
+    expect(/^逐月明細_/.test(dt.x.title) && (dt.x.html.match(/年逐月收支與水位/g) || []).length === 7 && dt.x.land === 'landscape' && /landscape/.test(dt.x.page) && restored(dt), '列印逐月明細：7 年全部、橫式、印完還原');
+    expect(/^壓力與走勢_/.test(tr.x.title) && /2027 年每個月的現金壓力/.test(tr.x.html) && /年底結算/.test(tr.x.html) && restored(tr), '列印壓力與走勢：月曆與年度結算、印完還原');
+    { // iPhone Safari 只接受點擊當下同步呼叫 print()（事故：手機按了完全沒反應）；深色主題下列印仍是淺色
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200);
+      const sync = await r.pg.evaluate(() => { let n = 0; window.print = () => { n++; }; document.getElementById('rpPrint').click(); const a = n; document.getElementById('dtPrint').click(); document.getElementById('trPrint').click(); return [a, n]; });
+      await r.pg.evaluate(() => { window.dispatchEvent(new Event('afterprint')); document.documentElement.setAttribute('data-theme', 'dark'); });
+      await r.pg.emulateMedia({ media: 'print' });
+      const pc = await r.pg.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), getComputedStyle(document.getElementById('printArea')).display, document.getElementById('printArea').innerText.length]);
+      await r.pg.emulateMedia({ media: null }); await r.pg.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      expect(sync[0] === 1 && sync[1] === 3, '列印：三個列印按鈕都在點擊當下同步呼叫 print()');
+      expect(pc[0].toUpperCase() === '#F5F7FA' && pc[1].toUpperCase() === '#0F172A' && pc[2] === 'block' && pc[3] > 100, '列印：afterprint 提早觸發、主題已切回深色時，列印仍是淺色且內容還在');
+    }
+    { // 安裝成 App 的視窗會默默忽略 print()：要還原主題、留著列印內容、提示 ⌘P／Ctrl+P（事故：桌面安裝版只變淺色）
+      await r.pg.clock.install();
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300);
+      await r.pg.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); window.print = () => {}; document.execCommand = () => false; });
+      await r.pg.click('#rpPrint');
+      const mid = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme')]);
+      await r.pg.clock.runFor(1600);
+      const ign = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme'), document.getElementById('printArea').innerText.length, document.title]);
+      await r.pg.emulateMedia({ media: 'print' });
+      const pm = await r.pg.evaluate(() => [getComputedStyle(document.getElementById('printArea')).display, getComputedStyle(document.getElementById('printHelp')).display]);
+      await r.pg.emulateMedia({ media: null });
+      await r.pg.click('#printHelpClose');
+      // 列印畫面有出來（觸發 beforeprint）就不提示
+      await r.pg.evaluate(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')); });
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300); await r.pg.click('#rpPrint'); await r.pg.clock.runFor(1600);
+      const ok2 = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme')]);
+      await r.pg.evaluate(() => { window.dispatchEvent(new Event('afterprint')); document.documentElement.removeAttribute('data-theme'); });
+      expect(mid[0] === true && mid[1] === 'light' && ign[0] === false && ign[1] === 'dark' && ign[2] > 100 && ign[3] === 'J Space 購車評估' && pm[0] === 'block' && pm[1] === 'none', '列印被忽略時：1.5 秒後還原深色與標題、跳出 ⌘P／Ctrl+P 提示，列印內容還在（按 ⌘P 會印報告）');
+      expect(ok2[0] === true && ok2[1] === 'light', '列印畫面有出來時：不跳提示');
+      // 連按兩次：第一次被忽略、1.5 秒內再按且成功 → 不跳提示，印完標題回到原本的
+      await r.pg.evaluate(() => { window.print = () => {}; });
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300); await r.pg.click('#rpPrint'); await r.pg.clock.runFor(500);
+      await r.pg.evaluate(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')); });
+      await r.pg.click('#tabbtn-ledger'); await r.pg.click('#dtPrint'); await r.pg.clock.runFor(1600);
+      await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      const tw = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.title, document.documentElement.getAttribute('data-theme')]);
+      expect(tw[0] === true && tw[1] === 'J Space 購車評估' && tw[2] === null, '連按兩次列印：不誤跳提示，標題與主題還原成原本的');
+    }
+    { // 列印媒體下：談價清單每一題都有方框（事故：第 5 題漏印）
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200); await r.pg.check('#rpWithNego');
+      await r.pg.evaluate(() => { window.print = () => {}; }); await r.pg.click('#rpPrint'); await r.pg.waitForTimeout(200);
+      await r.pg.emulateMedia({ media: 'print' });
+      const bx = await r.pg.evaluate(() => { const ls = [...document.querySelectorAll('#printArea .check label')]; return { n: ls.length, want: negoQs(state.report).length, box: ls.every(l => getComputedStyle(l, '::before').content === '"□"'), inp: [...document.querySelectorAll('#printArea .check input')].every(i => getComputedStyle(i).display === 'none') }; });
+      await r.pg.emulateMedia({ media: null }); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      expect(bx.n === bx.want && bx.n >= 5 && bx.box && bx.inp, '列印談價攻略：每一題（含第 5 題）都印出方框');
+    }
+    await r.pg.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+  }
+  { // 壓力月曆：年度可切換、和逐月明細的年度連動、7 年全部、點月份看明細、列印照選擇
+    await r.pg.click('#tabbtn-trend');
+    await r.pg.selectOption('#calYear', '2029'); await r.pg.waitForTimeout(100);
+    const one = await r.pg.evaluate(() => ({ ids: [...document.querySelectorAll('#cal [data-cal-m]')].map(e => +e.dataset.calM), det: document.getElementById('detailYear').value, t: document.getElementById('calTitle').textContent,
+      bal: document.querySelector('#cal [data-cal-m="28"] .mcell-bal').textContent === fmt(state.lastR.rows[28].bal) }));
+    await r.pg.click('#cal [data-cal-m="28"]'); await r.pg.waitForTimeout(100);
+    const ins = await r.pg.evaluate(() => ({ t: document.getElementById('monthInspector').innerText, bal: fmt(state.lastR.rows[28].bal), act: document.querySelector('#cal .mcell.active').dataset.calM }));
+    await r.pg.click('#tabbtn-ledger'); await r.pg.click('#ledgerSubTabs [data-sub="monthly"]');
+    await r.pg.selectOption('#detailYear', '2031'); await r.pg.waitForTimeout(100); await r.pg.click('#tabbtn-trend');
+    const sync = await r.pg.evaluate(() => ({ cy: document.getElementById('calYear').value, act: (document.querySelector('#cal .mcell.active') || {}).dataset?.calM, t: document.getElementById('monthInspector').innerText }));
+    await r.pg.check('#calAll'); await r.pg.waitForTimeout(100);
+    const all = await r.pg.evaluate(() => ({ n: document.querySelectorAll('#cal [data-cal-m]').length, h: [...document.querySelectorAll('#cal .cal-yr')].map(e => e.textContent).join(), t: document.getElementById('calTitle').textContent }));
+    await r.pg.evaluate(() => { window.print = () => { window.__p = document.getElementById('printArea').innerHTML; }; });
+    await r.pg.click('#trPrint'); await r.pg.waitForTimeout(200);
+    const pr = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    expect(one.ids.join() === Array.from({ length: 12 }, (_, i) => 24 + i).join() && one.det === '2029' && /^2029 年每個月的現金壓力/.test(one.t) && one.bal, '壓力月曆：選 2029 顯示那年 12 個月、逐月明細年度跟著變');
+    expect(/2029 年 5 月明細/.test(ins.t) && ins.t.includes(ins.bal) && ins.act === '28', '壓力月曆：點 2029 年 5 月，明細顯示那個月');
+    expect(sync.cy === '2031' && sync.act === '52' && /2031 年 5 月明細/.test(sync.t), '逐月明細改年度時，壓力月曆跟著換年、停在同一個月');
+    expect(all.n === 84 && all.h === '2027 年,2028 年,2029 年,2030 年,2031 年,2032 年,2033 年' && /^2027～2033 年/.test(all.t), '壓力月曆：7 年全部顯示 84 個月、每年有標題');
+    expect((pr.match(/class="cal-grid"/g) || []).length === 7 && /2027～2033 年每個月的現金壓力/.test(pr) && !/點擊月份/.test(pr), '列印壓力與走勢：照畫面印 7 年月曆');
+    await r.pg.uncheck('#calAll'); await r.pg.selectOption('#calYear', '2027'); await r.pg.waitForTimeout(100);
+  }
+  await r.pg.click('#openAdvBtn'); await r.pg.fill('#net2', '65000'); await r.pg.click('#pfSave'); await r.pg.waitForTimeout(1000);
+  expect(/已儲存/.test(await r.pg.$eval('#pfMsg', e => e.textContent)) && r.calls.filter(c => c.method === 'carProfile').map(c => c.args.net2).join() === '65000', '儲存個人參數：送出改過的值');
+  if (r.errs.length) console.log('    errs:', r.errs.slice(0, 3));
+  expect(!r.errs.length, '正常流程沒有 console 錯誤');
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(null) });
+  { const s = await st(r.pg); expect(s.inc === 's1' && /通過/.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
+  { // 沒存過的欄位顯示使用中的值與來源；樂觀用估算值
+    const v = await r.pg.evaluate(() => { const g = id => document.getElementById(id).value, tag = id => document.querySelector(`.pf-src[data-for="${id}"]`).textContent;
+      return { g2: +g('gross2'), n2: +g('net2'), t2: tag('gross2'), ef: +g('pfEfTarget'), tef: tag('pfEfTarget'), pch: +g('pfPchome'), gem: +g('pfGemini'), tgem: tag('pfGemini'), hint: !document.getElementById('s2Hint').hidden,
+        items: [...document.querySelectorAll('#pfSubsList label')].map(l => l.textContent.replace(/\s+/g, ' ').trim()), D: [D.efTarget, D.pchome, D.gemini] }; });
+    const wh = 0.95, g1 = Math.round(B.merit / (2 * wh) / 10) * 10, g2 = Math.round(g1 * 1.04 / 10) * 10;
+    expect(v.g2 === g2 && v.n2 === B.pay + Math.round((g2 - g1) * 0.93) && v.t2 === '估算' && v.hint, '沒存過：樂觀的應發、實發自動帶入估算值並標「估算」');
+    expect(v.ef === 100000 && v.tef === '來自試算表' && v.pch === 1500 && v.gem === GEMINI && v.tgem === '來自卡費表' && v.D.join() === [100000, 1500, GEMINI].join(), '沒存過：備用金目標、PCHOME、Gemini 顯示使用中的值與來源');
+    expect(v.items.length === 4 && !v.items.some(x => /PCHOME/.test(x)) && v.items.some(x => /年繳服務丙\s*100$/.test(x)), '可停訂閱：列出卡費表的訂閱（不含分期），年繳攤成每月平均');
+    const none = await r.pg.evaluate(() => budgetPlan(read(), 'CQ373').steps.some(x => x.k === '訂閱'));
+    await r.pg.evaluate(() => { [...document.querySelectorAll('#pfSubsList [data-sub]')].slice(0, 2).forEach(c => { c.checked = true; }); document.getElementById('pfSubsList').dispatchEvent(new Event('change')); });
+    const two = await r.pg.evaluate(() => ({ amt: SUBS_CUT.amount, step: budgetPlan(Object.assign(read(), { regular: 40000 }), 'CQ373').steps.find(x => x.k === '訂閱') }));
+    expect(!none && two.amt === 400 && two.step && two.step.cut === 400, '可停訂閱：沒勾就不停；勾兩項時一鍵配預算可停 400');
+  }
+  { // 事故：沒填收入時按「收入」切到保守／樂觀，計算沒變、奉獻核對卻判成不符
+    expect(/保守/.test(await r.pg.$eval('#incBadge', e => e.textContent)), '沒有個人參數：收入按鈕顯示「保守」');
+    await r.pg.click('#tabbtn-cars'); await r.pg.click('#incBadge'); await r.pg.waitForTimeout(300);
+    const bad = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
+    expect(await r.pg.$eval('#incMode', e => e.value) === 's2' && /樂觀/.test(await r.pg.$eval('#incBadge', e => e.textContent)) && !bad.length, '沒存過第二階段時按收入：用估算值切到樂觀、核對沒有不符' + (bad.length ? '（' + bad.join('、') + '）' : ''));
+    await r.pg.evaluate(() => { const e = document.getElementById('incMode'); e.value = 's2'; e.dispatchEvent(new Event('change')); }); await r.pg.waitForTimeout(200);
+    const bad2 = await r.pg.evaluate(() => runVerify().filter(x => x.level === 'bad').map(x => x.name));
+    expect(!bad2.length, '沒有個人參數但手動選樂觀：核對沒有不符' + (bad2.length ? '（' + bad2.join('、') + '）' : ''));
+  }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign(carData(PROFILE), { post: undefined }) } : { ok: true, data: { backend: 'x' } } });
+  { const s = await st(r.pg); expect(/郵局優存/.test(s.gate + s.src) && /後端需要更新/.test(s.gate + s.src), '後端沒回傳郵局優存：提示更新後端'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async () => ({ ok: false, error: '未知的功能：carData' }) });
+  { const s = await st(r.pg); expect(/立即更新/.test(s.gate) && /未知的功能：carData/.test(s.gate), '後端舊版：提示立即更新並附原始訊息'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: async () => ({ ok: false, error: '密碼錯誤或尚未執行 setup()' }), cache: carData(PROFILE) });
+  { const s = await st(r.pg); expect(!s.gate && /上次讀到/.test(s.src) && /密碼不對/.test(s.src), '密碼錯但有快取：顯示上次資料並說明原因'); }
+  await r.pg.context().close();
+
+  r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
+  expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');
+  await r.pg.screenshot({ path: join(tmpdir(), 'car-phone.png') }); console.log('  截圖', join(tmpdir(), 'car-phone.png'));
+  await r.pg.context().close();
+  await b.close();
+  console.log(failed ? failed + ' 項失敗' : '全部通過');
+  process.exit(failed ? 1 : 0);
+})();

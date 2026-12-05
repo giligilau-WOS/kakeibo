@@ -17,6 +17,7 @@
 | `Code_單一檔案版.gs` | Apps Script 後端，單一檔案。內含 `CONFIG`／`PROFILE`（各年度試算表 ID 與儲存格位置）、`api()` 路由、各功能函式，最後的 `APP_HTML` 是**內嵌的 Apps Script 網頁版前端** |
 | `index.html` | GitHub Pages 獨立前端（PWA），用 `fetch` POST 到 Apps Script `/exec`，連線網址和密碼 `k` 存在 localStorage `kakeiboCfg` |
 | `manifest.json`、`icon-*.png` | PWA 設定 |
+| `car.html` | **購車評估**（J Space）獨立頁面，GitHub Pages 上的 `/kakeibo/car.html`。和 App 共用 `kakeiboCfg` 連線，只呼叫後端 `carData`（只讀）與 `carProfile`（只寫 Script Properties「CAR_PROFILE」）。repo 公開，**檔案裡不能放實際金額**（`check.mjs` 會擋），收入等個人參數存在後端 |
 | `kid-demo.html` | **另一個專案**：小布丁的「學習面板」，與家計簿無關，改家計簿時不要動它 |
 | `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號（`node tools/check.mjs`） |
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |
@@ -76,9 +77,11 @@
 7. **漏網之魚變規則**：事後發現漏抓的 bug，要判斷它屬於哪一類：能自動攔的，加進 `tools/check.mjs` 或 verify 技能；寫程式時常犯的，在本檔加一行禁令；特定模組的陷阱，在 `REVIEW.md` 加一列「觸發條件＋檢查＋事故原因」。同時順手刪掉重複或過時的規則。
 
 - **錯誤訊息不能吞掉原文**：把外部 API 的錯誤改寫成中文說明時，一定要附上原始訊息；不要把多種原因歸成同一個提示（事故：Apps Script API 的「Cloud 專案沒啟用」被說成「去個人設定開啟」，使用者明明開了還是失敗）。
+- **`window.print()` 要在點擊當下同步呼叫**：不能包在 `setTimeout`／`requestAnimationFrame`／Promise 後面，也不要在 `afterprint` 清掉列印內容或依賴切主題的時機（事故：iPhone Safari 按「列印／存成 PDF」完全沒反應）。安裝成 App 的視窗可能默默忽略 `print()`，要用 `beforeprint` 判斷有沒有真的開出列印畫面，沒開就還原畫面並提示 ⌘P／Ctrl+P（事故：桌面安裝版按了只變淺色）。
 
 ## 注意
 
 - 這個 repo 是 **public**，`CONFIG` 裡看得到試算表 ID。所以三份試算表的共用設定必須維持「**限制**」（只有擁有者），不能用「知道連結的任何人」。Apps Script 以擁有者身分執行，不受影響。
 - 不要把 Apps Script 的密碼 `TOKEN`（存在 Script Properties）、部署網址或任何帳號資訊寫進 repo。
+- **家裡的實際金額（薪資、獎金、預算、餘額、帳戶水位）不能進 repo**，包括測試假資料和 commit 訊息。假資料一律自己編，不要從試算表、claude.ai 看板或對話裡的數字抄（事故：`tests/car-e2e.mjs` 的假資料沿用了看板內建的真實數字，被推上公開的 `main`）。
 - 時區固定是 `Asia/Taipei`。
