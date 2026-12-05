@@ -151,6 +151,10 @@
     @media (max-width: 720px) { .cmp-grid { grid-template-columns: 1fr; } }
     .ctrl-toggle { display: none; }
     #printArea { display: none; }
+    .print-help { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 70; max-width: 560px; margin: 0 auto; display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(15, 23, 42, .25); font-size: 14px; line-height: 1.6; }
+    .print-help[hidden] { display: none; }
+    .print-help kbd { font: inherit; font-weight: 800; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 5px; }
+    .print-help .ph-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
     .pf-src { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-bg); border-radius: 6px; padding: 0 5px; }
     .pf-src:empty { display: none; }
     .lump-list { display: grid; gap: 6px; margin-bottom: 6px; }
@@ -1593,6 +1597,10 @@
   </dialog>
 
   <div id="printArea"></div>
+  <div id="printHelp" class="print-help" role="status" hidden>
+    <div><b>沒有跳出列印畫面？</b>安裝成 App 的視窗有時不支援網頁叫出列印。內容已經準備好，直接按 <kbd>⌘P</kbd>（Mac）或 <kbd>Ctrl+P</kbd>（Windows）就會印這份；或改用瀏覽器開啟這一頁再按列印。</div>
+    <div class="ph-btns"><a class="btn sm" id="printHelpOpen" target="_blank" rel="noopener">用瀏覽器開啟</a><button type="button" class="btn sm" id="printHelpClose">知道了</button></div>
+  </div>
 
   <dialog id="cfgDlg" aria-labelledby="cfgTitle">
     <form id="cfgForm" style="padding:22px;display:grid;gap:12px;min-width:min(420px,90vw)">
@@ -3500,7 +3508,9 @@
 
     // ===== 列印／存成 PDF：把要輸出的內容放進 #printArea，暫時切淺色，叫出瀏覽器列印 =====
     const PRINT_TITLE = { report: '購車方案報告', detail: '逐月明細', trend: '壓力與走勢' };
+    let printRestore = null;   // 上一次列印還沒還原時，先還原再開始，避免把「已改過的標題／主題」當成原本的
     function printDoc(kind) {
+      if (printRestore) printRestore();
       const root = document.documentElement, prevTheme = root.getAttribute('data-theme');
       root.setAttribute('data-theme', 'light');
       if (kind === 'trend') render();   // 圖表用淺色重畫
@@ -3539,14 +3549,28 @@
       const rp = $('rpDlg'); if (rp.open && rp.close) rp.close();
       let restored = false;
       const done = () => {
-        if (restored) return; restored = true;
+        if (restored) return; restored = true; printRestore = null;
         window.removeEventListener('afterprint', done);
         document.title = oldTitle;
         if (prevTheme) root.setAttribute('data-theme', prevTheme); else root.removeAttribute('data-theme');
         render();   // 內容留在 #printArea（畫面上隱藏），下次列印會覆蓋；iPhone 可能在真正列印前就觸發 afterprint
       };
       window.addEventListener('afterprint', done);
+      printRestore = done;
+      // 有些「安裝成 App」的視窗會默默忽略 print()（事故：桌面安裝版按了只變淺色、沒有列印畫面）。用 beforeprint 判斷列印畫面有沒有真的出來
+      let started = false;
+      const onBefore = () => { started = true; };
+      window.addEventListener('beforeprint', onBefore);
+      $('printHelp').hidden = true;
       window.print();   // 一定要在點擊當下同步呼叫：iPhone Safari 會擋掉延遲呼叫的 print()（事故：手機按了完全沒反應）
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!started && !ios) { try { document.execCommand('print'); } catch (e) {} }   // Safari 的備用列印指令；iPhone 的 print() 是非同步的，不能再叫一次
+      setTimeout(() => {
+        window.removeEventListener('beforeprint', onBefore);
+        if (started) return;   // 之後又按一次且成功時，那次的 beforeprint 也會讓這裡變成 true
+        done();   // 列印畫面沒出來：先把主題、標題還原，不要卡在淺色
+        $('printHelp').hidden = false;   // 列印內容還留在 #printArea，按 ⌘P／Ctrl+P 就會印報告
+      }, 1500);
     }
 
     // ===== 7. 分頁與事件綁定 =====
@@ -3778,6 +3802,8 @@
         try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, meritRetro: $('meritRetro').checked, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
       }));
       $('rpPrint').addEventListener('click', () => printDoc('report'));
+      $('printHelpOpen').href = location.href.split('#')[0];
+      $('printHelpClose').addEventListener('click', () => { $('printHelp').hidden = true; });
       $('dtPrint').addEventListener('click', () => printDoc('detail'));
       $('trPrint').addEventListener('click', () => printDoc('trend'));
       loadLumps(); renderLumps();

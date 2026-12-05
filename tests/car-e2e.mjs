@@ -368,6 +368,34 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       expect(sync[0] === 1 && sync[1] === 3, '列印：三個列印按鈕都在點擊當下同步呼叫 print()');
       expect(pc[0].toUpperCase() === '#F5F7FA' && pc[1].toUpperCase() === '#0F172A' && pc[2] === 'block' && pc[3] > 100, '列印：afterprint 提早觸發、主題已切回深色時，列印仍是淺色且內容還在');
     }
+    { // 安裝成 App 的視窗會默默忽略 print()：要還原主題、留著列印內容、提示 ⌘P／Ctrl+P（事故：桌面安裝版只變淺色）
+      await r.pg.clock.install();
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300);
+      await r.pg.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); window.print = () => {}; document.execCommand = () => false; });
+      await r.pg.click('#rpPrint');
+      const mid = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme')]);
+      await r.pg.clock.runFor(1600);
+      const ign = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme'), document.getElementById('printArea').innerText.length, document.title]);
+      await r.pg.emulateMedia({ media: 'print' });
+      const pm = await r.pg.evaluate(() => [getComputedStyle(document.getElementById('printArea')).display, getComputedStyle(document.getElementById('printHelp')).display]);
+      await r.pg.emulateMedia({ media: null });
+      await r.pg.click('#printHelpClose');
+      // 列印畫面有出來（觸發 beforeprint）就不提示
+      await r.pg.evaluate(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')); });
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300); await r.pg.click('#rpPrint'); await r.pg.clock.runFor(1600);
+      const ok2 = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.documentElement.getAttribute('data-theme')]);
+      await r.pg.evaluate(() => { window.dispatchEvent(new Event('afterprint')); document.documentElement.removeAttribute('data-theme'); });
+      expect(mid[0] === true && mid[1] === 'light' && ign[0] === false && ign[1] === 'dark' && ign[2] > 100 && ign[3] === 'J Space 購車評估' && pm[0] === 'block' && pm[1] === 'none', '列印被忽略時：1.5 秒後還原深色與標題、跳出 ⌘P／Ctrl+P 提示，列印內容還在（按 ⌘P 會印報告）');
+      expect(ok2[0] === true && ok2[1] === 'light', '列印畫面有出來時：不跳提示');
+      // 連按兩次：第一次被忽略、1.5 秒內再按且成功 → 不跳提示，印完標題回到原本的
+      await r.pg.evaluate(() => { window.print = () => {}; });
+      await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.clock.runFor(300); await r.pg.click('#rpPrint'); await r.pg.clock.runFor(500);
+      await r.pg.evaluate(() => { window.print = () => window.dispatchEvent(new Event('beforeprint')); });
+      await r.pg.click('#tabbtn-ledger'); await r.pg.click('#dtPrint'); await r.pg.clock.runFor(1600);
+      await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      const tw = await r.pg.evaluate(() => [document.getElementById('printHelp').hidden, document.title, document.documentElement.getAttribute('data-theme')]);
+      expect(tw[0] === true && tw[1] === 'J Space 購車評估' && tw[2] === null, '連按兩次列印：不誤跳提示，標題與主題還原成原本的');
+    }
     { // 列印媒體下：談價清單每一題都有方框（事故：第 5 題漏印）
       await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200); await r.pg.check('#rpWithNego');
       await r.pg.evaluate(() => { window.print = () => {}; }); await r.pg.click('#rpPrint'); await r.pg.waitForTimeout(200);
