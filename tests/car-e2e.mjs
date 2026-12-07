@@ -49,7 +49,11 @@ function fixtures(mut = {}) {
   const tot = pay.map((p, i) => p + ye[i] + mr[i] + tr[i] + init[i] + refill[i]);
   let income = [['項目', '1月'], inc12('總計', tot), inc12('薪資', pay), inc12('年終獎金', ye), inc12('考績獎金', mr), inc12('不休假獎金/國旅卡核銷', tr), inc12('其他(永豐回補：…)', refill), inc12('上年度結餘轉入', init)];
   const yf = [['標題'], inc12('【A. 活存清算區】期初（…）', [B.envOpen, ...Array(11).fill(0)]), inc12('(+) 本月平滑中心與0050存入(…)', [B.envDeposit, ...Array(11).fill(20000)]),
-    ['【實際支出明細 (…)】', '1月'], inc12('某保險', B.bills), inc12('0050定期定額扣款（…）', R12(B.dca)), inc12('(=) 日常平衡金餘額（…）', pool)];
+    ['【實際支出明細 (…)】', '1月'], inc12('某保險', B.bills), inc12('0050定期定額扣款（…）', R12(B.dca)), inc12('(=) 日常平衡金餘額（…）', pool),
+    // 車子的稅與車險（虛構金額；放在支出明細區外，不影響信封核對）
+    inc12('大白牌照稅', [0, 0, 0, 3000, ...Array(8).fill(0)]), inc12('大白汽車燃料費', [...Array(6).fill(0), 3000, ...Array(5).fill(0)]),
+    inc12('小白牌照稅', [0, 0, 0, 2000, ...Array(8).fill(0)]), inc12('小白汽車燃料費', [...Array(6).fill(0), 2000, ...Array(5).fill(0)]),
+    inc12('車險(年繳)', [0, 0, 0, 12000, ...Array(8).fill(0)])];
   if (B.envOpen + B.envDeposit - B.dca - B.bills[0] !== B.float27[0]) throw new Error('假資料設計錯誤：信封 1 月對不上');
   const cats = Object.keys(B.march);
   const march = [['支出項目', ...cats, '總計'], ['預算', ...cats.map(k => f(B.march[k])), f(cats.reduce((t, k) => t + B.march[k], 0))]];
@@ -78,7 +82,8 @@ function fixtures(mut = {}) {
   return map;
 }
 const URL0 = 'https://script.google.com/macros/s/FAKE/exec';
-const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000, yetiSale: 70000, efTarget: 100000, efLock: 50000, pchome: 1200, gemini: GEMINI, subsCutAmt: 500, subsCutText: '假訂閱', savedAt: '2026-12-03T00:00:00Z' };
+const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000, yetiSale: 70000, efTarget: 100000, efLock: 50000, pchome: 1200, gemini: GEMINI, subsCutAmt: 500, subsCutText: '假訂閱',
+  carDisc: 8000, ins1: 20000, ins2: 15000, whiteMonthly: 1200, yetiEnv: 4000, yetiRefund: 1000, savedAt: '2026-12-03T00:00:00Z' };   // 車價欄位也是虛構
 function carData(profile) {
   const fx = fixtures();
   return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
@@ -312,6 +317,41 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.evaluate(() => { document.getElementById('efMerge').checked = false; document.getElementById('efMerge').dispatchEvent(new Event('change', { bubbles: true })); });
     expect(rb.merge && /備用金做法 B（合併郵局優存）/.test(rb.t) && /做法 B：永豐單戶比做法 A 薄/.test(rb.t) && /廣義（再加郵局優存）/.test(rb.t), '做法 B：目前設定與報告標註開關、提醒永豐單戶變薄；報告列出第一層與廣義安全墊');
   }
+  { // 車價拆解：總價逐項加總、稅險分第 1 年／第 2 年起、太太接手小白、大白過渡金抵貸款與信封
+    const c = await r.pg.evaluate(() => {
+      const p = read(), car = CARS.find(x => x.id === 'CQ373'), cc = carCost(p);
+      const acc = (pj, fk, kl) => (pj ? CARX.proj9 - CARX.accFund : CARX.ext10) + (fk ? 0 : CARX.fsk) + CARX.small + (kl ? CARX.keyless : 0);
+      const whiteIns = p.whiteMonthly * 12 - D.whiteTax, yetiIns = D.carInsAll - whiteIns;
+      const x = simulate(p, 'CQ373'), s0 = p.startMonth - 1, off = simulate(Object.assign({}, p, { wifeWhite: false }), 'CQ373'), noB = simulate(Object.assign({}, p, { yetiEnv: 0 }), 'CQ373');
+      return {
+        read: D.yetiTax === 6000 && D.whiteTax === 4000 && D.carInsAll === 12000,
+        sum: x.principal0 === car.price - p.carDisc + CARX.plateFee + p.ins1 + acc(p.proj9, p.fskFree, p.keyless) - p.yetiEnv - p.yetiRefund && cc.acc === acc(p.proj9, p.fskFree, p.keyless),
+        combos: [[1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 0]].every(([a, b, k]) => accOf({ proj9: !!a, fskFree: !!b, keyless: !!k }) === acc(a, b, k)),
+        tax: p.taxIns1 === Math.round((CARX.carTax - D.yetiTax - yetiIns) / 12) && p.taxIns === Math.round((CARX.carTax - D.yetiTax - yetiIns + p.ins2) / 12)
+          && x.rows[s0].taxIns === p.taxIns1 && x.rows[s0 + 11].taxIns === p.taxIns1 && x.rows[s0 + 12].taxIns === p.taxIns && x.rows[s0 - 1].taxIns === 0,
+        white: p.wifeWhite && x.rows[s0].white === p.whiteMonthly && x.rows[s0 - 1].white === 0 && off.rows[s0].white === 0 && Math.abs((x.rows[s0 + 3].bal - off.rows[s0 + 3].bal) - p.whiteMonthly * 4) < 0.5,
+        env: Math.abs((x.rows[s0].float - noB.rows[s0].float) + p.yetiEnv) < 0.5 && noB.principal0 - x.principal0 === p.yetiEnv,
+        ok: runVerify().filter(v => v.level === 'bad').map(v => v.name), sumTxt: document.getElementById('carCostSum').textContent
+      };
+    });
+    expect(c.read && c.sum && c.combos, '車價拆解：從永豐表讀大白、小白稅與車險；實貸＝牌價－折讓＋領牌＋首年保費＋選配－大白過渡金；四種選配組合金額正確');
+    expect(c.tax && c.white && c.env && !c.ok.length, '稅險第 1 年不含保費、第 2 年起加丙式；太太接手小白從交車月起家用少這筆；大白信封份額抵貸款也從信封扣；核對全過' + (c.ok.length ? '（' + c.ok.join('、') + '）' : ''));
+    expect(/辦到好/.test(c.sumTxt) && !/還沒填/.test(c.sumTxt), '進階設定顯示辦到好拆解；都填了就不提醒');
+    // 報告：總價拆解表各項加總＝實貸、附太太直付備註；談價攻略四種情境與防坑規則
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
+    const rq = await r.pg.evaluate(() => {
+      const el = document.getElementById('rpCost'), n = t => +t.replace(/[^\d-]/g, ''), S = state.report, L = negoLines(S);
+      const tot = [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0);
+      const rows = [...document.querySelectorAll('#ngScen tr')].slice(1).map(tr => [...tr.cells].map(c => c.textContent));
+      const want = [[true, true], [true, false], [false, true], [false, false]].map(([a, b]) => S.car.price + carCost(Object.assign({}, S.p, { proj9: a, fskFree: b })).addon);
+      const ng = document.getElementById('ngBody').innerText;
+      return { cost: tot === n(el.querySelector('[data-total]').textContent) && tot === S.r.principal0 && /太太年終直付/.test(el.textContent),
+        scen: rows.length === 4 && rows.every((c, i) => n(c[4]) === want[i] && (want[i] <= L.ok ? /達開口目標|可成交/.test(c[5]) : /超過/.test(c[5]))),
+        rules: /車機三選一/.test(ng) && /保險禮包公式/.test(ng) && /撞單/.test(ng) && !/丙式險 2\.2 萬/.test(ng) };
+    });
+    await r.pg.click('#rpClose');
+    expect(rq.cost && rq.scen && rq.rules, '報告總價拆解表加總＝實貸並註明太太直付；談價攻略四種配件情境的實貸與落點正確、有防坑規則');
+  }
   { // 報告版面：標籤、4 格 KPI、可貸三格只標一格、退稅兩行、預算不跨頁、ETF 三卡、7 年表
     await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
     const L = await r.pg.evaluate(() => {
@@ -321,7 +361,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const flow = [...B.querySelectorAll('.rp-flow li')].map(e => e.innerText);
       const keepBudget = [...B.querySelectorAll('.rp-keep')].some(e => /三、預算怎麼調/.test(e.innerText) && e.querySelector('table.detail') && /一般月份實際/.test(e.innerText));
       return { tags: B.querySelectorAll('.rp-tag').length === settingsList(S.p).length,
-        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns)) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
+        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns1)) && k[1].includes(f(x.paymentNow + S.p.taxIns)) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
         tiers: (() => { const T = S.tiers, P = x.principal0, want = T.comfort != null && P <= T.comfort ? 0 : T.opt != null && P <= T.opt ? 1 : T.max != null && P <= T.max ? 2 : 3;
           const tds = [...B.querySelectorAll('.rp-tiers td')]; return tds.length === 3 && (want === 3 ? hits === 0 && over : hits === 1 && tds[want].classList.contains('hit') && !over); })(),
         flow: flow.length === 2 && /^來源/.test(flow[0]) && flow[0].includes(f(x.lump.total)) && /^去向/.test(flow[1]),
@@ -440,6 +480,8 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
 
   r = await page(b, { handler: ok(null) });
   { const s = await st(r.pg); expect(s.inc === 's1' && /通過/.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
+  { const u = await r.pg.evaluate(() => { document.getElementById('reportBtn').click(); const t = document.getElementById('carCostSum').textContent, rp = document.getElementById('rpBody').innerText; document.getElementById('rpClose').click(); return [t, rp]; });
+    expect(/還沒填：空車折讓、首年保費、第 2 年起保費、小白每月稅險保/.test(u[0]) && /還沒填：空車折讓/.test(u[1]), '沒存過車價欄位：進階設定與報告都提醒還沒填哪些'); }
   { // 沒存過的欄位顯示使用中的值與來源；樂觀用估算值
     const v = await r.pg.evaluate(() => { const g = id => document.getElementById(id).value, tag = id => document.querySelector(`.pf-src[data-for="${id}"]`).textContent;
       return { g2: +g('gross2'), n2: +g('net2'), t2: tag('gross2'), ef: +g('pfEfTarget'), tef: tag('pfEfTarget'), pch: +g('pfPchome'), gem: +g('pfGemini'), tgem: tag('pfGemini'), hint: !document.getElementById('s2Hint').hidden,

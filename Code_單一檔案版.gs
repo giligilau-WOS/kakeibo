@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.05-1100';
+const BACKEND_VERSION = '2026.12.07-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2356,7 +2356,8 @@ const CAR_RANGES_2027 = {
   subs: ['卡費', 'A1:N20'],   // 固定訂閱區（購車頁勾選可停的訂閱）
   post: ['郵局優存帳戶', 'A1:O12']   // 郵局公教優存餘額（算進緊急預備金目標）
 };
-const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale'];
+// 車價拆解（CQ373 詢價）：空車折讓、首年保費、第 2 年起保費、小白每月稅險保（太太接手）、大白車險信封份額與保單退費
+const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund'];
 function carTrim_(rows) {                    // 去掉尾端整列空白，減少回傳量
   let n = rows.length;
   while (n && rows[n - 1].every(function (c) { return c === ''; })) n--;
