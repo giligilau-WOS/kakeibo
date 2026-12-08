@@ -1747,11 +1747,12 @@
       const yetiIns = p.whiteMonthly > 0 ? Math.max(0, D.carInsAll - whiteIns) : D.carInsAll / 2;   // 小白沒填時先用一半
       const acc = accOf(p), bridge = (p.yetiEnv || 0) + (p.yetiRefund || 0);
       const parts = [['空車折讓', -(p.carDisc || 0)], ['領牌稅費', CARX.plateFee], ['首年保費（網投乙式）', p.ins1 || 0], ['老公端選配', acc], ['大白過渡金（抵首年保費）', -bridge]];
-      const taxIns1 = Math.round((CARX.carTax - D.yetiTax - yetiIns) / 12), taxIns = Math.round((CARX.carTax - D.yetiTax - yetiIns + (p.ins2 || 0)) / 12);   // 每月取整數元
-      return { parts, addon: parts.reduce((t, x) => t + x[1], 0), acc, bridge, taxIns1, taxIns, yetiIns, whiteIns, white: p.wifeWhite ? (p.whiteMonthly || 0) : 0 };
+      // 首年保費在貸款裡，只保到隔年同月；隔年續保的丙式要在續保月一次付清，所以從交車月起就每月預存（事故：晚一年才存，第 1 年現金流虛胖）
+      const taxIns = Math.round((CARX.carTax - D.yetiTax - yetiIns + (p.ins2 || 0)) / 12);   // 每月取整數元
+      return { parts, addon: parts.reduce((t, x) => t + x[1], 0), acc, bridge, taxIns, yetiIns, whiteIns, white: p.wifeWhite ? (p.whiteMonthly || 0) : 0 };
     }
     // 2028 年（穩定年度）平均每月稅險淨增：交車月之前還在第 1 年
-    const taxIns28 = p => { const c = carCost(p); return (c.taxIns * (13 - p.startMonth) + c.taxIns1 * (p.startMonth - 1)) / 12; };
+    const taxIns28 = p => carCost(p).taxIns;   // 交車月起同一個費率，2028 年起每年一致
 
     const BUDGET27 = { 奉獻: 0, 食物: 0, 教育: 0, 油料: 0, 娛樂: 0, 其他: 0 };
     const SUBS_CUT = { amount: 0, text: '' };
@@ -1857,9 +1858,9 @@
         const white = !yeti && i >= startIdx ? cc.white : 0;   // 太太接手小白稅險保：家用每月少這筆
         const fixed = D.tw + D.tax[m] + subs + D.post + dca - white;
 
-        let car$ = 0, loan$ = 0, fee = 0, penalty = 0;
+        let car$ = 0, loan$ = 0, fee = 0, penalty = 0, taxM = 0;
         if (!yeti && i >= startIdx) {
-          car$ += i - startIdx < 12 ? cc.taxIns1 : cc.taxIns;   // 第 1 年首年保費在貸款裡，第 2 年起加丙式保費
+          taxM = cc.taxIns; car$ += taxM;   // 含預存下一年續保的丙式
           if (i === startIdx && p.loanFee) { fee = p.loanFee; car$ += fee; }
           if (loanBal > 0.5 && paid < N) {
             const it = loanBal * mr;
@@ -1916,12 +1917,12 @@
         if (!yeti && i >= startIdx) {
           const k = i - startIdx;
           if (k === 0) carFloat -= p.yetiEnv || 0;   // 大白已存的車險份額拿去抵首年保費
-          carFloat += k < 12 ? cc.taxIns1 : cc.taxIns;
-          if (k > 0 && k % 12 === 0) carFloat -= (k === 12 ? cc.taxIns1 : cc.taxIns) * 12;   // 每年把預留的稅險繳出去
+          carFloat += cc.taxIns;
+          if (k > 0 && k % 12 === 0) carFloat -= cc.taxIns * 12;   // 每年續保月把預存的 12 個月繳出去（含丙式）
         }
         const float = D.float27[m] + y * (D.float27[11] - D.envJan.open) + carFloat;   // 稅保信封跨年承接前一年的年底餘額
         if (bal < 0) {
-          const d = Math.min(-bal, ef);
+          const d = Math.round(Math.min(-bal, ef));   // 取整數元：備用金水位永遠是整數，各報表同一個數字
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
         }
         // 永豐＋郵局超過目標：郵局多的整千轉 009816（資產配置，不是拿來花）；秋冬永豐被動用、合計不到目標就留在郵局
@@ -1937,7 +1938,7 @@
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, postBal, efWide: ef + postBal, postEtf, etf, e0050, loanBal, lock, ev,
           pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
-          daily, lifeEnv, optIrr, extra, taxIns: car$ - loan$ - fee, fee, penalty, white,
+          daily, lifeEnv, optIrr, extra, taxIns: taxM, fee, penalty, white,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
       }
@@ -2168,7 +2169,7 @@
         tradeInRefund: v('tradeInRefund'), newRefund: v('newRefund'), vanTradeIn: $('vanTradeIn').checked
       };
       const cc = carCost(p);   // 辦到好拆解與稅險（第 1 年／第 2 年起）、太太接手小白
-      return Object.assign(p, { addon: cc.addon, taxIns1: cc.taxIns1, taxIns: cc.taxIns, whiteCut: cc.white });
+      return Object.assign(p, { addon: cc.addon, taxIns: cc.taxIns, whiteCut: cc.white });
     }
 
     function setSeg(id, val, attr) {
@@ -2240,7 +2241,7 @@
       $('t1').textContent = fmt(r.carMonthly) + ' 元';
       $('t3m').textContent = monthFlow(r).text;
       $('yetiWarnCars').hidden = !yetiUnset(p);
-      $('t1s').textContent = yeti ? '大白預估年維修攤提' : `貸款 ${fmt(r.payment0)} ＋ 稅險淨增 第 1 年 ${fmt(p.taxIns1)}／第 2 年起 ${fmt(p.taxIns)}（實貸 ${wan(r.principal0)}）`;
+      $('t1s').textContent = yeti ? '大白預估年維修攤提' : `貸款 ${fmt(r.payment0)} ＋ 稅險淨增 ${fmt(p.taxIns)}（含預存隔年丙式；實貸 ${wan(r.principal0)}）`;
       $('t3').textContent = (h.spare >= 0 ? '+' : '') + fmt(h.spare) + ' 元';
       $('t3').className = 'v num ' + (h.spare >= 1000 ? 'pos' : (h.spare < 0 ? 'neg' : ''));
       $('t4').textContent = fmt(r.minBal) + ' 元';
@@ -2286,8 +2287,8 @@
 
       const mon = L => {
         const x = simulate(p, tiers.ref, { loanOverride: L });
-        const a = x.payment0 + p.taxIns1, b = x.paymentNow + p.taxIns;
-        return `起貸每月養車約 ${fmt(a)}，第 2 年起${Math.abs(x.paymentNow - x.payment0) > 1 ? `（${p.lumpMonth} 月還本後）` : ''} ${fmt(b)}`;
+        const a = x.payment0 + p.taxIns, b = x.paymentNow + p.taxIns;
+        return Math.abs(a - b) > 1 ? `起貸每月養車約 ${fmt(a)}，${p.lumpMonth} 月還本後 ${fmt(b)}` : `每月養車約 ${fmt(a)} 元`;
       };
       $('loanTiles').innerHTML = `
         <div class="gtick">
@@ -2635,8 +2636,7 @@
       h += line('退稅／賣車款補進', x => x.lumpEF, { hideZero: true });
       h += line('多的錢補入', x => x.extraEF || 0, { hideZero: true, src: '2028 起依選項' });
       const prevEf = x => x.i > 0 ? r.rows[x.i - 1].ef : 0;
-      // 顯示用：由取整後的月底水位反推，讓「上月＋本月進出＝月底」在表上逐格對得起來（貸款月付有小數）
-      h += line('動用補日常', x => x.draw > 0.5 ? Math.round(x.ef) - Math.round(prevEf(x)) - x.lock - x.lumpEF - (x.extraEF || 0) : 0, { hideZero: true, neg: true, src: '日常平衡金不夠時' });
+      h += line('動用補日常', x => -x.draw, { hideZero: true, neg: true, src: '日常平衡金不夠時' });
       h += `<tr class="tot"><td>月底水位</td>${rows.map(x => { const down = x.ef < prevEf(x) - 0.5; return `<td class="num"${down ? ' style="color:var(--red);font-weight:800" title="比上個月少 ' + fmt(prevEf(x) - x.ef) + '"' : ''}>${fmt(x.ef)}</td>`; }).join('')}<td></td></tr>`;
       h += `<tr><td>達成率</td>${rows.map(x => { const pc = D.efTarget ? x.ef / D.efTarget * 100 : 0; return `<td class="num"${pc < 99.95 ? ' style="color:var(--amber)"' : ''}>${D.efTarget ? Math.floor(pc) + '%' : '—'}</td>`; }).join('')}<td></td></tr>`;
       h += grp('郵局公教優存（純本金，只進不出）');
@@ -2841,7 +2841,7 @@
       const kpi = (lbl, v, sub, cls) => `<div class="rp-kpi ${cls || ''}"><div class="k">${lbl}</div><div class="v num">${v}</div><div class="s">${sub}</div></div>`;
       b += '<div class="rp-kpis">' +
         kpi('實貸總額', wan(r.principal0), `<span class="rp-fit ${fitCls}">${fit}</span>`) +
-        kpi('每月養車（第 1 年）', fmt(r.payment0 + p.taxIns1), `${pd ? `${p.lumpMonth} 月還本後、` : ''}第 2 年起 <b>${fmt(r.paymentNow + p.taxIns)}</b>（加丙式保費）`) +
+        kpi('每月養車', fmt(r.payment0 + p.taxIns), (pd ? `${p.lumpMonth} 月還本後 <b>${fmt(r.paymentNow + p.taxIns)}</b><br>` : '') + (p.whiteCut ? `單車淨成本，未扣太太接手小白 −${fmt(p.whiteCut)}（計入後家用淨增 ${fmt((pd ? r.paymentNow : r.payment0) + p.taxIns - p.whiteCut)}/月）` : '單車淨成本')) +
         kpi('穩定年度月剩', fmt(h.spare), mf.net < 0 ? `平常月差 ${fmt(-mf.net)}，由 ${D.bonusM + 1} 月年終補` : `平常月剩 ${fmt(mf.net)}`, h.spare < 0 ? 'bad' : '') +
         kpi('最吃緊可動用', fmt(r.minBal), `${ym(tight)}・含郵局 ${fmt(tight.bal + tight.efWide)}`, r.minBal < 0 ? 'bad' : '') +
         '</div>';
@@ -2850,7 +2850,7 @@
       b += `<h3>二、車與貸款</h3><dl class="kv">
         <dt>車型</dt><dd>${car.id} ${car.name}（${car.cert}${car.adas ? '，Level 2 ADAS' : ''}），定價 ${wan(car.price)}</dd>
         <dt>向土銀申請</dt><dd><b>${wan(r.principal0)}</b>，7 年 84 期全額貸款（怎麼算見下表）</dd>
-        <dt>每月稅險（比大白）</dt><dd>第 1 年 ${fmt(p.taxIns1)}（首年保費已在貸款裡）｜第 2 年起 ${fmt(p.taxIns)}（加丙式 ${fmt(p.ins2 || 0)}/年）${p.wifeWhite ? `｜太太接手小白，家用每月少 ${fmt(p.whiteMonthly || 0)}` : ''}</dd>
+        <dt>每月稅險（比大白）</dt><dd>${fmt(p.taxIns)}（交車月起每月預存隔年丙式 ${fmt(p.ins2 || 0)}/年，每年續保月一次付；首年保費已在貸款裡）${p.wifeWhite ? `｜太太接手小白，家用每月少 ${fmt(p.whiteMonthly || 0)}` : ''}</dd>
         <dt>84 期總利息</dt><dd>約 ${fmt(r.interestAll)}${r.interestAll - r.interestTotal > 0.5 ? `（其中 ${fmt(r.interestAll - r.interestTotal)} 在 2034 年）` : ''}</dd>
         <dt>貸款費用</dt><dd>開辦費等 ${fmt(p.loanFee)}${p.dest === 'paydown' ? `｜提前還本違約金 ${p.prepayPct}%＝${fmt(r.rows.reduce((t, x) => t + x.penalty, 0))}` : ''}</dd>
       </dl>`;
@@ -2920,7 +2920,7 @@
         ['2026/12', '加給補發入帳：抽奉獻、還台銀 B 帳戶借款，剩下轉進永豐；請車商與中古車商估大白'],
         ['2027/1', `1/27 年終入帳（試算表記在 2 月）；確認第二階段調薪；向業代下訂 ${car.id}；家計簿照新預算調整各月科目`],
         [`2027/${D.bonusM + 1}`, `年終＋考績 ${fmt(r.rows[D.bonusM].bonus)}：存永豐備用金 ${fmt(r.rows[D.bonusM].lock)}${r.rows[D.bonusM].toEtf ? `、轉 009816 ${fmt(r.rows[D.bonusM].toEtf)}` : ''}，其餘進日常平衡金`],
-        [`2027/${p.startMonth}`, `交車，土銀撥款 ${wan(r.principal0)}，第一期月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns1)}）${p.wifeWhite ? '；太太接手小白稅險保' : ''}`],
+        [`2027/${p.startMonth}`, `交車，土銀撥款 ${wan(r.principal0)}，第一期月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns)}）${p.wifeWhite ? '；太太接手小白稅險保' : ''}`],
         [`2027/${p.lumpMonth}`, `退稅與大白款 ${fmt(r.lump.total)} 入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}` + (pd ? `、提前還本 ${fmt(r.lumpUse.toLoan)}（月付降為 ${fmt(r.paymentNow)}）` : '')]
       ].map(([t, x]) => `<li><b>${t}</b>${x}</li>`).join('') + '</ol></div>';
       { const yrs = [0, 1, 2, 3, 4, 5, 6].map(y => { const yr = r.rows.slice(y * 12, y * 12 + 12);
@@ -2938,7 +2938,8 @@
       const efCy = efCycle(r);
       b += `<h3>七、前提與待確認</h3><ul class="rp-list">
         <li>收入用${incTxt(p)}${p.incMode === 's2' ? `；4% 補發${p.meritRetro ? '含' : '不含'} 115 年度考績差額` : ''}，之後收入持平；學費增加、通膨、新車定保與耗材尚未估入。</li>
-        <li>緊急備用金：${efCy.exhausted ? '會被領光，要先調整預算或車型。' : efCy.used ? '每年會動用（見 7 年總表），建議放在隨時能動用的高利活存，不要整筆定存。' : '7 年內不會動用。'}</li>
+        <li>緊急備用金：${efCy.exhausted ? '會被領光，要先調整預算或車型。' : (() => { const ys = [...new Set(r.rows.filter(x => x.draw > 0.5).map(x => x.y))]; if (!ys.length) return '7 年內不會動用。';
+          const a = ys[0], z = ys[ys.length - 1]; return `${a === z ? a + ' 年' : `${a}～${z} 年`}會動用${z < 2033 ? `，${z + 1} 年起不再動用` : ''}；動用期間建議放在隨時能動用的高利活存，不要整筆定存。`; })()}</li>
         ${D.gemini ? `<li>Gemini 年費 2027 年 11 月到期，之後改月費 ${fmt(D.gemini)}（可在進階設定勾選停掉）。</li>` : ''}
         <li>退稅資格與入帳月份，要向業代或國稅局確認。</li>
         <li>土銀提前還本是降月付還是縮短期數、違約金比例，要先問；本報告假設降月付、違約金 ${p.prepayPct}%。</li>
@@ -3561,7 +3562,7 @@
     function renderCarCost() {
       const p = read(), cc = carCost(p), car = CARS.find(c => c.id === state.car) || CARS[3], un = carUnset(p);
       $('carCostSum').innerHTML = (car.id === 'YETI' ? '' : `<b>${car.id} 辦到好</b>：牌價 ${fmt(car.price)} ${cc.parts.map(([n, v]) => `${v < 0 ? '－' : '＋'} ${n} ${fmt(Math.abs(v))}`).join(' ')} ＝ <b>${fmt(car.price + cc.addon)}</b>（老公端選配 ${fmt(cc.acc)}）<br>`) +
-        `每月稅險（比大白）：第 1 年 ${fmt(cc.taxIns1)}、第 2 年起 ${fmt(cc.taxIns)}（新車稅 ${fmt(CARX.carTax)}/年；大白稅 ${fmt(D.yetiTax)}、大白車險份 ${fmt(cc.yetiIns)}/年，讀試算表）` +
+        `每月稅險（比大白）：${fmt(cc.taxIns)}（交車月起預存隔年丙式；新車稅 ${fmt(CARX.carTax)}/年；大白稅 ${fmt(D.yetiTax)}、大白車險份 ${fmt(cc.yetiIns)}/年，讀試算表）` +
         (p.wifeWhite ? `；太太接手小白每月 −${fmt(p.whiteMonthly || 0)}` : '') +
         (car.cert === '客貨車' ? '<br><span class="warn">客貨車的稅費照小客車估，僅供比較。</span>' : '') +
         (un.length ? `<br><span class="warn">還沒填：${un.join('、')}（填完按下面的「儲存到後端」）</span>` : '');

@@ -189,7 +189,8 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest > 0,
         livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)} 元（約 ${f(livingOf(x, 2028).normal / 30)} 元/天`) && html.includes(`生活費用一般月份實際 ${f(livingOf(x, 2028).normal)}`),
         janOk: true,
-        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('[data-total]').textContent) && n(el.querySelector('[data-total]').textContent) === x.net2033 && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: /緊急備用金：(每年會動用.*高利活存|7 年內不會動用|會被領光)/.test(html), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
+        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('[data-total]').textContent) && n(el.querySelector('[data-total]').textContent) === x.net2033 && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: (() => { const ys = [...new Set(x.rows.filter(z => z.draw > 0.5).map(z => z.y))], m = html.match(/緊急備用金：(\d{4})(?:～(\d{4}))? 年會動用(?:，(\d{4}) 年起不再動用)?/);
+          return ys.length ? !!m && +m[1] === ys[0] && +(m[2] || m[1]) === ys[ys.length - 1] && (ys[ys.length - 1] === 2033 ? !m[3] : +m[3] === ys[ys.length - 1] + 1) : /7 年內不會動用/.test(html); })(), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
     expect(!rp.bad && rp.yearsOk && rp.cyc && rp.liv && rp.minTxt, '報告：沒有寫死的「已補滿」「1 月年終」；7 年滾動總表各欄與試算一致、備用金一句提醒、生活費實際與平均、可動用最低點');
@@ -233,7 +234,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.waitForTimeout(200);
     const w = await r.pg.evaluate(() => ({ cars: !document.getElementById('yetiWarnCars').hidden, flow: /平常月份：收入/.test(document.getElementById('t3m').textContent) }));
     await r.pg.click('#reportBtn'); await r.pg.waitForTimeout(300);
-    const rp = await r.pg.evaluate(() => { const t = document.getElementById('rpBody').innerText; return { set: (tags => tags.length === settingsList(read()).length && tags.some(x => /^生活費 /.test(x)) && tags.some(x => /^\d+ 月交車$/.test(x)) && tags.includes('大白賣車商 0') && tags.some(x => /^退稅與賣車款/.test(x)))([...document.querySelectorAll('#rpBody .rp-tag')].map(e => e.textContent)), warn: /大白選「賣車商」但賣出價是 0/.test(t), flow: /每個月的真實現金流/.test(t), ef: /緊急備用金：(每年會動用|7 年內不會動用|會被領光)/.test(t), stale: /每年秋冬都會動用/.test(t) }; });
+    const rp = await r.pg.evaluate(() => { const t = document.getElementById('rpBody').innerText; return { set: (tags => tags.length === settingsList(read()).length && tags.some(x => /^生活費 /.test(x)) && tags.some(x => /^\d+ 月交車$/.test(x)) && tags.includes('大白賣車商 0') && tags.some(x => /^退稅與賣車款/.test(x)))([...document.querySelectorAll('#rpBody .rp-tag')].map(e => e.textContent)), warn: /大白選「賣車商」但賣出價是 0/.test(t), flow: /每個月的真實現金流/.test(t), ef: /緊急備用金：(\d{4}(～\d{4})? 年會動用|7 年內不會動用|會被領光)/.test(t), stale: /每年秋冬都會動用/.test(t) }; });
     await r.pg.click('#rpClose');
     await r.pg.click('#resetSet'); await r.pg.waitForTimeout(200);
     const rs = await r.pg.evaluate(() => { const p = read(); return { liv: p.regular + p.irregular === D.baseMonth, sm: p.startMonth === 3, yeti: p.yetiMode === 'trade', dest: p.dest === 'cash', warn: document.getElementById('yetiWarnCars').hidden, src: livSource(p) }; });
@@ -327,15 +328,17 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         read: D.yetiTax === 6000 && D.whiteTax === 4000 && D.carInsAll === 12000,
         sum: x.principal0 === car.price - p.carDisc + CARX.plateFee + p.ins1 + acc(p.proj9, p.fskFree, p.keyless) - p.yetiEnv - p.yetiRefund && cc.acc === acc(p.proj9, p.fskFree, p.keyless),
         combos: [[1, 1, 1], [1, 0, 1], [0, 1, 0], [0, 0, 0]].every(([a, b, k]) => accOf({ proj9: !!a, fskFree: !!b, keyless: !!k }) === acc(a, b, k)),
-        tax: p.taxIns1 === Math.round((CARX.carTax - D.yetiTax - yetiIns) / 12) && p.taxIns === Math.round((CARX.carTax - D.yetiTax - yetiIns + p.ins2) / 12)
-          && x.rows[s0].taxIns === p.taxIns1 && x.rows[s0 + 11].taxIns === p.taxIns1 && x.rows[s0 + 12].taxIns === p.taxIns && x.rows[s0 - 1].taxIns === 0,
+        // 丙式從交車月起每月預存，續保月（每 12 個月）把 12 個月一次繳出；2028～2033 每年稅險相同
+        tax: p.taxIns === Math.round((CARX.carTax - D.yetiTax - yetiIns + p.ins2) / 12) && x.rows[s0].taxIns === p.taxIns && x.rows[s0 + 11].taxIns === p.taxIns && x.rows[s0 + 12].taxIns === p.taxIns && x.rows[s0 - 1].taxIns === 0
+          && [12, 24, 36].every(k => x.rows[s0 + k].carFloat === x.rows[s0 + k - 1].carFloat + p.taxIns - p.taxIns * 12)
+          && new Set([1, 2, 3, 4, 5, 6].map(y => x.rows.slice(y * 12, y * 12 + 12).reduce((t, z) => t + z.taxIns, 0))).size === 1,
         white: p.wifeWhite && x.rows[s0].white === p.whiteMonthly && x.rows[s0 - 1].white === 0 && off.rows[s0].white === 0 && Math.abs((x.rows[s0 + 3].bal - off.rows[s0 + 3].bal) - p.whiteMonthly * 4) < 0.5,
         env: Math.abs((x.rows[s0].float - noB.rows[s0].float) + p.yetiEnv) < 0.5 && noB.principal0 - x.principal0 === p.yetiEnv,
         ok: runVerify().filter(v => v.level === 'bad').map(v => v.name), sumTxt: document.getElementById('carCostSum').textContent
       };
     });
     expect(c.read && c.sum && c.combos, '車價拆解：從永豐表讀大白、小白稅與車險；實貸＝牌價－折讓＋領牌＋首年保費＋選配－大白過渡金；四種選配組合金額正確');
-    expect(c.tax && c.white && c.env && !c.ok.length, '稅險第 1 年不含保費、第 2 年起加丙式；太太接手小白從交車月起家用少這筆；大白信封份額抵貸款也從信封扣；核對全過' + (c.ok.length ? '（' + c.ok.join('、') + '）' : ''));
+    expect(c.tax && c.white && c.env && !c.ok.length, '稅險從交車月起含預存隔年丙式、每年續保月繳出、2028 起每年一致；太太接手小白從交車月起家用少這筆；大白信封份額抵貸款也從信封扣；核對全過' + (c.ok.length ? '（' + c.ok.join('、') + '）' : ''));
     expect(/辦到好/.test(c.sumTxt) && !/還沒填/.test(c.sumTxt), '進階設定顯示辦到好拆解；都填了就不提醒');
     // 報告：總價拆解表各項加總＝實貸、附太太直付備註；談價攻略四種情境與防坑規則
     await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
@@ -389,7 +392,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const flow = [...B.querySelectorAll('.rp-flow li')].map(e => e.innerText);
       const keepBudget = [...B.querySelectorAll('.rp-keep')].some(e => /三、預算怎麼調/.test(e.innerText) && e.querySelector('table.detail') && /一般月份實際/.test(e.innerText));
       return { tags: B.querySelectorAll('.rp-tag').length === settingsList(S.p).length,
-        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns1)) && k[1].includes(f(x.paymentNow + S.p.taxIns)) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
+        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns)) && /單車淨成本/.test(k[1]) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
         tiers: (() => { const T = S.tiers, P = x.principal0, want = T.comfort != null && P <= T.comfort ? 0 : T.opt != null && P <= T.opt ? 1 : T.max != null && P <= T.max ? 2 : 3;
           const tds = [...B.querySelectorAll('.rp-tiers td')]; return tds.length === 3 && (want === 3 ? hits === 0 && over : hits === 1 && tds[want].classList.contains('hit') && !over); })(),
         flow: flow.length === 2 && /^來源/.test(flow[0]) && flow[0].includes(f(x.lump.total)) && /^去向/.test(flow[1]),
