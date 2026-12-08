@@ -563,6 +563,70 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   { const s = await st(r.pg); expect(!s.gate && /上次讀到/.test(s.src) && /密碼不對/.test(s.src), '密碼錯但有快取：顯示上次資料並說明原因'); }
   await r.pg.context().close();
 
+  { // 審計收尾：燈號分級、行動清單排序、負零、新支出文案
+    r = await page(b, { handler: ok(PROFILE) });
+    const lv = await r.pg.evaluate(() => {
+      const p0 = read(), out = [], T0 = D.efTarget;
+      for (const T of [T0, T0 * 6]) {   // 目標放大 → 達成率變低
+        D.efTarget = T;
+        for (const reg of [9000, 15000, 18000, 21000, 24000, 27000, 30000, 34000]) {
+          const p = Object.assign({}, p0, { regular: reg, irregular: 0, lifeEnv: 0, optIrr: 0 }), h = health(p, 'CQ373'), x = h.r;
+          const rate = x.rows[x.minBalIdx].ef / D.efTarget, zero = x.firstBreak !== null || !!availZero(x) || h.spare < 1000;
+          const want = zero ? 'red' : (h.spare >= 2000 && rate >= 0.3 ? 'green' : 'amber');
+          out.push([h.level, want, h.spare >= 2000 && rate < 0.3 && !zero]);
+        }
+      }
+      D.efTarget = T0;
+      return out;
+    });
+    expect(lv.every(([a, b]) => a === b) && new Set(lv.map(x => x[0])).size >= 2 && lv.some(x => x[2] && x[0] === 'amber'),
+      '燈號：紅＝第一層歸零或月剩 < 1,000；綠＝月剩 ≥ 2,000 且最吃緊時永豐達成率 ≥ 30%；月剩夠但達成率低也是黃燈 ' + JSON.stringify(lv.map(x => x[0])));
+    // 報告與看板同一個燈號文字
+    await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(200);
+    const same = await r.pg.evaluate(() => { const lvl = state.report.h.level; return document.querySelector('#rpBody .rp-banner b').textContent === LV[lvl] && document.getElementById('vPill').textContent === LV[health(read(), state.car).level]; });
+    await r.pg.click('#rpClose');
+    expect(same, '燈號：報告橫幅和看板顯示同一套文字');
+    // 行動清單：交車月 1～6 都依時間遞增；1 月交車時下訂在 2026/12
+    const steps = await r.pg.evaluate(() => {
+      const el = document.getElementById('startMonth'), old = el.value, res = [];
+      for (let sm = 1; sm <= 6; sm++) {
+        el.value = sm; el.dispatchEvent(new Event('change', { bubbles: true }));
+        state.report = snapshot(); renderReport();
+        const lis = [...document.querySelectorAll('#rpBody .rp-steps li')], li = lis.map(x => x.innerText), keys = lis.map(x => x.querySelector('b').textContent.split('/').map(Number));
+        res.push({ sm, asc: keys.every((k, i) => !i || k[0] > keys[i - 1][0] || (k[0] === keys[i - 1][0] && k[1] >= keys[i - 1][1])), order1226: /下訂/.test(li.find(t => t.startsWith('2026/12')) || ''), jan: li.find(t => t.startsWith('2027/1')) || '' });
+      }
+      el.value = old; el.dispatchEvent(new Event('change', { bubbles: true }));
+      return res;
+    });
+    expect(steps.every(x => x.asc) && steps[0].order1226 && !/下訂/.test(steps[0].jan) && steps.slice(1).every(x => !x.order1226 && /下訂/.test(x.jan)),
+      '行動清單：交車月 1～6 都照時間排序；1 月交車時下訂提前到 2026/12');
+    // 負零
+    const nz = await r.pg.evaluate(() => {
+      const t = [fmt(-0.3), fmt(-0), fmt(-0.49), wan(-1), wan(-40), fmt(-0.6)];
+      showTab('ledger'); document.getElementById('dtAll').checked = false; render();
+      const txt = document.getElementById('detailTable').innerText + document.getElementById('yearTable').innerText + document.getElementById('cal').innerText;
+      return { t, any: /(^|[^\d])-0(?![\d,.])/.test(txt) };
+    });
+    expect(nz.t.join('|') === '0|0|0|0.0 萬|0.0 萬|-1' && !nz.any, '負零：格式化不再印出 -0；明細、年底結算、月曆都沒有 -0');
+    // 新支出文案：2028 起有沒有動用備用金
+    const ab = await r.pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = [];
+      const set = vs => ids.forEach((i, k) => { const e = document.getElementById(i); e.value = vs[k]; e.dispatchEvent(new Event('input', { bubbles: true })); });
+      // 找一個「2028 起還會動用備用金，但還有吸收空間」的生活費，和一個完全不動用的
+      const pick = [[18000, 0, 0]];
+      for (let v = 20000; v <= 40000 && pick.length < 2; v += 1000) { set([v, 0, 0]); const pp = read(), xx = simulate(pp, state.car); if (xx.rows.slice(12).some(z => z.draw > 0.5) && absorb(pp, state.car) != null) pick.push([v, 0, 0]); }
+      for (const v of pick) {
+        set(v); const x = simulate(read(), state.car), d28 = x.rows.slice(12).some(z => z.draw > 0.5);
+        state.report = snapshot(); renderReport();
+        const rp = [...document.querySelectorAll('#rpBody dt')].find(d => /還能吸收的新支出/.test(d.textContent)).nextElementSibling.textContent;
+        res.push({ d28, trend: document.getElementById('absorb').textContent, rp });
+      }
+      set(old); return res;
+    });
+    expect(ab.length === 2 && !ab[0].d28 && ab[1].d28 && ab.every(x => x.d28 ? /逐年淨縮水/.test(x.trend) && /逐年淨縮水/.test(x.rp) : !/逐年淨縮水/.test(x.trend + x.rp)),
+      '新支出文案：2028 起還會動用備用金時寫「逐年淨縮水」，不會動用時維持原句（壓力與走勢、報告同步）');    expect(!r.errs.length, '審計收尾：沒有錯誤');
+    await r.pg.context().close();
+  }
   { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
     let store = [], seq = 0;
     const handler = async body => {

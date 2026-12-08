@@ -2015,8 +2015,10 @@
       const r = simulate(q, carId);
       const s = steady(q);
       const spare = s.monthly - r.carMonthly - (q.edu || 0);
-      const level = r.firstBreak !== null ? 'red' : (spare >= 1000 ? 'green' : 'amber');
-      return { r, s, spare, level, ok: r.firstBreak === null && spare >= 0 };
+      // 燈號（審計校正）：紅＝第一層歸零或月剩 < 1,000；綠＝月剩 ≥ 2,000 且最吃緊時永豐達成率 ≥ 30%；其餘黃
+      const efRate = D.efTarget ? r.rows[r.minBalIdx].ef / D.efTarget : 1;
+      const level = r.firstBreak !== null || availZero(r) || spare < 1000 ? 'red' : (spare >= 2000 && efRate >= 0.3 ? 'green' : 'amber');
+      return { r, s, spare, level, efRate, ok: r.firstBreak === null && spare >= 0 };
     }
 
     function absorb(p, carId) {
@@ -2071,16 +2073,18 @@
 
     // ===== 3. 畫面渲染與互動 =====
     const $ = id => document.getElementById(id);
-    const fmt = n => (n == null || !isFinite(n)) ? '—' : Math.round(n).toLocaleString('zh-TW');
+    const fmt = n => (n == null || !isFinite(n)) ? '—' : (Math.round(n) || 0).toLocaleString('zh-TW');   // || 0：把 -0 變成 0（事故：明細印出 -0）
     // 備用金達標：做法 A 看永豐自己；做法 B 看永豐＋郵局
     const efFullAt = (x, p) => (p && p.efMerge ? x.efWide : x.ef) >= D.efTarget - 0.5;
     const efPct = v => D.efTarget ? Math.floor(v / D.efTarget * 100) + '%' : '—';
     // 第一層與廣義安全墊的說明（看板、報告共用）
     const layerTxt = x => `第一層（日常平衡金＋永豐，不含稅保信封）${fmt(x.bal + x.ef)}，永豐 ${fmt(x.ef)}（達成率 ${efPct(x.ef)}）｜含郵局優存的廣義安全墊 ${fmt(x.bal + x.efWide)}，永豐＋郵局 ${fmt(x.efWide)}（廣義達成率 ${efPct(x.efWide)}）`;
-    const wan = n => (Math.round(n / 1000) / 10).toFixed(1) + ' 萬';
+    const wan = n => ((Math.round(n / 1000) / 10) || 0).toFixed(1) + ' 萬';
     const ym = r => r ? `${r.y} 年 ${r.m} 月` : '';
-    const LV = { green: '🟢 可以買，生活寬裕', amber: '🟡 買得起，但要省著花', red: '🔴 太勉強，存款會見底' };
-    const LVS = { green: '🟢 寬裕', amber: '🟡 緊繃', red: '🔴 見底' };
+    const LV = { green: '🟢 可以買，生活寬裕', amber: '🟡 可以買，但偏緊繃（須嚴控預算）', red: '🔴 負擔過重，建議調整預算或車型' };
+    const LVS = { green: '🟢 寬裕', amber: '🟡 偏緊繃', red: '🔴 負擔過重' };
+    // 黃燈的原因（報告橫幅補一句）
+    const amberWhy = h => [h.spare < 2000 ? `穩定年度每月只剩 ${fmt(h.spare)}（建議格，寬裕要 2,000 以上）` : '', h.efRate < 0.3 ? `最吃緊時永豐備用金達成率只有 ${Math.floor(h.efRate * 100)}%（寬裕要 30% 以上）` : ''].filter(Boolean).join('；');
     const state = { car: 'CQ373', yetiMode: 'sell', dest: 'cash', selectedCalMonth: 0, ledgerSub: 'monthly' };
     try { const c = localStorage.getItem('jspaceCar'); if (c && CARS.some(x => x.id === c)) state.car = c; } catch (e) {}
     function saveCar() { try { localStorage.setItem('jspaceCar', state.car); } catch (e) {} }
@@ -2167,7 +2171,7 @@
       if (!presets.length) return;
       $('scnTable').innerHTML = '<tr><th>情境</th><th>車型</th><th>結果</th><th>實貸</th><th>每月養車</th><th>穩定年度月剩</th><th>最吃緊可動用</th><th>含郵局</th><th>2033 淨值</th><th></th></tr>' +
         presets.map(x => { const o = scnResult(x.s);
-          return `<tr class="${x.id === scnId ? 'cur' : ''}" data-scn="${esc(x.id)}"><td style="text-align:left">${esc(x.name)}</td><td>${esc(o.car)}</td><td><span class="status-badge ${o.level}" style="font-size:11px;padding:1px 8px">${({ green: '🟢 寬裕', amber: '🟡 吃緊', red: '🔴 見底' })[o.level]}</span></td>` +
+          return `<tr class="${x.id === scnId ? 'cur' : ''}" data-scn="${esc(x.id)}"><td style="text-align:left">${esc(x.name)}</td><td>${esc(o.car)}</td><td><span class="status-badge ${o.level}" style="font-size:11px;padding:1px 8px">${LVS[o.level]}</span></td>` +
             `<td class="num">${o.car === 'YETI' ? '—' : wan(o.principal)}</td><td class="num">${fmt(o.monthly)}</td><td class="num${o.spare < 0 ? ' neg' : ''}">${fmt(o.spare)}</td><td class="num${o.minBal < 0 ? ' neg' : ''}">${fmt(o.minBal)}</td><td class="num">${fmt(o.wide)}</td><td class="num">${fmt(o.net)}</td>` +
             `<td><button type="button" class="btn sm" data-scn-apply="${esc(x.id)}">套用</button></td></tr>`; }).join('');
     }
@@ -2340,11 +2344,13 @@
       if (r.firstBreak !== null) {
         { const az = availZero(r); head = `${verb}太吃緊：${r.firstDraw !== null ? ym(r.rows[r.firstDraw]) + '就得動用緊急預備金，' : ''}${az ? `可動用的錢最快 ${ym(az)}歸零，` : ''}${ym(r.rows[r.firstBreak])}連稅保信封都用完。${fix}`; }
       } else if (r.firstBorrow !== null) {
-        head = `${verb}偏緊繃：7 年內不會見底，但 ${ym(r.rows[r.firstBorrow])}起預備金用完、得暫借稅保專款。${fix}`;
+        head = `${verb}負擔過重：7 年內不會見底，但 ${ym(r.rows[r.firstBorrow])}起可動用的錢用完、得暫借稅保專款。${fix}`;
       } else if (h.spare < 0) {
-        head = `${verb}要省著花：每月少 ${fmt(-h.spare)} 元，目前靠緊急預備金在撐。${fix}`;
+        head = `${verb}負擔過重：每月少 ${fmt(-h.spare)} 元，目前靠緊急預備金在撐。${fix}`;
       } else if (h.spare < 1000) {
-        head = `${verb}買得起，但每月只剩 ${fmt(h.spare)} 元，一次修車或醫療就會動用預備金。`;
+        head = `${verb}負擔過重：每月只剩 ${fmt(h.spare)} 元，一次修車或醫療就會動用預備金。${fix}`;
+      } else if (h.level === 'amber') {
+        head = `${verb}可以買，但偏緊繃：${amberWhy(h)}。`;
       } else {
         head = `${verb}沒問題：扣掉養車後每月還能多存 ${fmt(h.spare)} 元。` + (r.firstDraw !== null ? `（${efCycle(r).text}）` : '');
       }
@@ -2599,16 +2605,17 @@
       // ---- Tab 3: 7-Year Chart & Table ----
       drawChart(r, p);
       const ab = absorb(p, state.car);
-      const abEl = $('absorb');
+      const abEl = $('absorb'), draw28 = r.rows.slice(12).some(x => x.draw > 0.5);   // 2028 起是否還會動用備用金
+      const abTail = draw28 ? '超過會導致全年入不敷出、緊急預備金逐年淨縮水' : null;
       if (ab == null) {
         abEl.className = 'callout red';
         abEl.textContent = '照目前的設定已經撐不住，沒有空間再吸收 2028 年後新增的學費支出。';
       } else if (ab < 2000) {
         abEl.className = 'callout amber';
-        abEl.innerHTML = `🟡 <b>2028 年起新支出彈性較小</b>：每月最多只能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如孩子學費增加），超過就會開始動用緊急預備金。`;
+        abEl.innerHTML = `🟡 <b>2028 年起新支出彈性較小</b>：每月最多只能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如孩子學費增加），${abTail || '超過就會開始動用緊急預備金'}。`;
       } else {
         abEl.className = 'callout green';
-        abEl.innerHTML = `🟢 <b>2028 年起仍有緩衝空間</b>：每月還能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如學費增加），完全不會動到緊急預備金。`;
+        abEl.innerHTML = `🟢 <b>2028 年起仍有緩衝空間</b>：每月還能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如學費增加），${abTail || '完全不會動到緊急預備金'}。`;
       }
 
       const ys = [0, 1, 2, 3, 4, 5, 6].map(y => r.rows[y * 12 + 11]);
@@ -2940,14 +2947,14 @@
       const fit = tiers.opt != null && r.principal0 <= tiers.opt ? '在建議金額內' : tiers.max != null && r.principal0 <= tiers.max ? '超過建議、在極限內' : '超過照這個生活費能負擔的金額';
 
       let b = '';
-      const az = availZero(r), lead = h.level === 'red' ? '太吃緊，不建議選' : h.level === 'amber' ? '買得起但要省著花，選' : '建議選';
+      const az = availZero(r), lead = h.level === 'red' ? '太吃緊，不建議選' : h.level === 'amber' ? '偏緊繃、要嚴控預算，可以選' : '建議選';
       const tight = r.rows[r.minBalIdx], mf = monthFlow(r, h.spare), last = r.rows[83];
       // 目前設定：一個參數一顆標籤
       b += `<div class="rp-tags" aria-label="目前設定"><span class="rp-tag-h">目前設定</span>${settingsList(p).map(t => `<span class="rp-tag">${esc(t)}</span>`).join('')}</div>` +
         (yetiUnset(p) ? `<p class="rp-warn">⚠️ 大白選「賣車商」但賣出價是 0，退稅與賣車款會少算；請在挑車頁上方填金額。</p>` : '');
 
       // 一、結論：狀態橫幅＋4 格 KPI
-      b += `<h3>一、結論</h3><div class="rp-banner ${h.level}"><b>${LV[h.level]}</b><span>${lead} <b>${car.id}</b>。` +
+      b += `<h3>一、結論</h3><div class="rp-banner ${h.level}"><b>${LV[h.level]}</b><span>${lead} <b>${car.id}</b>。${h.level === 'amber' ? amberWhy(h) + '。' : ''}` +
         (!az ? '2027～2033 年第一層可動用的錢（日常平衡金＋永豐備用金）都不會歸零。' : `第一層可動用的錢最快 <b>${ym(az)}歸零</b>` + (r.firstBreak !== null ? `，${ym(r.rows[r.firstBreak])}連稅保信封都用完。` : '，之後得暫借稅保信封周轉。')) + '</span></div>';
       const fitCls = tiers.opt != null && r.principal0 <= tiers.opt ? 'ok' : tiers.max != null && r.principal0 <= tiers.max ? 'warn' : 'bad';
       const kpi = (lbl, v, sub, cls) => `<div class="rp-kpi ${cls || ''}"><div class="k">${lbl}</div><div class="v num">${v}</div><div class="s">${sub}</div></div>`;
@@ -2999,7 +3006,7 @@
       b += `<h3>四、財務檢核</h3><dl class="kv">
         <dt>穩定年度每月剩</dt><dd>${fmt(h.spare)}（2028 年起的全年平均，${incTxt(p)}）</dd>
         <dt>每個月的真實現金流</dt><dd>${mf.text}</dd>
-        <dt>還能吸收的新支出</dt><dd>2028 年起每月 ${S.absorb == null ? '0' : fmt(S.absorb)}（超過就會吃備用金）</dd>
+        <dt>還能吸收的新支出</dt><dd>2028 年起每月 ${S.absorb == null ? '0' : fmt(S.absorb)}（${r.rows.slice(12).some(x => x.draw > 0.5) ? '超過會讓備用金逐年淨縮水' : '超過就會吃備用金'}）</dd>
         <dt>緊急備用金</dt><dd>${p.efMerge ? '做法 B（永豐＋郵局合計補到目標）' : '做法 A（永豐自己補到目標）'}，目標 ${fmt(D.efTarget)}；${S.efFull ? `${ym(S.efFull)}第一次達到` : '7 年內達不到'}</dd>
       </dl>`;
       b += `<div class="rp-keep"><p class="rp-cap">最吃緊的月份：${ym(tight)}（不含稅保信封）</p><div class="tbl"><table class="rp-mini"><tr><th></th><th>第一層（日常平衡金＋永豐）</th><th>廣義（再加郵局優存）</th></tr>
@@ -3028,13 +3035,15 @@
           (lumps.length ? `<p class="rp-line">一次投入 009816：${lumps.map(L => `${L.y}/${L.m} ${fmt(L.amt)}（${L.src === 'ext' ? '看板外存款' : '日常平衡金'}）`).join('、')}${early ? `；<b style="color:var(--red)">會讓動用備用金提早（${ym(r.rows[fd(r)])}）</b>` : ''}</p>` : '') + '</div>'; }
 
       // 六、時程：行動清單＋7 年滾動總表
+      const early = p.startMonth === 1;   // 1 月交車：訂作車要在 2026/12 先下訂
       b += `<div class="rp-keep"><h3>六、時程</h3><p class="rp-cap">購車執行行動清單</p><ol class="rp-steps">` + [
-        ['2026/12', '加給補發入帳：抽奉獻、還台銀 B 帳戶借款，剩下轉進永豐；請車商與中古車商估大白'],
-        ['2027/1', `1/27 年終入帳（試算表記在 2 月）；確認第二階段調薪；向業代下訂 ${car.id}；家計簿照新預算調整各月科目`],
+        ['2026/12', '加給補發入帳：抽奉獻、還台銀 B 帳戶借款，剩下轉進永豐；請車商與中古車商估大白' + (early ? `；向業代下訂 ${car.id}（訂作車，1 月交車要先下訂）` : '')],
+        ['2027/1', `1/27 年終入帳（試算表記在 2 月）；確認第二階段調薪；${early ? '' : `向業代下訂 ${car.id}；`}家計簿照新預算調整各月科目`],
         [`2027/${D.bonusM + 1}`, `年終＋考績 ${fmt(r.rows[D.bonusM].bonus)}：存永豐備用金 ${fmt(r.rows[D.bonusM].lock)}${r.rows[D.bonusM].toEtf ? `、轉 009816 ${fmt(r.rows[D.bonusM].toEtf)}` : ''}，其餘進日常平衡金`],
         [`2027/${p.startMonth}`, `交車，土銀撥款 ${wan(r.principal0)}，第一期月付 ${fmt(r.payment0)}（含稅險 ${fmt(r.payment0 + p.taxIns)}）${p.wifeWhite ? '；太太接手小白稅險保' : ''}`],
         [`2027/${p.lumpMonth}`, `退稅與大白款 ${fmt(r.lump.total)} 入帳：補備用金 ${fmt(r.lumpUse ? r.lumpUse.toEF : 0)}` + (pd ? `、提前還本 ${fmt(r.lumpUse.toLoan)}（月付降為 ${fmt(r.paymentNow)}）` : '')]
-      ].map(([t, x]) => `<li><b>${t}</b>${x}</li>`).join('') + '</ol></div>';
+      ].map(([t, x], k) => ({ t, x, k, key: t.split('/').map(Number) })).sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.k - b.k)   // 依時間排序（事故：1 月交車時日期倒退）
+        .map(({ t, x }) => `<li><b>${t}</b>${x}</li>`).join('') + '</ol></div>';
       { const yrs = [0, 1, 2, 3, 4, 5, 6].map(y => { const yr = r.rows.slice(y * 12, y * 12 + 12);
           return { y: 2027 + y, dep: yr.reduce((t, x) => t + x.lock + (x.extraEF || 0), 0), lumpEF: yr.reduce((t, x) => t + x.lumpEF, 0), draw: yr.reduce((t, x) => t + x.draw, 0),
             post: yr.reduce((t, x) => t + x.postEtf, 0), bal: yr.reduce((t, x) => t + (x.toEtf || 0), 0), ef: yr[11].ef, neg: yr.filter(x => x.bal < -0.5 && x.i > 0) }; });
