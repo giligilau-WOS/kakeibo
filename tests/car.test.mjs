@@ -68,3 +68,56 @@ test('api 路由：carData 要密碼', () => {
   assert.throws(() => g.call('api', 'wrong', 'carData', {}), /密碼/);
   assert.ok(g.call('api', 't', 'carData', {}).total);
 });
+
+// ===== 購車情境（CAR_PRESETS）=====
+const S0 = { car: 'CQ373', dest: 'paydown', yetiMode: 'trade', regular: 24000, lifeEnv: 3000, optIrr: 0, startMonth: 3, incMode: 's2', proj9: true, fskFree: false, etfLumps: [{ y: 2028, m: 2, amt: 20000, src: 'bal' }] };
+test('情境：新增、覆蓋、刪除往返正確；carData 帶回同一份；試算表一格不動', () => {
+  const { g, wb, w26 } = fresh(7600, '2026-12-10T09:00:00+08:00');
+  const s27 = snap(wb.book), s26 = snap(w26.book);
+  const a = g.call('saveCarPreset_', { name: '保守 3 月交車', s: S0 });
+  const b = g.call('saveCarPreset_', { name: '樂觀 6 月', s: Object.assign({}, S0, { startMonth: 6, incMode: 's1' }) });
+  assert.equal(b.presets.length, 2);
+  assert.equal(JSON.stringify(b.presets[0].s), JSON.stringify(S0), '存的內容原封不動');
+  const c = g.call('saveCarPreset_', { id: a.id, name: '保守（改）', s: Object.assign({}, S0, { regular: 22000 }) });
+  assert.equal(c.presets.length, 2, '覆蓋不會多一組'); assert.equal(c.presets[0].name, '保守（改）'); assert.equal(c.presets[0].s.regular, 22000);
+  assert.equal(JSON.stringify(g.call('getCarData_').presets), JSON.stringify(c.presets), 'carData 帶回同一份');
+  const d = g.call('deleteCarPreset_', { id: b.id });
+  assert.equal(JSON.stringify(d.presets.map(x => x.id)), JSON.stringify([a.id]));
+  assert.equal(snap(wb.book), s27); assert.equal(snap(w26.book), s26);
+});
+
+test('情境：不合法一律整筆拒絕、不改舊資料（名稱、欄位、型別、上限、一次投入、要覆蓋的不存在）', () => {
+  const R = rng(7700);
+  for (let i = 0; i < N; i++) {
+    const { g } = fresh(7700 + i, '2026-12-10T09:00:00+08:00');
+    g.call('saveCarPreset_', { name: '基準', s: S0 });
+    const before = g.props.get('CAR_PRESETS');
+    const bad = R.pick([
+      { name: '', s: S0 }, { name: 'x'.repeat(21), s: S0 },
+      { name: 'a', s: Object.assign({}, S0, { gross2: 70000 }) },            // 事實欄位不收
+      { name: 'a', s: Object.assign({}, S0, { regular: 'abc' }) },
+      { name: 'a', s: Object.assign({}, S0, { proj9: 'yes' }) },
+      { name: 'a', s: Object.assign({}, S0, { car: 'TESLA' }) },
+      { name: 'a', s: Object.assign({}, S0, { etfLumps: [{ y: 2040, m: 1, amt: 1 }] }) },
+      { id: 'nope', name: 'a', s: S0 }
+    ]);
+    assert.throws(() => g.call('saveCarPreset_', bad));
+    assert.equal(g.props.get('CAR_PRESETS'), before, '被拒絕時舊資料不變');
+  }
+  const { g } = fresh(7799, '2026-12-10T09:00:00+08:00');
+  for (let k = 0; k < 10; k++) g.call('saveCarPreset_', { name: '組' + k, s: S0 });
+  const full = g.props.get('CAR_PRESETS');
+  assert.throws(() => g.call('saveCarPreset_', { name: '第 11 組', s: S0 }), /最多存 10 組/);
+  assert.equal(g.props.get('CAR_PRESETS'), full);
+  assert.throws(() => g.call('deleteCarPreset_', { id: 'nope' }), /找不到/);
+});
+
+test('api 路由：情境存取要密碼；另存重送（同一個 rid）只存一組', () => {
+  const { g } = fresh(7800, '2026-12-10T09:00:00+08:00');
+  const post = body => JSON.parse(g.call('doPost', { postData: { contents: JSON.stringify(body) } }).text);
+  assert.equal(post({ method: 'carPresetSave', k: 'wrong', args: { name: 'a', s: S0 } }).ok, false);
+  const r1 = post({ method: 'carPresetSave', k: 't', args: { name: 'a', s: S0, rid: 'r123' } });
+  const r2 = post({ method: 'carPresetSave', k: 't', args: { name: 'a', s: S0, rid: 'r123' } });
+  assert.ok(r1.ok && r2.ok);
+  assert.equal(JSON.parse(g.props.get('CAR_PRESETS')).length, 1, '重送不會多一組');
+});

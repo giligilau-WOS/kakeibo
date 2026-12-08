@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.09-1300';
+const BACKEND_VERSION = '2026.12.10-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -177,7 +177,7 @@ function api(k, method, args) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true };   // 圈存是「加上」金額：重送只能算一次
+const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
 const RID_KEEP = 200;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -263,6 +263,8 @@ function route_(method, args) {
     case 'goals': return getGoals_(args.y, args.m);
     case 'carData': return getCarData_();
     case 'carProfile': return saveCarProfile_(args);
+    case 'carPresetSave': return saveCarPreset_(args);
+    case 'carPresetDelete': return deleteCarPreset_(args);
     default: throw new Error('未知的功能：' + method);
   }
 }
@@ -2448,7 +2450,7 @@ function getCarData_() {
     if (!sh) throw new Error('找不到工作表「' + name + '」');
     return carTrim_(sh.getRange(a1).getDisplayValues());
   };
-  const out = { backend: BACKEND_VERSION, at: new Date().toISOString(), profile: carProfile_(), months: [] };
+  const out = { backend: BACKEND_VERSION, at: new Date().toISOString(), profile: carProfile_(), presets: carPresets_(), months: [] };
   Object.keys(CAR_RANGES_2027).forEach(function (k) { out[k] = read(b27, CAR_RANGES_2027[k][0], CAR_RANGES_2027[k][1]); });
   const t = parseDate_(todayStr_()), lastM = t.y > 2026 ? 12 : t.m - 1;   // 只算完整的月份
   for (let m = 7; m <= lastM; m++) {
@@ -2456,6 +2458,56 @@ function getCarData_() {
     if (sh) out.months.push({ m: m, values: carTrim_(sh.getRange('K16:P515').getDisplayValues()) });
   }
   return out;
+}
+// 購車情境：使用者存的多組比較條件（只存情境，薪資、報價等事實在 CAR_PROFILE）。存在 Script Properties「CAR_PRESETS」
+const CAR_PRESET_NUM = ['startMonth', 'lumpMonth', 'regular', 'lifeEnv', 'optIrr', 'edu', 'eduYear', 'subsCut', 'yetiRepair', 'rate', 'loanFee', 'prepayPct',
+  'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund'];
+const CAR_PRESET_BOOL = ['meritRetro', 'dca', 'lockEF', 'fillEF', 'efMerge', 'postToEtf', 'etfYearly', 'vanTradeIn', 'proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep'];
+const CAR_PRESET_ENUM = { incMode: ['s1', 's2', 'sheet'], car: ['CQ335', 'CQ333', 'CQ375', 'CQ373', 'CQ3C3', 'YETI'], dest: ['cash', 'paydown', 'etf'], yetiMode: ['sell', 'trade'] };
+const CAR_PRESET_MAX = 10, CAR_PRESET_BYTES = 8000;
+function carPresets_() {
+  try { const v = JSON.parse(PropertiesService.getScriptProperties().getProperty('CAR_PRESETS') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function cleanPreset_(s) {   // 只收白名單欄位；型別不對就整筆拒絕
+  if (!s || typeof s !== 'object') throw new Error('情境內容不正確');
+  const out = {};
+  Object.keys(s).forEach(function (k) {
+    const v = s[k];
+    if (CAR_PRESET_NUM.indexOf(k) >= 0) { const n = Number(v); if (!isFinite(n) || Math.abs(n) > 10000000) throw new Error('情境欄位「' + k + '」不是合理的數字：' + v); out[k] = n; }
+    else if (CAR_PRESET_BOOL.indexOf(k) >= 0) { if (typeof v !== 'boolean') throw new Error('情境欄位「' + k + '」要是是／否'); out[k] = v; }
+    else if (CAR_PRESET_ENUM[k]) { if (CAR_PRESET_ENUM[k].indexOf(v) < 0) throw new Error('情境欄位「' + k + '」的值不認得：' + v); out[k] = v; }
+    else if (k === 'etfLumps') {
+      if (!Array.isArray(v) || v.length > 10) throw new Error('一次投入最多 10 筆');
+      out[k] = v.map(function (L) {
+        const y = Number(L && L.y), m = Number(L && L.m), amt = Number(L && L.amt);
+        if (!(y >= 2027 && y <= 2033 && m >= 1 && m <= 12 && amt >= 0 && amt <= 10000000)) throw new Error('一次投入的年、月或金額不正確');
+        return { y: y, m: m, amt: Math.round(amt), src: L.src === 'ext' ? 'ext' : 'bal' };
+      });
+    }
+    else throw new Error('情境裡有不認得的欄位：' + k);
+  });
+  return out;
+}
+function saveCarPreset_(a) {
+  const name = String(a.name || '').trim();
+  if (!name || name.length > 20) throw new Error('情境名稱要 1～20 個字');
+  const s = cleanPreset_(a.s), list = carPresets_(), id = String(a.id || '');
+  const i = id ? list.findIndex(function (x) { return x.id === id; }) : -1;
+  if (id && i < 0) throw new Error('找不到要覆蓋的情境（可能已被刪除），請改成另存新組');
+  if (i < 0 && list.length >= CAR_PRESET_MAX) throw new Error('最多存 ' + CAR_PRESET_MAX + ' 組，請先刪掉不用的');
+  let nid = id; if (i < 0) { let k = Date.now(); do { nid = 'p' + (k++).toString(36); } while (list.some(function (x) { return x.id === nid; })); }   // 同一毫秒存兩組也不撞號
+  const rec = { id: nid, name: name, savedAt: new Date().toISOString(), s: s };
+  if (i >= 0) list[i] = rec; else list.push(rec);
+  const json = JSON.stringify(list);
+  if (json.length > CAR_PRESET_BYTES) throw new Error('情境資料太大（' + json.length + ' 字元），請刪掉幾組或減少一次投入');
+  PropertiesService.getScriptProperties().setProperty('CAR_PRESETS', json);
+  return { presets: list, id: rec.id };
+}
+function deleteCarPreset_(a) {
+  const list = carPresets_(), id = String(a.id || ''), rest = list.filter(function (x) { return x.id !== id; });
+  if (rest.length === list.length) throw new Error('找不到這組情境');
+  PropertiesService.getScriptProperties().setProperty('CAR_PRESETS', JSON.stringify(rest));
+  return { presets: rest };
 }
 function carProfile_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('CAR_PROFILE') || 'null'); } catch (e) { return null; }

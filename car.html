@@ -252,6 +252,14 @@
     .gate-t { font-size: 18px; font-weight: 800; }
     .gate-s { font-size: 13px; color: var(--muted); margin-top: 6px; max-width: 520px; white-space: pre-line; }
     .gate-b { display: flex; gap: 8px; justify-content: center; margin-top: 16px; }
+    .scn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; padding-top: 8px; padding-bottom: 4px; }
+    .scn-bar[hidden] { display: none; }
+    .scn-pick { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; min-width: 0; }
+    .scn-pick select { font: inherit; font-weight: 700; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); max-width: 60vw; }
+    .scn-state { font-size: 12px; font-weight: 800; color: var(--amber-ink); }
+    .scn-act { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+    .scn-msg { font-size: 12px; color: var(--muted); }
+    #scnTable tr.cur td { background: var(--main-soft, #EFF6FF); font-weight: 800; }
     .src-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: 12.5px; color: var(--sub); padding-top: 0; padding-bottom: 10px; }
     .src-bar.warn #srcText { color: var(--amber-ink); }
     .src-bar.bad #srcText { color: var(--red-ink); }
@@ -1133,6 +1141,17 @@
     </div>
   </header>
 
+  <div class="container scn-bar" id="scnBar" hidden>
+    <label class="scn-pick"><span>📁 情境</span><select id="scnSel" aria-label="已儲存的情境"></select></label>
+    <span id="scnState" class="scn-state"></span>
+    <span class="scn-act">
+      <button type="button" class="btn sm primary" id="scnSave">💾 儲存目前設定</button>
+      <button type="button" class="btn sm" id="scnSaveAs" hidden>另存新組</button>
+      <button type="button" class="btn sm" id="scnDel" hidden>刪除</button>
+    </span>
+    <span id="scnMsg" class="scn-msg" role="status"></span>
+  </div>
+
   <div class="container src-bar" id="srcBar" role="status">
     <span id="srcText">📄 正在連線…</span>
     <span class="src-act">
@@ -1218,6 +1237,12 @@
     <!-- TAB 1: 能不能買                                             -->
     <!-- ========================================================= -->
     <div id="tab-buy" class="panel" role="tabpanel" aria-labelledby="tabbtn-buy">
+
+      <section class="card" id="scnCard" hidden>
+        <h2>已儲存的情境比較</h2>
+        <p class="lead">每一組都用目前的薪資、報價與試算表重算；按「套用」就把整個看板切到那一組。</p>
+        <div class="tbl"><table id="scnTable"></table></div>
+      </section>
 
       <section class="hero-banner" id="cBanner" aria-label="購車結論">
         <div class="hero-top">
@@ -2088,6 +2113,89 @@
       const stop = stopIdx >= 84 ? '到 2033 年底都還在動用' : `${ym(r.rows[stopIdx])}起不再動用`;
       return { used: true, seasons: ys.length, stillUsing: stopIdx >= 84, last, stop, text: `${yspan}，${when}會動用緊急備用金補日常${janOnly && lateStart.length ? `（其中 ${janOnly} 年到隔年 1 月才動用）` : ''}，撐到隔年年終入帳（${D.bonusM + 1} 月）補回；${stop}` };
     }
+    // ===== 情境：使用者存的多組比較條件（後端 CAR_PRESETS）。只存情境，薪資、報價等事實共用 CAR_PROFILE =====
+    const SCN_NUM = ['startMonth', 'lumpMonth', 'regular', 'lifeEnv', 'optIrr', 'edu', 'eduYear', 'subsCut', 'yetiRepair', 'rate', 'loanFee', 'prepayPct',
+      'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund'];
+    const SCN_BOOL = ['meritRetro', 'dca', 'lockEF', 'fillEF', 'efMerge', 'postToEtf', 'etfYearly', 'vanTradeIn', 'proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep'];
+    let presets = [], scnId = '', scnBase = '';
+    function captureScenario() {
+      const s = { car: state.car, dest: state.dest, yetiMode: state.yetiMode, incMode: $('incMode').value,
+        etfLumps: (state.etfLumps || []).map(L => ({ y: +L.y, m: +L.m, amt: Math.round(+L.amt || 0), src: L.src === 'ext' ? 'ext' : 'bal' })) };
+      SCN_NUM.forEach(id => { s[id] = parseFloat($(id).value) || 0; });
+      SCN_BOOL.forEach(id => { s[id] = $(id).checked; });
+      return s;
+    }
+    // 只寫回畫面與 state，不重算；舊情境沒有的欄位維持目前值
+    function applyScenarioDom(s) {
+      if (s.car && CARS.some(c => c.id === s.car)) state.car = s.car;
+      if (s.dest) state.dest = s.dest;
+      if (s.yetiMode) state.yetiMode = s.yetiMode;
+      if (Array.isArray(s.etfLumps)) state.etfLumps = s.etfLumps.map(L => Object.assign({}, L));
+      if (s.incMode) $('incMode').value = s.incMode;
+      SCN_NUM.forEach(id => { if (s[id] != null) $(id).value = s[id]; });
+      SCN_BOOL.forEach(id => { if (typeof s[id] === 'boolean') $(id).checked = s[id]; });
+      $('car').value = state.car;
+    }
+    function applyScenario(s) {
+      applyScenarioDom(s);
+      saveCar(); saveLumps(); renderLumps();
+      try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, meritRetro: $('meritRetro').checked, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
+      state.plan = null; state.showRec = false; $('recCard').hidden = true;
+      render();
+    }
+    // 比較表：暫時把那一組寫進畫面算一次，再還原目前設定（不重畫）
+    function scnResult(s) {
+      const cur = captureScenario();
+      try {
+        applyScenarioDom(s);
+        const p = read(), car = state.car, h = health(p, car), r = h.r, t = r.rows[r.minBalIdx];
+        return { car, level: h.level, principal: r.principal0, monthly: car === 'YETI' ? r.carMonthly : r.payment0 + p.taxIns, spare: h.spare, minBal: r.minBal, wide: t.bal + t.efWide, net: r.net2033 };
+      } finally { applyScenarioDom(cur); }
+    }
+    const scnCur = () => presets.find(x => x.id === scnId) || null;
+    function renderScnBar() {
+      $('scnBar').hidden = false;
+      const cur = scnCur(), dirty = !!cur && JSON.stringify(captureScenario()) !== scnBase;
+      $('scnSel').innerHTML = `<option value="">${presets.length ? '（目前設定，未存）' : '還沒有儲存的情境'}</option>` + presets.map(x => `<option value="${esc(x.id)}" ${x.id === scnId ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+      $('scnState').textContent = dirty ? '已修改' : '';
+      $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
+      $('scnSave').disabled = !!cur && !dirty;
+      $('scnSaveAs').hidden = !cur; $('scnDel').hidden = !cur;
+    }
+    function renderScnCompare() {
+      $('scnCard').hidden = !presets.length;
+      if (!presets.length) return;
+      $('scnTable').innerHTML = '<tr><th>情境</th><th>車型</th><th>結果</th><th>實貸</th><th>每月養車</th><th>穩定年度月剩</th><th>最吃緊可動用</th><th>含郵局</th><th>2033 淨值</th><th></th></tr>' +
+        presets.map(x => { const o = scnResult(x.s);
+          return `<tr class="${x.id === scnId ? 'cur' : ''}" data-scn="${esc(x.id)}"><td style="text-align:left">${esc(x.name)}</td><td>${esc(o.car)}</td><td><span class="status-badge ${o.level}" style="font-size:11px;padding:1px 8px">${({ green: '🟢 寬裕', amber: '🟡 吃緊', red: '🔴 見底' })[o.level]}</span></td>` +
+            `<td class="num">${o.car === 'YETI' ? '—' : wan(o.principal)}</td><td class="num">${fmt(o.monthly)}</td><td class="num${o.spare < 0 ? ' neg' : ''}">${fmt(o.spare)}</td><td class="num${o.minBal < 0 ? ' neg' : ''}">${fmt(o.minBal)}</td><td class="num">${fmt(o.wide)}</td><td class="num">${fmt(o.net)}</td>` +
+            `<td><button type="button" class="btn sm" data-scn-apply="${esc(x.id)}">套用</button></td></tr>`; }).join('');
+    }
+    function loadScenario(id) {
+      const x = presets.find(p => p.id === id);
+      scnId = x ? x.id : '';
+      if (x) { applyScenario(x.s); scnBase = JSON.stringify(captureScenario()); }
+      render();
+    }
+    function savePreset(asNew) {
+      const cfg = cfgOf(); if (!cfg) return openCfg();
+      const cur = asNew ? null : scnCur();
+      const name = cur ? cur.name : (window.prompt('這組情境的名稱（最多 20 個字）', '') || '').trim();
+      if (!name) return;
+      const s = captureScenario();
+      $('scnMsg').textContent = '儲存中…'; $('scnSave').disabled = true;
+      callApi(cfg, 'carPresetSave', { id: cur ? cur.id : '', name: name.slice(0, 20), s, rid: 'ps' + Date.now().toString(36) })
+        .then(r => { presets = r.presets || []; scnId = r.id; scnBase = JSON.stringify(s); $('scnMsg').textContent = `已存「${name.slice(0, 20)}」，所有裝置都看得到`; render(); })
+        .catch(e => { $('scnMsg').textContent = '儲存失敗：' + (e && e.message ? e.message : e); renderScnBar(); });
+    }
+    function deletePreset() {
+      const cur = scnCur(), cfg = cfgOf(); if (!cur || !cfg) return;
+      if (!window.confirm(`刪除情境「${cur.name}」？（目前畫面上的設定不會變）`)) return;
+      callApi(cfg, 'carPresetDelete', { id: cur.id })
+        .then(r => { presets = r.presets || []; scnId = ''; scnBase = ''; $('scnMsg').textContent = `已刪除「${cur.name}」`; render(); })
+        .catch(e => { $('scnMsg').textContent = '刪除失敗：' + (e && e.message ? e.message : e); });
+    }
+
     // ===== 一次投入 009816：存在這台裝置（kakeiboCarLumps）=====
     function loadLumps() { try { state.etfLumps = JSON.parse(localStorage.getItem('kakeiboCarLumps') || '[]').filter(x => x && x.y && x.m); } catch (e) { state.etfLumps = []; } }
     function saveLumps() { try { localStorage.setItem('kakeiboCarLumps', JSON.stringify(state.etfLumps)); } catch (e) {} }
@@ -2134,7 +2242,8 @@
       const yeti = p.yetiMode === 'sell' ? `大白賣車商 ${fmt(p.yetiSale)}` : `大白報廢（殘值 ${fmt(p.scrap)}）`;
       const dest = { cash: '留現金', paydown: '提前還本', etf: '買 009816' }[p.dest];
       return [incTxt(p), `生活費 ${livSource(p)}（${fmt(p.regular + p.irregular)}）`, `${p.startMonth} 月交車`, yeti, `退稅與賣車款${p.fillEF ? '先補備用金、' : ''}${dest}`,
-        `備用金${p.efMerge ? '做法 B（合併郵局優存）' : '做法 A（永豐獨立）'}`].concat(p.postToEtf ? ['郵局多的轉 009816'] : []);
+        `備用金${p.efMerge ? '做法 B（合併郵局優存）' : '做法 A（永豐獨立）'}`].concat(p.postToEtf ? ['郵局多的轉 009816'] : [])
+        .concat(scnCur() ? [`情境：${scnCur().name}${JSON.stringify(captureScenario()) !== scnBase ? '（已修改）' : ''}`] : []);
     }
     const settingsTxt = p => settingsList(p).slice(1).join('｜');
     const yetiUnset = p => p.yetiMode === 'sell' && !(p.yetiSale > 0);
@@ -2181,6 +2290,7 @@
     function render() {
       const p = read();
       renderCarCost();
+      if (D.baseMonth) { renderScnBar(); clearTimeout(state.scnT); if (!$('tab-buy').hidden) state.scnT = setTimeout(renderScnCompare, 250); }   // 拖滑桿時不要每動一下就重算每一組
       { const car = CARS.find(c => c.id === state.car); $('menuCard').hidden = !car || car.id === 'YETI' || p.loanOverride != null;
         if (car && car.id !== 'YETI') { $('menuCar').textContent = `${car.id} ${car.name}${car.cert === '客貨車' ? '（稅費照小客車估）' : ''}`; $('menuBox').innerHTML = menuHtml(p, car, 'menuTbl'); } }
       $('regularV').textContent = fmt(p.regular);
@@ -3339,7 +3449,7 @@
     // ===== 從家計簿後端讀試算表（只讀；後端 carData 回傳原始範圍，這裡解析與核對） =====
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '' };
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
-    const NEED_BACKEND = '2026.12.08-1200';
+    const NEED_BACKEND = '2026.12.10-1200';
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -3596,6 +3706,8 @@
 
     function useData(data, mode) {
       applyProfile(data.profile);
+      presets = Array.isArray(data.presets) ? data.presets : [];
+      if (scnId && !presets.some(x => x.id === scnId)) { scnId = ''; scnBase = ''; }
       subsInfo = parseSubs(data.subs);
       D.gemini = profile && profile.gemini > 0 ? profile.gemini : subsInfo.gemini;   // 解析訂閱列要用
       const months = (data.months || []).filter(x => x.values.some(r => r && r[0]));
@@ -3721,7 +3833,7 @@
       document.querySelectorAll('.ctrl-more').forEach(el => { el.hidden = !more; });
       document.querySelector('.control-grid').classList.toggle('only-car', !more);
       $('ctrlToggle').hidden = !more;
-      if (id === 'buy') renderConclusion();
+      if (id === 'buy') { renderConclusion(); if (presets.length) renderScnCompare(); }
       if (id === 'trend') { if (chart) chart.resize(); if (chart2) chart2.resize(); }
     }
 
@@ -3937,6 +4049,11 @@
         try { localStorage.setItem('kakeiboCarOpts', JSON.stringify({ s2Month: $('s2Month').value, meritRetro: $('meritRetro').checked, etfYearly: $('etfYearly').checked, etfBuffer: $('etfBuffer').value })); } catch (e) {}
       }));
       $('rpPrint').addEventListener('click', () => printDoc('report'));
+      $('scnSel').addEventListener('change', e => loadScenario(e.target.value));
+      $('scnSave').addEventListener('click', () => savePreset(false));
+      $('scnSaveAs').addEventListener('click', () => savePreset(true));
+      $('scnDel').addEventListener('click', deletePreset);
+      $('scnTable').addEventListener('click', e => { const b = e.target.closest('[data-scn-apply]'); if (b) loadScenario(b.dataset.scnApply); });
       $('printHelpOpen').href = location.href.split('#')[0];
       $('printHelpClose').addEventListener('click', () => { $('printHelp').hidden = true; });
       $('dtPrint').addEventListener('click', () => printDoc('detail'));

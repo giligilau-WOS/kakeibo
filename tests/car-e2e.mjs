@@ -563,6 +563,67 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   { const s = await st(r.pg); expect(!s.gate && /上次讀到/.test(s.src) && /密碼不對/.test(s.src), '密碼錯但有快取：顯示上次資料並說明原因'); }
   await r.pg.context().close();
 
+  { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
+    let store = [], seq = 0;
+    const handler = async body => {
+      if (body.method === 'carData') return { ok: true, data: Object.assign(carData(PROFILE), { presets: store }) };
+      if (body.method === 'carPresetSave') { const a = body.args, i = store.findIndex(x => x.id === a.id); const rec = { id: i >= 0 ? a.id : 'p' + (++seq), name: a.name, savedAt: 'now', s: a.s }; if (i >= 0) store[i] = rec; else store.push(rec); return { ok: true, data: { presets: store, id: rec.id } }; }
+      if (body.method === 'carPresetDelete') { store = store.filter(x => x.id !== body.args.id); return { ok: true, data: { presets: store } }; }
+      return { ok: true, data: { backend: 'x' } };
+    };
+    r = await page(b, { handler });
+    let names = ['甲案 5 月交車', '乙案'];
+    r.pg.on('dialog', d => d.type() === 'prompt' ? d.accept(names.shift()) : d.accept());
+    const st0 = await r.pg.evaluate(() => ({ bar: !document.getElementById('scnBar').hidden, card: document.getElementById('scnCard').hidden }));
+    // 調一組設定後儲存
+    await r.pg.evaluate(() => {
+      const set = (id, v) => { const e = document.getElementById(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); };
+      set('regular', 21000); set('startMonth', 5); set('proj9', false); set('incMode', 's2'); set('lifeEnv', 2500);
+      document.querySelector('#dest [data-v="paydown"]').click(); document.querySelector('#yetiMode [data-v="trade"]').click();
+    });
+    await r.pg.click('#scnSave'); await r.pg.waitForFunction(() => /已存「甲案/.test(document.getElementById('scnMsg').textContent));
+    const sentA = r.calls.filter(c => c.method === 'carPresetSave').pop().args.s, idA = store[0].id;
+    const a1 = await r.pg.evaluate(() => ({ sel: document.getElementById('scnSel').value, state: document.getElementById('scnState').textContent, btn: document.getElementById('scnSave').disabled }));
+    // 改一個值 → 已修改；另存乙案
+    await r.pg.evaluate(() => { const e = document.getElementById('regular'); e.value = 26000; e.dispatchEvent(new Event('input', { bubbles: true })); });
+    const dirty = await r.pg.evaluate(() => document.getElementById('scnState').textContent);
+    await r.pg.click('#scnSaveAs'); await r.pg.waitForFunction(() => /已存「乙案/.test(document.getElementById('scnMsg').textContent));
+    const sentB = r.calls.filter(c => c.method === 'carPresetSave').pop().args, nAfterB = store.length;
+    // 亂改後選回甲案：畫面上的情境和存的時候完全一樣（往返）
+    await r.pg.evaluate(() => { const e = document.getElementById('rate'); e.value = 3.5; e.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#dest [data-v="cash"]').click();
+      ['proj9', 'wifeWhite', 'dca'].forEach(id => { const c = document.getElementById(id); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }); });
+    await r.pg.selectOption('#scnSel', idA);
+    const back = await r.pg.evaluate(() => JSON.stringify(captureScenario()));
+    // 比較表：每列等於直接用那一組跑 health()；算完不改目前畫面
+    await r.pg.click('#tabbtn-buy');
+    const cmp = await r.pg.evaluate(sA => {
+      const before = JSON.stringify(captureScenario());   // 切到結論頁時已經算過一次比較表
+      renderScnCompare();
+      const rows = [...document.querySelectorAll('#scnTable tr[data-scn]')];
+      const after = JSON.stringify(captureScenario());
+      const ok = presets.every((x, i) => {
+        const cur = captureScenario(); applyScenarioDom(x.s); const p = read(), h = health(p, state.car), rr = h.r; applyScenarioDom(cur);
+        const t = rows[i].innerText; return t.includes(fmt(h.spare)) && t.includes(fmt(rr.minBal)) && t.includes(fmt(rr.net2033)) && t.includes(x.name);
+      });
+      return { n: rows.length, ok, same: before === sA && after === sA, cur: rows[0].classList.contains('cur') };
+    }, back);
+    // 刪除甲案
+    await r.pg.click('#scnDel'); await r.pg.waitForFunction(() => /已刪除/.test(document.getElementById('scnMsg').textContent));
+    await r.pg.waitForFunction(() => document.querySelectorAll('#scnTable tr[data-scn]').length === presets.length, null, { timeout: 3000 }).catch(() => {});   // 比較表 0.25 秒後重算
+    const del = await r.pg.evaluate(() => ({ n: presets.length, sel: document.getElementById('scnSel').value, rows: document.querySelectorAll('#scnTable tr[data-scn]').length }));
+    const FACTS = ['gross2', 'net2', 'backpay', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'signed', 'efTarget'];
+    expect(st0.bar && st0.card, '情境：連上後出現情境列；還沒存過時比較表不顯示');
+    expect(sentA.regular === 21000 && sentA.startMonth === 5 && sentA.proj9 === false && sentA.incMode === 's2' && sentA.dest === 'paydown' && sentA.yetiMode === 'trade' && !FACTS.some(k => k in sentA),
+      '情境：儲存送出生活費、交車月、選配、收入情境、去向、大白處理；不含薪資、報價、保費等事實');
+    expect(a1.sel === idA && a1.state === '' && a1.btn && dirty === '已修改' && sentB.id === '' && nAfterB === 2, '情境：存完選單停在這組；改了顯示「已修改」；另存新組不覆蓋原本的');
+    expect(back === JSON.stringify(Object.assign({}, sentA)), '情境：亂改後選回甲案，畫面上的設定和存的時候完全一樣');
+    expect(cmp.n === 2 && cmp.ok && cmp.same && cmp.cur, '情境比較表：每組的月剩、最吃緊、淨值等於直接用那組試算；算完不改目前畫面；標出目前那組');
+    expect(del.n === 1 && del.sel === '' && del.rows === 1, '情境：刪除後選單與比較表都少一組');
+    await r.pg.setViewportSize({ width: 390, height: 844 }); await r.pg.waitForTimeout(100);
+    expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '情境：手機寬度不橫向捲動、沒有錯誤');
+    await r.pg.screenshot({ path: join(tmpdir(), 'car-scn.png') }); console.log('  截圖', join(tmpdir(), 'car-scn.png'));
+    await r.pg.context().close();
+  }
   r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
   expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');
   await r.pg.screenshot({ path: join(tmpdir(), 'car-phone.png') }); console.log('  截圖', join(tmpdir(), 'car-phone.png'));
