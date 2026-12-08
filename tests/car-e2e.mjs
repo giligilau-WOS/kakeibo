@@ -53,7 +53,9 @@ function fixtures(mut = {}) {
     // 車子的稅與車險（虛構金額；放在支出明細區外，不影響信封核對）
     inc12('大白牌照稅', [0, 0, 0, 3000, ...Array(8).fill(0)]), inc12('大白汽車燃料費', [...Array(6).fill(0), 3000, ...Array(5).fill(0)]),
     inc12('小白牌照稅', [0, 0, 0, 2000, ...Array(8).fill(0)]), inc12('小白汽車燃料費', [...Array(6).fill(0), 2000, ...Array(5).fill(0)]),
-    inc12('車險(年繳)', [0, 0, 0, 12000, ...Array(8).fill(0)])];
+    inc12('車險(年繳)', [0, 0, 0, 12000, ...Array(8).fill(0)]),
+    // 國旅專款（虛構）：第一年 1～8 月補存、9～12 月預存明年；每年撥出一次
+    inc12('【專款】旅遊專款撥出（…）', [...Array(7).fill(0), 7200, ...Array(4).fill(0)]), inc12('【專款】國旅專款攤提（…）', [...Array(8).fill(900), ...Array(4).fill(600)])];
   if (B.envOpen + B.envDeposit - B.dca - B.bills[0] !== B.float27[0]) throw new Error('假資料設計錯誤：信封 1 月對不上');
   const cats = Object.keys(B.march);
   const march = [['支出項目', ...cats, '總計'], ['預算', ...cats.map(k => f(B.march[k])), f(cats.reduce((t, k) => t + B.march[k], 0))]];
@@ -163,7 +165,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const sm = x.rows.findIndex(z => z.retro);
       const drift = D.float27[11] - D.envJan.open;
       return { minOk: Math.abs(x.minBal - mn) < 0.5, retroOk: sm > 0 && x.rows[sm].retro === (p.net2 - D.pay) * sm,
-        floatOk: Math.abs(x.rows[12].float - (D.float27[0] + drift + x.rows[12].carFloat)) < 0.5,
+        floatOk: Math.abs(x.rows[12].float - (D.float27[0] + drift + x.rows[12].carFloat - D.travelAdj[0])) < 0.5,
         cyc: efCycle(x), draws: x.rows.filter(z => z.draw > 0.5).length };
     });
     { // 試算表自己年底變負：核對項目要指出月份與金額、用警告（事故：只寫 1 月的最低點，看不出 12 月出問題）
@@ -354,6 +356,18 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     });
     await r.pg.click('#rpClose');
     expect(rq.cost && rq.scen && rq.rules, '報告總價拆解表加總＝實貸並註明太太直付；談價攻略四種配件情境的實貸與落點正確、有防坑規則');
+  }
+  { // 國旅專款：2027 補存＋預存明年；2028 起每月只存「每年撥出 ÷ 12」，家用與信封都不再每年多 5,000 的那種外推
+    const t = await r.pg.evaluate(() => {
+      const p = read(), x = simulate(p, 'CQ373'), adj = D.travelAdj, sumAdj = adj.reduce((a, b) => a + b, 0);
+      const y27 = x.rows.slice(0, 12), y28 = x.rows.slice(12, 24), y29 = x.rows.slice(24, 36);
+      const env = (a, b) => a[11].float - a[11].carFloat - (b[11].float - b[11].carFloat);
+      return { adj: adj.join() === [300, 300, 300, 300, 300, 300, 300, 300, 0, 0, 0, 0].join(),
+        tax: y27.every((z, m) => z.tax === D.tax[m]) && y28.every((z, m) => z.tax === D.tax[m] - adj[m]),
+        env: Math.abs(env(y29, y28) - (D.float27[11] - D.envJan.open - sumAdj)) < 0.5,
+        steady: steady(p).parts.稅保學費 === D.tax.reduce((a, b) => a + b, 0) - sumAdj };
+    });
+    expect(t.adj && t.tax && t.env && t.steady, '國旅專款：2028 起每月改存每年撥出÷12（家用、信封、穩定年度一致），2027 照試算表');
   }
   { // 購車菜單：依誰付錢分區、進貸款加總＝實貸、太太項目不影響貸款、已簽約切換狀態、勾選存後端
     await r.pg.click('#tabbtn-cars'); await r.pg.waitForTimeout(150);

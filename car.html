@@ -1697,7 +1697,7 @@
     const Z12 = () => Array(12).fill(0);
     const D = {
       pay: 0, bonus: 0, travel: 0, init: 0, budget27: Z12(), baseMonth: 0, tw: 0, tax: Z12(), subs27: Z12(),
-      pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, postOpen: 0, postEnd27: Z12(), yetiTax: 0, whiteTax: 0, carInsAll: 0, float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
+      pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, postOpen: 0, postEnd27: Z12(), yetiTax: 0, whiteTax: 0, carInsAll: 0, travelAdj: Z12(), float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
       actual: { 奉獻: 0, 食物: 0, 教育: 0, 油料: 0, 娛樂: 0, 其他: 0 }, actualRegular: 0, actualIrregular: 0, irregularItems: [],
       bonusM: 0, actualLabel: '—', envJan: { open: 0, alloc: 0, pay: 0 }, sheetStatus: '',
       yearEnd27: 0, merit27: 0, yuanta27: Z12(), efTargetSheet: 0
@@ -1816,7 +1816,7 @@
       const startIdx = p.startMonth - 1;
       const lump = lumpOf(p, car);
       const lumpIdx = Math.max(startIdx, p.lumpMonth - 1);
-      let bal = 0, ef = 0, postBal = D.postOpen, etf = 0, e0050 = 0, carFloat = 0;   // ef＝永豐緊急備用金（第一層）；postBal＝郵局公教優存（純本金，絕不拿來補日常赤字）
+      let bal = 0, ef = 0, postBal = D.postOpen, etf = 0, e0050 = 0, carFloat = 0, travelFloat = 0;   // ef＝永豐緊急備用金（第一層）；postBal＝郵局公教優存（純本金，絕不拿來補日常赤字）
       // 永豐要補多少：做法 A 永豐自己補到目標；做法 B（合併計算）只補到「目標－郵局優存當月累計」
       const efNeed = () => Math.max(0, D.efTarget - (p.efMerge ? postBal : 0) - ef);
       let firstBorrow = null, firstDraw = null, firstBreak = null, drawTotal = 0, minBal = Infinity, minBalIdx = 0;
@@ -1856,7 +1856,8 @@
         const subs = Math.max(0, D.subs27[m] - (y > 0 && m < 3 ? D.pchome : 0) - (y === 0 && m < 11 ? D.gemini : 0) - (p.subsCut || 0));
         const dca = p.dca ? D.dca : 0;
         const white = !yeti && i >= startIdx ? cc.white : 0;   // 太太接手小白稅險保：家用每月少這筆
-        const fixed = D.tw + D.tax[m] + subs + D.post + dca - white;
+        const taxB = D.tax[m] - (y >= 1 ? D.travelAdj[m] : 0);   // 2028 起國旅專款用穩定攤提
+        const fixed = D.tw + taxB + subs + D.post + dca - white;
 
         let car$ = 0, loan$ = 0, fee = 0, penalty = 0, taxM = 0;
         if (!yeti && i >= startIdx) {
@@ -1920,7 +1921,8 @@
           carFloat += cc.taxIns;
           if (k > 0 && k % 12 === 0) carFloat -= cc.taxIns * 12;   // 每年續保月把預存的 12 個月繳出去（含丙式）
         }
-        const float = D.float27[m] + y * (D.float27[11] - D.envJan.open) + carFloat;   // 稅保信封跨年承接前一年的年底餘額
+        if (y >= 1) travelFloat -= D.travelAdj[m];
+        const float = D.float27[m] + y * (D.float27[11] - D.envJan.open) + carFloat + travelFloat;   // 稅保信封跨年承接前一年的年底餘額
         if (bal < 0) {
           const d = Math.round(Math.min(-bal, ef));   // 取整數元：備用金水位永遠是整數，各報表同一個數字
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
@@ -1937,7 +1939,7 @@
         rows.push({
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, postBal, efWide: ef + postBal, postEtf, etf, e0050, loanBal, lock, ev,
-          pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, titheX, travel, init, tw: D.tw, tax: D.tax[m], subs, post: D.post, dca,
+          pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, titheX, travel, init, tw: D.tw, tax: taxB, subs, post: D.post, dca,
           daily, lifeEnv, optIrr, extra, taxIns: taxM, fee, penalty, white,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
@@ -1961,7 +1963,7 @@
       const income = I.payAt(0) * 12 + I.yearEnd + I.merit + D.travel;
       const parts = {
         房貸電費: D.tw * 12,
-        稅保學費: D.tax.reduce((a, b) => a + b, 0),
+        稅保學費: D.tax.reduce((a, b) => a + b, 0) - D.travelAdj.reduce((a, b) => a + b, 0),
         固定訂閱: D.subs27.reduce((a, b) => a + b, 0) - D.pchome * 3 - (p.subsCut || 0) * 12,
         郵局優存: D.post * 12,
         '0050': p.dca ? D.dca * 12 : 0
@@ -3399,7 +3401,10 @@
       nd.billNote = notes.map(x => x.length ? x.slice(0, 2).join('、') + (x.length > 2 ? '等' : '') : '');
       nd.envJan = { open: y('【A. 活存清算區】期初')[0], alloc: dep[0] - nd.dca, pay: bills[0] };
       { const ys = q => { try { return sum(y(q)); } catch (e) { return 0; } };   // 實際支出明細區（第一個符合的列）
-        nd.yetiTax = ys('大白牌照稅') + ys('大白汽車燃料費'); nd.whiteTax = ys('小白牌照稅') + ys('小白汽車燃料費'); nd.carInsAll = ys('車險'); }
+        nd.yetiTax = ys('大白牌照稅') + ys('大白汽車燃料費'); nd.whiteTax = ys('小白牌照稅') + ys('小白汽車燃料費'); nd.carInsAll = ys('車險');
+        // 國旅專款：2027 是改攤提的第一年，有補存與預存明年；2028 起每月只要「每年撥出 ÷ 12」。看板重複用 2027 的平滑中心時要扣掉差額
+        let acc = Z12(), out = 0; try { acc = y('【專款】國旅專款攤提'); out = sum(y('【專款】旅遊專款撥出')); } catch (e) {}
+        nd.travelAdj = acc.some(v => v) ? acc.map(v => v - out / 12) : Z12(); }
       nd.baseMonth = 0;
       const hi = M3.findIndex(r => String(r[0] || '').trim() === '支出項目');
       if (hi < 0) throw new Error('2027年3月找不到「支出項目」');
@@ -3562,7 +3567,7 @@
     function renderCarCost() {
       const p = read(), cc = carCost(p), car = CARS.find(c => c.id === state.car) || CARS[3], un = carUnset(p);
       $('carCostSum').innerHTML = (car.id === 'YETI' ? '' : `<b>${car.id} 辦到好</b>：牌價 ${fmt(car.price)} ${cc.parts.map(([n, v]) => `${v < 0 ? '－' : '＋'} ${n} ${fmt(Math.abs(v))}`).join(' ')} ＝ <b>${fmt(car.price + cc.addon)}</b>（老公端選配 ${fmt(cc.acc)}）<br>`) +
-        `每月稅險（比大白）：${fmt(cc.taxIns)}（交車月起預存隔年丙式；新車稅 ${fmt(CARX.carTax)}/年；大白稅 ${fmt(D.yetiTax)}、大白車險份 ${fmt(cc.yetiIns)}/年，讀試算表）` +
+        `每月稅險（比大白）：${fmt(cc.taxIns)}（交車月起預存隔年丙式；新車稅 ${fmt(CARX.carTax)}/年；大白稅 ${fmt(D.yetiTax)}、大白車險份 ${fmt(cc.yetiIns)}/年，讀試算表${p.whiteMonthly > 0 && !cc.whiteIns ? '；試算表的車險全部算大白，小白車險不在家用' : ''}）` +
         (p.wifeWhite ? `；太太接手小白每月 −${fmt(p.whiteMonthly || 0)}` : '') +
         (car.cert === '客貨車' ? '<br><span class="warn">客貨車的稅費照小客車估，僅供比較。</span>' : '') +
         (un.length ? `<br><span class="warn">還沒填：${un.join('、')}（填完按下面的「儲存到後端」）</span>` : '');
