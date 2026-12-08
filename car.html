@@ -158,6 +158,9 @@
     .pf-src { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-bg); border-radius: 6px; padding: 0 5px; }
     .pf-src:empty { display: none; }
     .pf-sub { margin: 12px 0 4px; font-size: 13.5px; font-weight: 900; }
+    .rp-net.menu .mnote { display: none; font-size: 11px; font-weight: 400; color: var(--muted); white-space: normal; }
+    @media (max-width: 640px) { .rp-net.menu tr > :nth-child(3) { display: none; } .rp-net.menu .mnote { display: block; } .rp-net.menu .mhead th { display: table-cell; } }
+    .rp-net.menu .mhead th { text-align: left; font-size: 12.5px; font-weight: 900; color: var(--ink); background: var(--surface-alt); padding: 6px 8px; }
     .acc-opts { display: grid; gap: 2px; margin: 6px 0; font-size: 13px; }
     .car-cost { font-size: 12.5px; line-height: 1.6; background: var(--surface-alt); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 4px 0 6px; }
     .car-cost .warn { color: var(--amber-ink); font-weight: 700; }
@@ -1290,6 +1293,12 @@
         <div id="recCard" class="callout" style="margin-top:18px" hidden></div>
       </section>
 
+      <section class="card" id="menuCard">
+        <h2>目前菜單：<span id="menuCar"></span></h2>
+        <p class="lead">這台車目前談到的每一項，依誰付錢分區；勾選與金額在「⚙️ 進階設定 → 車價與稅險」改。</p>
+        <div id="menuBox"></div>
+      </section>
+
       <!-- Horizontal Loan Gauge Ruler -->
       <section class="card">
         <h2>要貸多少才安全？（可貸金額跟著每月生活費走）</h2>
@@ -1576,6 +1585,9 @@
           <label class="mini-chk"><input id="fskFree" type="checkbox" checked /> 全車隔熱紙照送（沒送要自付）</label>
           <label class="mini-chk"><input id="keyless" type="checkbox" checked /> 加選 Keyless 感應解鎖</label>
           <label class="mini-chk"><input id="wifeWhite" type="checkbox" checked /> 交車後太太接手小白稅險保（家用每月少上面那格）</label>
+          <label class="mini-chk"><input id="wifeSlide" type="checkbox" checked /> 太太年終直付：右側電動滑門（不進貸款與家用，只列在菜單）</label>
+          <label class="mini-chk"><input id="wifeStep" type="checkbox" checked /> 太太年終直付：右側電動側踏板（同上）</label>
+          <label class="mini-chk"><input id="signed" type="checkbox" /> 已簽約（菜單上的「1 月待確認」全部改成「已談定」）</label>
         </div>
         <div id="carCostSum" class="car-cost"></div>
         <div class="f-row" style="margin-top:6px">
@@ -1702,9 +1714,33 @@
 
 
     // 車價拆解用的公開市場價（原廠牌價、法定稅費、原廠專案價、配件公開價），不是家裡的數字；跟家裡有關的存後端
-    const CARX = { wifeAcc: 42600, carTax: 11920, plateFee: 12000, proj9: 19500, accFund: 12000, ext10: 20000, fsk: 6200, small: 1500, keyless: 2800 };
+    const CARX = { slide: 25800, step: 16800, carTax: 11920, plateFee: 12000, proj9: 19500, accFund: 12000, ext10: 20000, fsk: 6200, rain: 600, arch: 900, small: 1500, keyless: 2800 };
+    // 菜單勾選存後端（carFlags 位元；第 0 位＝存過，沒存過用預設）
+    const FLAG_IDS = ['proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep', 'signed'], FLAG_DEFAULT = { signed: false };
+    const flagsOf = () => FLAG_IDS.reduce((t, id, k) => t | ($(id).checked ? 1 << (k + 1) : 0), 1);
+    function applyFlags(v) { FLAG_IDS.forEach((id, k) => { $(id).checked = v > 0 ? !!(v & (1 << (k + 1))) : FLAG_DEFAULT[id] !== false; }); }
+    // 購車菜單：依誰付錢分區；進貸款那區加總＝實貸
+    function menuOf(p, car) {
+      const cc = carCost(p), st = t => p.signed ? '已談定' : t, sec = [];
+      const loan = [['牌價', car.price, car.id], ['空車折讓', -(p.carDisc || 0), st('1 月待確認')], ['領牌稅費', CARX.plateFee, '估算，實報實銷'], ['首年保費（網投乙式）', p.ins1 || 0, '自己網投，車主本人名下'],
+        p.proj9 ? ['原廠 9 吋環景專案（扣配件金 ' + fmt(CARX.accFund) + '）', CARX.proj9 - CARX.accFund, st('1 月待確認專案是否延續')] : ['外廠 10 吋環景主機', CARX.ext10, st('專案沒延續時改裝')],
+        ['全車隔熱紙', p.fskFree ? 0 : CARX.fsk, p.fskFree ? st('贈送，1 月確認') : st('自付')], ['晴雨窗', CARX.rain, st('先要求送')], ['車內後輪拱墊', CARX.arch, st('先要求送')]]
+        .concat(p.keyless ? [['Keyless 感應解鎖', CARX.keyless, st('加選')]] : [])
+        .concat(cc.bridge ? [['大白過渡金（抵首年保費）', -cc.bridge, '大白車險信封份額＋原保單退費']] : []);
+      sec.push({ k: 'loan', h: '進貸款', rows: loan, total: ['實貸', loan.reduce((t, x) => t + x[1], 0)] });
+      sec.push({ k: 'incl', h: '車價已含', rows: [['後座中門電動窗', 0, '簽約時確認保固 3 年或 10 萬公里']] });
+      const wife = [].concat(p.wifeSlide ? [['右側電動滑門（雙側含電吸）', CARX.slide, st('太太年終直付')]] : []).concat(p.wifeStep ? [['右側電動側踏板', CARX.step, st('太太年終直付')]] : []);
+      if (wife.length) sec.push({ k: 'wife', h: '太太年終直付（不進貸款與家用）', rows: wife, total: ['太太小計', wife.reduce((t, x) => t + x[1], 0)] });
+      sec.push({ k: 'after', h: '交車後再自己補（不進貸款）', rows: [['盲點偵測', null, '外廠，依實際需要'], ['防傾桿', null, '外廠，依實際需要'], ['避光墊', null, '網購']] });
+      return sec;
+    }
+    function menuHtml(p, car, id) {
+      return `<div class="tbl"><table class="rp-net menu" id="${id}">` + menuOf(p, car).map(S => `<tr class="mhead"><th colspan="3">${S.h}</th></tr>` +
+        S.rows.map(([n, v, t]) => `<tr><td>${v != null && v < 0 ? '減：' : ''}${n}<div class="mnote">${esc(t)}</div></td><td class="num${v != null && v < 0 ? ' neg' : ''}"${S.k === 'loan' ? ` data-n${v < 0 ? ' data-neg' : ''}` : ''}>${v == null ? '—' : v === 0 ? (S.k === 'incl' ? '已含' : '0') : fmt(Math.abs(v))}</td><td class="rp-note">${esc(t)}</td></tr>`).join('') +
+        (S.total ? `<tr class="tot"><td>${S.total[0]}</td><td class="num"><b${S.k === 'loan' ? ' data-total' : ''}>${fmt(S.total[1])}</b></td><td class="rp-note">${S.k === 'loan' ? (p.signed ? '已簽約' : '還在比價，1 月面談後更新') : ''}</td></tr>` : '')).join('') + '</table></div>';
+    }
     // 老公端選配：9 吋原廠專案（扣配件金）或外廠 10 吋、隔熱紙送或自付、晴雨窗＋輪拱、Keyless
-    function accOf(o) { return (o.proj9 ? CARX.proj9 - CARX.accFund : CARX.ext10) + (o.fskFree ? 0 : CARX.fsk) + CARX.small + (o.keyless ? CARX.keyless : 0); }
+    function accOf(o) { return (o.proj9 ? CARX.proj9 - CARX.accFund : CARX.ext10) + (o.fskFree ? 0 : CARX.fsk) + CARX.rain + CARX.arch + (o.keyless ? CARX.keyless : 0); }
     // 辦到好拆解（不含牌價）＋每月稅險淨增（第 1 年／第 2 年起）＋太太接手小白；大白車險份＝車險總額－小白車險份
     function carCost(p) {
       const whiteIns = Math.max(0, (p.whiteMonthly || 0) * 12 - D.whiteTax);
@@ -2120,6 +2156,7 @@
         rate: v('rate') / 100,
         carDisc: v('pfCarDisc'), ins1: v('pfIns1'), ins2: v('pfIns2'), whiteMonthly: v('pfWhite'), yetiEnv: v('pfYetiEnv'), yetiRefund: v('pfYetiRefund'),
         proj9: $('proj9').checked, fskFree: $('fskFree').checked, keyless: $('keyless').checked, wifeWhite: $('wifeWhite').checked,
+        wifeSlide: $('wifeSlide').checked, wifeStep: $('wifeStep').checked, signed: $('signed').checked,
         startMonth: v('startMonth'), lumpMonth: v('lumpMonth'),
         subsCut: v('subsCut'), regular: v('regular'),
         irregular: v('lifeEnv') + v('optIrr'), lifeEnv: v('lifeEnv'), optIrr: v('optIrr'),
@@ -2141,6 +2178,8 @@
     function render() {
       const p = read();
       renderCarCost();
+      { const car = CARS.find(c => c.id === state.car); $('menuCard').hidden = !car || car.id === 'YETI' || p.loanOverride != null;
+        if (car && car.id !== 'YETI') { $('menuCar').textContent = `${car.id} ${car.name}${car.cert === '客貨車' ? '（稅費照小客車估）' : ''}`; $('menuBox').innerHTML = menuHtml(p, car, 'menuTbl'); } }
       $('regularV').textContent = fmt(p.regular);
       $('lifeEnvV').textContent = fmt(p.lifeEnv);
       $('optIrrV').textContent = fmt(p.optIrr);
@@ -2816,10 +2855,8 @@
         <dt>貸款費用</dt><dd>開辦費等 ${fmt(p.loanFee)}${p.dest === 'paydown' ? `｜提前還本違約金 ${p.prepayPct}%＝${fmt(r.rows.reduce((t, x) => t + x.penalty, 0))}` : ''}</dd>
       </dl>`;
       if (p.loanOverride == null) {
-        const cc = carCost(p), un = carUnset(p);
-        b += `<div class="rp-keep"><p class="rp-cap">辦到好總價怎麼算</p><div class="tbl"><table class="rp-net" id="rpCost"><tr><td>牌價</td><td class="num" data-n>${fmt(car.price)}</td><td class="rp-note">${car.id}${car.cert === '客貨車' ? '（客貨車，稅費照小客車估，僅供比較）' : ''}</td></tr>` +
-          cc.parts.map(([n, v]) => `<tr><td>${v < 0 ? '減：' : '加：'}${n}</td><td class="num${v < 0 ? ' neg' : ''}" data-n${v < 0 ? ' data-neg' : ''}>${fmt(Math.abs(v))}</td><td class="rp-note">${n === '老公端選配' ? `${p.proj9 ? '原廠 9 吋環景專案（扣配件金）' : '外廠 10 吋'}＋${p.fskFree ? '隔熱紙照送' : '隔熱紙自付'}＋晴雨窗、輪拱墊${p.keyless ? '＋Keyless' : ''}` : n === '領牌稅費' ? '交車月按日比例稅費＋規費' : n === '首年保費（網投乙式）' ? '車主本人名下，高自負額＋限駕夫妻' : n.startsWith('大白') ? '大白車險信封已存份額＋原保單退費' : ''}</td></tr>`).join('') +
-          `<tr class="tot"><td>實貸</td><td class="num"><b data-total>${fmt(r.principal0)}</b></td><td class="rp-note">滑門＋側踏（原廠價 ${fmt(CARX.wifeAcc)}）由太太年終直付，不計入貸款與家用</td></tr></table></div>` +
+        const un = carUnset(p);
+        b += `<div class="rp-keep"><p class="rp-cap">目前菜單（辦到好總價怎麼算）</p>${menuHtml(p, car, 'rpCost')}` +
           (un.length ? `<p class="rp-warn">還沒填：${un.join('、')}（進階設定填完按「儲存到後端」）</p>` : '') + '</div>';
       }
       { const P = r.principal0, at = tiers.comfort != null && P <= tiers.comfort ? 0 : tiers.opt != null && P <= tiers.opt ? 1 : tiers.max != null && P <= tiers.max ? 2 : 3;
@@ -2931,6 +2968,7 @@
       </div>
       <p>每少 1 萬元：月付少約 <b>${fmt(per1)}</b>，7 年少付約 <b>${fmt(per1 * 84)}</b>（含利息 ${fmt(per1 * 84 - 10000)}）。少 3 萬＝每月多 ${fmt(per1 * 3)} 緩衝。</p>`;
 
+      b += `<h3>菜單（面談對照）</h3>${menuHtml(p, car, 'ngMenu')}`;
       b += `<h3>二、談的順序</h3><ol>
         <li><b>先談空車價，只談這一項。</b>不要先講月付、貸款額度或預算；被問就說「我自己辦銀行貸款，用現金價比」。</li>
         <li><b>拿到空車價後，再要逐項報價單</b>：配件明細、領牌規費實際金額、代辦費。對照報告「辦到好總價怎麼算」：空車折讓 ${fmt(p.carDisc || 0)}、領牌稅費 ${fmt(CARX.plateFee)}、老公端選配 ${fmt(accOf(p))}。</li>
@@ -3298,7 +3336,7 @@
     // ===== 從家計簿後端讀試算表（只讀；後端 carData 回傳原始範圍，這裡解析與核對） =====
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '' };
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
-    const NEED_BACKEND = '2026.12.07-1200';
+    const NEED_BACKEND = '2026.12.08-1200';
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -3505,6 +3543,7 @@
         $(id).value = saved ? profile[k] : dft[k][0];
         if (tag) tag.textContent = saved ? '' : dft[k][1];
       });
+      applyFlags(profile && profile.carFlags);
       const e = s2Estimate(), est = !(profile && profile.gross2 > 0);
       $('s2Hint').hidden = !est;
       $('s2Hint').textContent = `第二階段估算：試算表考績 ${fmt(D.merit27)} ÷ 2 個月 ÷ ${(1 - (parseFloat($('bonusWH').value) || 5) / 100).toFixed(2)} ≈ 第一階段應發 ${fmt(e.g1)}；× 1.04 ≈ ${fmt(e.g2)}。實發 ≈ 試算表薪資 ${fmt(D.pay)} ＋ 應發增加 ${fmt(e.g2 - e.g1)} × 93% ＝ ${fmt(e.n2)}。請對照薪資單修正後按「儲存到後端」。`;
@@ -3539,7 +3578,7 @@
     function applyProfile(p) { profile = p || null; }
     function saveProfile() {
       const cfg = cfgOf(); if (!cfg) return openCfg();
-      const args = { gross1: 0, net1: 0 }; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; });
+      const args = { gross1: 0, net1: 0, carFlags: flagsOf() }; PF.forEach(([k, id]) => { args[k] = parseFloat($(id).value) || 0; });
       const ps = pickedSubs();
       args.subsCutAmt = ps.reduce((t, x) => t + x.avg, 0); args.subsCutText = ps.map(x => x.name).join('、');
       $('pfSave').disabled = true; $('pfMsg').textContent = '儲存中…';

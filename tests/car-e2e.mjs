@@ -352,6 +352,34 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.click('#rpClose');
     expect(rq.cost && rq.scen && rq.rules, '報告總價拆解表加總＝實貸並註明太太直付；談價攻略四種配件情境的實貸與落點正確、有防坑規則');
   }
+  { // 購車菜單：依誰付錢分區、進貸款加總＝實貸、太太項目不影響貸款、已簽約切換狀態、勾選存後端
+    await r.pg.click('#tabbtn-cars'); await r.pg.waitForTimeout(150);
+    const m = await r.pg.evaluate(() => {
+      const n = t => +t.replace(/[^\d-]/g, ''), el = document.getElementById('menuTbl'), P0 = simulate(read(), state.car).principal0;
+      const sum = [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0);
+      const heads = [...el.querySelectorAll('.mhead')].map(e => e.textContent);
+      const wifeTot = () => { const tr = [...document.querySelectorAll('#menuTbl tr.tot')].find(t => /太太小計/.test(t.textContent)); return tr ? n(tr.cells[1].textContent) : null; };
+      const set = (id, v) => { const e = document.getElementById(id); e.checked = v; e.dispatchEvent(new Event('change', { bubbles: true })); };
+      const w0 = wifeTot(); set('wifeSlide', false); const w1 = wifeTot(), P1 = simulate(read(), state.car).principal0; set('wifeStep', false); const w2 = wifeTot(); set('wifeSlide', true); set('wifeStep', true);
+      const t0 = document.getElementById('menuTbl').textContent; set('signed', true); const t1 = document.getElementById('menuTbl').textContent; set('signed', false);
+      return { visible: !document.getElementById('menuCard').hidden, sum: sum === P0 && n(el.querySelector('[data-total]').textContent) === P0,
+        heads: /進貸款/.test(heads[0]) && heads.some(h => /車價已含/.test(h)) && heads.some(h => /太太年終直付/.test(h)) && heads.some(h => /交車後再自己補/.test(h)),
+        wife: w0 === CARX.slide + CARX.step && w1 === CARX.step && w2 === null && P1 === P0,
+        signed: /1 月待確認/.test(t0) && !/1 月待確認/.test(t1) && /已談定/.test(t1) && /還在比價/.test(t0) && /已簽約/.test(t1) };
+    });
+    expect(m.visible && m.sum && m.heads, '購車菜單：挑車頁顯示、依誰付錢分區、進貸款那區加總＝實貸');
+    expect(m.wife && m.signed, '購車菜單：太太的滑門／側踏勾掉只改太太小計、不影響貸款；勾「已簽約」後待確認改成已談定');
+    // 勾選存到後端（carFlags）再套回來；沒存過用預設（已簽約以外都打開）
+    await r.pg.evaluate(() => { const set = (id, v) => { document.getElementById(id).checked = v; }; set('proj9', false); set('keyless', false); set('signed', true); });
+    await r.pg.evaluate(() => document.getElementById('pfSave').click()); await r.pg.waitForTimeout(400);
+    const fl = await r.pg.evaluate(c => { const v = c.filter(x => x.method === 'carProfile').pop().args.carFlags;
+      applyFlags(0); const dft = FLAG_IDS.map(id => document.getElementById(id).checked);
+      applyFlags(v); const got = FLAG_IDS.map(id => document.getElementById(id).checked);
+      applyFlags(0); const old = profile; profile = Object.assign({}, old, { carFlags: v }); fillProfileInputs(); const loaded = FLAG_IDS.map(id => document.getElementById(id).checked);
+      profile = old; fillProfileInputs(); render(); return { v, dft, got, loaded }; }, r.calls);
+    r.calls.splice(r.calls.findIndex(c => c.method === 'carProfile'), 1);   // 這是本段測試自己送的，不影響後面「儲存個人參數」的檢查
+    expect((fl.v & 1) === 1 && fl.dft.join() === 'true,true,true,true,true,true,false' && fl.got.join() === 'false,true,false,true,true,true,true' && fl.loaded.join() === fl.got.join(), '菜單勾選存到後端、讀回來一樣；沒存過用預設');
+  }
   { // 報告版面：標籤、4 格 KPI、可貸三格只標一格、退稅兩行、預算不跨頁、ETF 三卡、7 年表
     await r.pg.click('#tabbtn-buy'); await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300);
     const L = await r.pg.evaluate(() => {

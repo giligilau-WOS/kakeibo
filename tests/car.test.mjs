@@ -49,7 +49,7 @@ test('carData：回傳的是顯示值且去掉尾端空白列', () => {
 
 test('carProfile：存入後 carData 讀得到；不合法的數字一律拒絕且不覆蓋舊值', () => {
   const { g } = fresh(7500, '2026-12-03T09:00:00+08:00');
-  const R0 = rng(7500), R = () => R0.next(), keys = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund'];
+  const R0 = rng(7500), R = () => R0.next(), keys = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'carFlags'];
   for (let i = 0; i < N; i++) {
     const args = Object.fromEntries(keys.map(k => [k, Math.floor(R() * 200000)]));
     args.subsCutText = '某訂閱'.repeat(Math.floor(R() * 60));
