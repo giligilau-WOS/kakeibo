@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.09-1200';
+const BACKEND_VERSION = '2026.12.09-1300';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -515,6 +515,7 @@ function addEntry_(a) {
   if (CATS.concat(['國旅', ECARD_TOPUP_CAT]).indexOf(cat) < 0) throw new Error('科目錯誤：' + cat);
   const d = parseDate_(date);
   const pay = payFull_(a.pay, cat);
+  travelPayCheck_(d.y, cat, pay);
   if (pay === ECARD_PAY || cat === ECARD_TOPUP_CAT) ensureSchema2_(d.y);
   let topups = 0, balBefore = null;
   if (pay === ECARD_PAY && !a.noTopup) {
@@ -564,6 +565,7 @@ function updateEntry_(a) {
     return addEntry_(Object.assign({}, a, { noTopup: true }));   // 只是搬月份，不再自動加值
   }
   const pay = payFull_(a.pay, a.cat);
+  travelPayCheck_(d.y, a.cat, pay);
   if (pay === ECARD_PAY || a.cat === ECARD_TOPUP_CAT) ensureSchema2_(d.y);
   sh.getRange(row, 11, 1, 4).setValues([[a.date, catFull_(a.cat), a.item, Math.round(num_(a.amount))]]);
   sh.getRange(row, 16, 1, 2).setValues([[pay, a.note || '']]);
@@ -1948,6 +1950,8 @@ function travelPaySync_(y, m, amt) {
   }
   SpreadsheetApp.flush(); bumpVer_();
 }
+// 國旅只刷國旅卡（聯邦信用卡）：2027 起擋下現金、一卡通（2026 的舊紀錄可能有現金，修改時不擋）
+function travelPayCheck_(y, cat, pay) { if (TRAVEL[y] && (cat === '國旅' || cat === TRAVEL_FULL) && pay !== CONFIG.cardLabel) throw new Error('國旅只能刷國旅卡（信用卡），請把支付方式改成信用卡'); }
 function travelAlloc_(y, m) {
   const T = TRAVEL[y]; if (!T) return 0;
   return num_(safe_(function () { return ss_(y).getSheetByName(T.sheet).getRange(T.allocRow, T.col0 + m - 1).getValue(); }));

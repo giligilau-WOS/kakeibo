@@ -167,3 +167,23 @@ test('今日提醒：10 月起旅宿額度沒用完、已刷超過 30 天沒拿�
   t = run('2027-08-20T10:00:00+08:00', 0, '2027-08-10');
   assert.ok(!t.some(x => x.weekly === 'travel-claim'), '10 天內不提醒申請');
 });
+
+test('國旅只刷國旅卡：2027 起記成現金或一卡通（新增、修改）都擋下且不寫任何格子；信用卡照常；2026 的舊紀錄不擋', () => {
+  const { g, wb } = fresh(36000, '2027-05-10T10:00:00+08:00');
+  const sh = wb.month(5), cells = () => JSON.stringify([...sh.cells].sort());
+  const s0 = cells();
+  for (const pay of ['現金', '一卡通']) {
+    g.nextRequest();
+    assert.throws(() => g.call('addEntry_', { date: '2027-05-10', cat: '國旅', item: '民宿', amount: 2000, pay }), /國旅只能刷國旅卡/, pay + ' 要擋下');
+    assert.equal(cells(), s0, pay + '：月表不動');
+  }
+  g.nextRequest();
+  const r = g.call('addEntry_', { date: '2027-05-10', cat: '國旅', item: '民宿', amount: 2000, pay: '信用卡' });
+  assert.ok(r.ok, '信用卡照常記');
+  const row = g.call('readLedger_', 2027, 5).find(x => x.cat === '國旅').row, s1 = cells();
+  g.nextRequest();
+  assert.throws(() => g.call('updateEntry_', { y: 2027, m: 5, row, date: '2027-05-10', cat: '國旅', item: '民宿', amount: 2000, pay: '現金' }), /國旅只能刷國旅卡/);
+  assert.equal(cells(), s1, '修改被擋下時不動');
+  g.nextRequest();
+  assert.ok(g.call('addEntry_', { date: '2026-11-10', cat: '國旅', item: '舊帳', amount: 500, pay: '現金' }).ok, '2026 沒有國旅專款，不擋');
+});

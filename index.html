@@ -316,9 +316,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.09-1200';
+const APP_VERSION = '2026.12.09-1300';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.09-1200';
+const NEED_BACKEND = '2026.12.09-1300';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -734,7 +734,7 @@ function renderEntry() {
   (f.quick || []).forEach(function (x) { if (!f.last || x.cat + x.item + x.pay + x.amount !== f.last.cat + f.last.item + f.last.pay + f.last.amount) q.push({ t: x.item + ' $' + fmt(x.amount) + (x.pay === '信用卡' ? '・卡' : ''), d: x }); });
   if (q.length) h += '<div class="items" style="margin-top:10px" aria-label="快速記帳">' + q.map(function (x, i) { return '<button class="chip qk" data-act="quick" data-i="' + i + '" style="font-size:13px">' + esc(x.t) + '</button>'; }).join('') + '</div>';
   S.quickList = q;
-  h += '<div class="cats" style="margin-top:10px" aria-label="科目">' + f.cats.map(function (c) { return '<button class="chip ' + (E.cat === c ? 'on' : '') + '" data-act="cat" data-v="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>';
+  h += '<div class="cats" style="margin-top:10px" aria-label="科目">' + f.cats.filter(function (c) { return c !== '國旅' || E.pay === '信用卡'; /* 國旅只刷國旅卡 */ }).map(function (c) { return '<button class="chip ' + (E.cat === c ? 'on' : '') + '" data-act="cat" data-v="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>';
   if (E.cat === '國旅') h += '<div class="lbl" style="margin-top:8px">國旅卡額度（補助 8,000 限旅宿等觀光旅遊業）</div><div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">' +
     '<button class="chip ' + (E.lodge ? 'on' : '') + '" data-act="lodge" data-v="1">旅宿／觀光旅遊業</button><button class="chip ' + (E.lodge ? '' : 'on') + '" data-act="lodge" data-v="">一般（自行運用）</button></div>';
   const noteOpen = E.noteOpen || E.note;
@@ -841,7 +841,8 @@ $('v-entry').addEventListener('click', function (e) {
   const E = S.e, a = b.dataset.act, v = b.dataset.v;
   const keepNote = function () { const n = $('note'); if (n) E.note = n.value; const c = $('customItem'); if (c) E.customText = c.value; };
   keepNote();
-  if (a === 'pay') { const grp = function (p) { return p === '預扣' ? 1 : (p === '收入' ? 2 : 0); }; if (grp(v) !== grp(E.pay)) { E.amt = ''; E.ppTouched = false; } E.pay = v; }
+  if (a === 'pay') { const grp = function (p) { return p === '預扣' ? 1 : (p === '收入' ? 2 : 0); }; if (grp(v) !== grp(E.pay)) { E.amt = ''; E.ppTouched = false; } E.pay = v;
+    if (v !== '信用卡' && E.cat === '國旅') { E.cat = S.form.cats[0]; E.item = (S.form.items[E.cat] || [])[0] || E.cat; E.custom = false; E.lodge = false; } }   // 國旅只刷國旅卡
   else if (a === 'cat') { E.cat = v; E.item = (S.form.items[v] || [])[0] || v; E.custom = false; E.moreItems = false; }
   else if (a === 'lodge') E.lodge = !!v;
   else if (a === 'item') E.item = v;
@@ -1785,8 +1786,9 @@ function openEdit(r) {
       const v = vals(); let bad = false;
       setErr('edDateErr', v.date ? '' : '請選日期'); bad = bad || !v.date;
       setErr('edItemErr', v.item ? '' : '請輸入項目'); bad = bad || !v.item;
+      const travBad = v.cat === '國旅' && v.pay !== '信用卡' && S.rec.y >= 2027; setErr('edErr', travBad ? '國旅只能刷國旅卡（信用卡），請把支付方式改成信用卡' : ''); bad = bad || travBad;
       const amtBad = isNaN(v.amt) || Math.round(v.amt) <= 0; setErr('edAmtErr', amtBad ? '金額要大於 0，可以用算式，例如 120+35' : ''); bad = bad || amtBad;
-      setErr('edErr', '');
+      if (!travBad) setErr('edErr', '');
       if (bad || !refresh()) return;
       busy(b, '儲存中…');
       call('update', Object.assign(base, { date: v.date, cat: v.cat, item: v.item, amount: Math.round(v.amt), pay: v.pay, note: v.note }))

@@ -1364,7 +1364,7 @@ try {
     }
   });
 
-  await step('國旅周轉金（2027/10）：記國旅選旅宿 → 項目加【旅宿】；收入選國旅補助 → 不能選科目、存回國旅專款；信封頁國旅卡片顯示額度與補助；旅宿提醒每週只在第一天顯示', async () => {
+  await step('國旅周轉金（2027/10）：國旅只在信用卡出現；記國旅選旅宿 → 項目加【旅宿】；收入選國旅補助 → 不能選科目、存回國旅專款；信封頁國旅卡片顯示額度與補助；旅宿提醒每週只在第一天顯示', async () => {
     g.setNow('2027-10-20T10:00:00+08:00');
     const wb = buildWorkbook2027(g, rng(9));
     wb.inc.set(6, 1, '不休假獎金/國旅卡核銷');
@@ -1381,6 +1381,14 @@ try {
       const toast4 = (re, ms = 5000) => p4.waitForFunction(r => new RegExp(r).test(document.getElementById('toast').textContent) && document.getElementById('toast').style.display !== 'none', re.source, { timeout: ms });
       await p4.goto(BASE + '/index.html'); await p4.locator('#v-entry .submit').waitFor();
       // 1) 國旅：選旅宿，項目前加【旅宿】
+      await p4.click('#v-entry [data-act="pay"][data-v="信用卡"]');
+      await p4.click('#v-entry [data-act="cat"][data-v="國旅"]');
+      // 國旅只在信用卡出現：切到現金，國旅消失、科目換回第一個；切回信用卡再選國旅
+      await p4.click('#v-entry [data-act="pay"][data-v="現金"]');
+      assert.equal(await p4.locator('#v-entry [data-act="cat"][data-v="國旅"]').count(), 0, '現金看不到國旅');
+      assert.notEqual(await p4.evaluate(() => S.e.cat), '國旅', '切到現金時科目換掉');
+      await p4.click('#v-entry [data-act="pay"][data-v="一卡通"]');
+      assert.equal(await p4.locator('#v-entry [data-act="cat"][data-v="國旅"]').count(), 0, '一卡通看不到國旅');
       await p4.click('#v-entry [data-act="pay"][data-v="信用卡"]');
       await p4.click('#v-entry [data-act="cat"][data-v="國旅"]');
       await p4.click('#v-entry [data-act="lodge"][data-v="1"]');
