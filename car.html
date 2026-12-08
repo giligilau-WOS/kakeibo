@@ -1840,7 +1840,7 @@
         const I = y === 0 ? inc0 : incS;
         const isBonusM = m === I.bonusM;
         const bonus = (isBonusM ? I.yearEnd : 0) + (m === I.meritM ? I.merit : 0);
-        const travel = m === 6 ? D.travel : 0;
+        const travel = y === 0 && m === 6 ? D.travel : 0;   // 國旅專款是周轉金：2028 起旅費由補助循環，不算家用收入
         const init = i === 0 ? D.init : 0;
         const backpay = i === 0 ? I.backpay : 0;
         const retro = m === I.retroM ? I.retro : 0;
@@ -1960,7 +1960,7 @@
     function steady(p) {
       const I = incomeOf(p, 2);
       const tithe = t10(I.payAt(0) - D.pay);
-      const income = I.payAt(0) * 12 + I.yearEnd + I.merit + D.travel;
+      const income = I.payAt(0) * 12 + I.yearEnd + I.merit;   // 穩定年度（2028 起）沒有國旅補助收入（存回國旅專款）
       const parts = {
         房貸電費: D.tw * 12,
         稅保學費: D.tax.reduce((a, b) => a + b, 0) - D.travelAdj.reduce((a, b) => a + b, 0),
@@ -2466,7 +2466,7 @@
         else if (row.ev.includes('退稅／賣車款入帳')) { keyEv = `🎉 入帳 ${wan(r.lump.total)}`; }
         else if (isBorrow) { keyEv = `⚠️ 借用專款 ${fmt(-row.bal)}`; evCls = 'bad'; }
         else if (drew) { keyEv = `動用預備金 ${fmt(row.draw)}`; evCls = 'warn'; }
-        else if (i === 6) { keyEv = `國旅卡 ${fmt(D.travel)} 入帳`; }
+        else if (i === 6 && D.travel) { keyEv = `國旅卡 ${fmt(D.travel)} 入帳`; }
 
         const isSel = state.selectedCalMonth === gi;
         return `
@@ -3402,9 +3402,9 @@
       nd.envJan = { open: y('【A. 活存清算區】期初')[0], alloc: dep[0] - nd.dca, pay: bills[0] };
       { const ys = q => { try { return sum(y(q)); } catch (e) { return 0; } };   // 實際支出明細區（第一個符合的列）
         nd.yetiTax = ys('大白牌照稅') + ys('大白汽車燃料費'); nd.whiteTax = ys('小白牌照稅') + ys('小白汽車燃料費'); nd.carInsAll = ys('車險');
-        // 國旅專款：2027 是改攤提的第一年，有補存與預存明年；2028 起每月只要「每年撥出 ÷ 12」。看板重複用 2027 的平滑中心時要扣掉差額
-        let acc = Z12(), out = 0; try { acc = y('【專款】國旅專款攤提'); out = sum(y('【專款】旅遊專款撥出')); } catch (e) {}
-        nd.travelAdj = acc.some(v => v) ? acc.map(v => v - out / 12) : Z12(); }
+        // 國旅專款＝周轉金（使用者確認）：2027 存第一筆周轉金，2028 起旅費由補助循環、不用再攤提。看板重複用 2027 的平滑中心時，整列國旅攤提都扣掉
+        let acc = Z12(); try { acc = y('【專款】國旅專款攤提'); } catch (e) {}
+        nd.travelAdj = acc; }
       nd.baseMonth = 0;
       const hi = M3.findIndex(r => String(r[0] || '').trim() === '支出項目');
       if (hi < 0) throw new Error('2027年3月找不到「支出項目」');

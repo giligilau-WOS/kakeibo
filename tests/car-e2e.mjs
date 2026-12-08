@@ -362,12 +362,12 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const p = read(), x = simulate(p, 'CQ373'), adj = D.travelAdj, sumAdj = adj.reduce((a, b) => a + b, 0);
       const y27 = x.rows.slice(0, 12), y28 = x.rows.slice(12, 24), y29 = x.rows.slice(24, 36);
       const env = (a, b) => a[11].float - a[11].carFloat - (b[11].float - b[11].carFloat);
-      return { adj: adj.join() === [300, 300, 300, 300, 300, 300, 300, 300, 0, 0, 0, 0].join(),
+      return { adj: adj.join() === [900, 900, 900, 900, 900, 900, 900, 900, 600, 600, 600, 600].join() && x.rows.slice(12).every(z => z.travel === 0) && y27[6].travel === D.travel,
         tax: y27.every((z, m) => z.tax === D.tax[m]) && y28.every((z, m) => z.tax === D.tax[m] - adj[m]),
         env: Math.abs(env(y29, y28) - (D.float27[11] - D.envJan.open - sumAdj)) < 0.5,
         steady: steady(p).parts.稅保學費 === D.tax.reduce((a, b) => a + b, 0) - sumAdj };
     });
-    expect(t.adj && t.tax && t.env && t.steady, '國旅專款：2028 起每月改存每年撥出÷12（家用、信封、穩定年度一致），2027 照試算表');
+    expect(t.adj && t.tax && t.env && t.steady, '國旅專款（周轉金）：2028 起不再攤提、也不算國旅補助收入（家用、信封、穩定年度一致），2027 照試算表');
   }
   { // 購車菜單：依誰付錢分區、進貸款加總＝實貸、太太項目不影響貸款、已簽約切換狀態、勾選存後端
     await r.pg.click('#tabbtn-cars'); await r.pg.waitForTimeout(150);

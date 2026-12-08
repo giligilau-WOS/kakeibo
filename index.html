@@ -316,9 +316,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.08-1200';
+const APP_VERSION = '2026.12.09-1200';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.08-1200';
+const NEED_BACKEND = '2026.12.09-1200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -735,6 +735,8 @@ function renderEntry() {
   if (q.length) h += '<div class="items" style="margin-top:10px" aria-label="快速記帳">' + q.map(function (x, i) { return '<button class="chip qk" data-act="quick" data-i="' + i + '" style="font-size:13px">' + esc(x.t) + '</button>'; }).join('') + '</div>';
   S.quickList = q;
   h += '<div class="cats" style="margin-top:10px" aria-label="科目">' + f.cats.map(function (c) { return '<button class="chip ' + (E.cat === c ? 'on' : '') + '" data-act="cat" data-v="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>';
+  if (E.cat === '國旅') h += '<div class="lbl" style="margin-top:8px">國旅卡額度（補助 8,000 限旅宿等觀光旅遊業）</div><div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">' +
+    '<button class="chip ' + (E.lodge ? 'on' : '') + '" data-act="lodge" data-v="1">旅宿／觀光旅遊業</button><button class="chip ' + (E.lodge ? '' : 'on') + '" data-act="lodge" data-v="">一般（自行運用）</button></div>';
   const noteOpen = E.noteOpen || E.note;
   h += '<div class="lbl row" style="margin-bottom:4px"><span>消費項目</span>' + (noteOpen ? '' : '<button class="chip hit" data-act="noteopen" style="height:32px;font-size:12px;padding:0 12px;color:var(--sub)">＋備註</button>') + '</div>';
   if (E.custom) {
@@ -781,9 +783,11 @@ function renderIncomeEntry(el, h) {
   if (E.incCat === undefined) E.incCat = '';
   h += '<div class="lbl">收入類別（記到 ' + y + ' 年「收入」表 ' + m + ' 月）</div><div class="cats" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
     types.map(function (t) { return '<button class="chip ' + (E.incType === t ? 'on' : '') + '" data-act="inctype" data-v="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>';
-  const cats = ['奉獻', '食物', '教育', '油料', '娛樂', '其他'].filter(function (c) { return S.form.cats.indexOf(c) >= 0; });
-  h += '<div class="lbl" style="margin-top:10px">加到科目預算（例如代墊款回來，選原本花掉的科目）</div><div class="cats">' +
-    ['', ].concat(cats).map(function (c) { return '<button class="chip ' + (E.incCat === c ? 'on' : '') + '" data-act="inccat" data-v="' + esc(c) + '">' + (c ? esc(c) : '不加') + '</button>'; }).join('') + '</div>';
+  const isSub = E.incType === '國旅補助';
+  if (isSub) { E.incCat = ''; h += '<div class="binfo" style="margin-top:10px">國旅補助會<b>存回永豐國旅專款</b>（收入表國旅卡核銷＋永豐國旅攤提各加一筆），不算家用收入、不加科目預算；發薪日轉永豐那筆會多轉這筆。</div>'; }
+  const cats = ['奉獻', '食物', '教育', '油料', '娛樂', '其他'].filter(function (c) { return !isSub && S.form.cats.indexOf(c) >= 0; });
+  if (!isSub) h += '<div class="lbl" style="margin-top:10px">加到科目預算（例如代墊款回來，選原本花掉的科目）</div><div class="cats">' +
+    (isSub ? '' : ['', ].concat(cats).map(function (c) { return '<button class="chip ' + (E.incCat === c ? 'on' : '') + '" data-act="inccat" data-v="' + esc(c) + '">' + (c ? esc(c) : '不加') + '</button>'; }).join('') + '</div>');
   h += '<label class="flbl">說明<input class="f" id="note" placeholder="例如：主日學代墊款" value="' + esc(E.note || '') + '"></label>';
   h += '<div class="lbl" style="margin-top:12px">' + m + ' 月 App 記的收入</div>';
   if (!d) h += '<div class="sub" style="font-size:13px">讀取中…</div>';
@@ -792,7 +796,7 @@ function renderIncomeEntry(el, h) {
     return '<div class="r"><span>' + md(x.date) + '｜' + esc(x.type) + (x.note && x.note !== x.type ? '｜' + esc(x.note) : '') + (x.cat ? '｜加到' + esc(x.cat) : '') + '</span><b>$' + fmt(x.amount) + '</b>' +
       '<button class="chip" data-act="incdel" data-y="' + y + '" data-m="' + m + '" data-row="' + x.row + '" style="height:44px;font-size:13px">刪除</button></div>';
   }).join('') + '</div>';
-  const line = '收入｜' + esc(E.incType) + (E.incCat ? '｜' + esc(E.incCat) + '預算會增加' : '｜不加到科目預算');
+  const line = '收入｜' + esc(E.incType) + (isSub ? '｜存回國旅專款' : E.incCat ? '｜' + esc(E.incCat) + '預算會增加' : '｜不加到科目預算');
   h += '<div class="dock"><div class="amount"><div class="bline">' + line + '</div>' +
     '<div class="amtrow"><div class="expr" style="flex:1;text-align:left;min-height:0">' + esc(exprDisplay(E.amt).small) + '</div><div class="v" style="flex:none">$' + exprDisplay(E.amt).big + '</div>' +
     '<button class="bsp" data-act="key" data-v="⌫" aria-label="刪除"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11v12H9l-5-6z"/><path d="M13 10l4 4M17 10l-4 4"/></svg></button></div></div>' +
@@ -839,6 +843,7 @@ $('v-entry').addEventListener('click', function (e) {
   keepNote();
   if (a === 'pay') { const grp = function (p) { return p === '預扣' ? 1 : (p === '收入' ? 2 : 0); }; if (grp(v) !== grp(E.pay)) { E.amt = ''; E.ppTouched = false; } E.pay = v; }
   else if (a === 'cat') { E.cat = v; E.item = (S.form.items[v] || [])[0] || v; E.custom = false; E.moreItems = false; }
+  else if (a === 'lodge') E.lodge = !!v;
   else if (a === 'item') E.item = v;
   else if (a === 'custom') E.custom = true;
   else if (a === 'nocustom') E.custom = false;
@@ -944,8 +949,9 @@ function submitEntry() {
       });
     return;
   }
-  const item = E.custom ? (E.customText || '').trim() : E.item;
-  if (E.custom && !item) return toast('請輸入消費項目');
+  const item0 = E.custom ? (E.customText || '').trim() : E.item;
+  if (E.custom && !item0) return toast('請輸入消費項目');
+  const item = E.cat === '國旅' && E.lodge && item0.indexOf('【旅宿】') !== 0 ? '【旅宿】' + item0 : item0;   // 國旅旅宿額度：項目前加標記
   btn.disabled = true; btn.textContent = '記錄中…';
   const exprNote = hasOp(E.amt) ? '〔' + E.amt.replace(/−/g, '-') + '〕' : '';
   const args = { date: E.date, cat: E.cat, item: item, amount: amt, pay: E.pay, note: ((E.note || '') + (E.note && exprNote ? ' ' : '') + exprNote), rid: newRid() };
@@ -1086,7 +1092,8 @@ function renderToday() {
   h += '<div class="card split"><div class="col"><span class="sub">今天還能花</span><div class="mid" style="color:' + (tl < 0 ? 'var(--red)' : 'var(--blue)') + '">' + money(tl) + '</div>' +
     '<span class="sub" style="font-size:12px;line-height:1.5">額度 $' + fmt(d.dayAllowance != null ? d.dayAllowance : d.perDay) + '<br>已花 $' + fmt(d.todaySpent || 0) + '｜剩 ' + d.daysLeft + ' 天</span></div>' +
     '<div class="col"><span class="sub">本月已花</span><div class="mid">$' + fmt(d.spent) + '</div><span class="sub" style="font-size:12px;line-height:1.5">' + d.count + ' 筆｜刷卡 $' + fmt(d.cardSpent) + '</span>' + cmpLine(d.spent, d.cmp, true) + '</div></div>';
-  h += '</div><div class="grid2"><div class="card"><b style="font-size:15px">今日建議</b>' + d.tips.map(function (t) {
+  const tips = weeklyTips(d.tips);
+  h += '</div><div class="grid2"><div class="card"><b style="font-size:15px">今日建議</b>' + tips.map(function (t) {
     return '<div class="tip">' + (ICON[t.level] || ICON.info) + '<div class="col" style="flex:1"><span>' + esc(t.text) + '</span>' +
       (t.action === 'debt' ? '<button class="tbtn" data-act="debt" data-row="' + t.row + '" data-y="' + t.y + '" style="align-self:flex-start;margin-top:6px">已補上</button>' : '') +
       (t.action === 'repay' ? '<button class="tbtn" data-act="repay" data-id="' + esc(t.id) + '" data-amt="' + t.amount + '" data-name="' + esc(t.text.replace(/^待歸還調用：/, '').split(' $')[0]) + '" style="align-self:flex-start;margin-top:6px">歸還…</button>' : '') + '</div></div>';
@@ -2525,6 +2532,7 @@ function renderEnv() {
     }).join('') + '<div class="sub" style="font-size:12px;margin-top:6px">按「已歸還」會在試算表記一筆「日常戶 → 預扣帳戶」，並從當月可花的錢扣掉。</div></div>';
   }
   if (d.ef) h += efCard(d, isNow);
+  if (d.travel) h += travelCard(d);
   if (d.life && !d.life.ready) {
     h += '<div class="card" style="border:1px solid var(--green)"><b style="font-size:15px">生活備用信封（還沒建立）</b>' +
       '<div class="sub" style="font-size:13px;line-height:1.6;margin-top:4px">醫療、修繕、家具家用、紅包禮金這類不規則但必要的支出，每月先存 <b>$' + fmt(d.life.monthly) + '</b> 到永豐；用到時從信封支付到日常，<b>不用歸還</b>。</div>' +
@@ -2583,6 +2591,30 @@ function renderEnv() {
   el.innerHTML = h;
 }
 // 緊急備用金：日常不夠時優先從這裡動用（不提醒歸還，隔年 2 月年終補回）
+// 國旅專款＝周轉金：國旅卡帳單由專款付，補助下來存回；額度分旅宿（觀光旅遊業）與自行運用
+function travelCard(d) {
+  const t = d.travel, q = t.quota, bar = function (used, cap, color) { const p = Math.max(0, Math.min(100, Math.round(used / cap * 100))); return '<div style="height:8px;border-radius:4px;background:var(--chip);overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:' + p + '%;background:' + color + '"></i></div>'; };
+  return '<div class="card" id="travelCard" style="border:1px solid var(--green)"><div class="row"><b style="font-size:16px">國旅專款（周轉金）</b><span class="' + (t.fund < 0 ? 'over' : 'ok') + '" style="font-size:20px;font-weight:700">' + money(t.fund) + '</span></div>' +
+    (t.fund < 0 ? '<div class="over" style="font-size:12px;margin-top:4px">先由平滑中心墊 $' + fmt(-t.fund) + '，補助下來會補回。</div>' : '') +
+    '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:4px">國旅卡帳單從這裡付，補助下來記「收入 → 國旅補助」存回；家用不碰這筆錢。</div>' +
+    '<div style="font-size:13px;margin-top:8px">旅宿／觀光旅遊業：已刷 $' + fmt(Math.min(t.lodge, q.lodge)) + '／' + fmt(q.lodge) + '｜<b>還剩 $' + fmt(t.lodgeLeft) + '</b>' + bar(q.lodge - t.lodgeLeft, q.lodge, 'var(--green)') + '</div>' +
+    '<div style="font-size:13px;margin-top:6px">自行運用：還剩 <b>$' + fmt(t.freeLeft) + '</b>／' + fmt(q.free) + bar(q.free - t.freeLeft, q.free, 'var(--blue)') + '</div>' +
+    '<div style="font-size:13px;margin-top:8px">' + d.y + ' 年已刷 $' + fmt(t.total) + '｜已拿補助 $' + fmt(t.subsidy) + '｜' +
+      (t.pending ? '<span class="' + (t.staleDays > 30 ? 'over' : '') + '">還沒拿到補助 $' + fmt(t.pending) + '（最早 ' + md(t.oldest) + '）</span>' : '補助都拿到了') + '</div></div>';
+}
+// weekly 提醒（國旅）：每週第一次打開 App 的那一天整天顯示，同一週的其他天不顯示
+function weeklyTips(list) {
+  const n = new Date(), day = n.getFullYear() + '-' + (n.getMonth() + 1) + '-' + n.getDate(), mon = new Date(n.getFullYear(), n.getMonth(), n.getDate() - ((n.getDay() + 6) % 7));
+  const wk = mon.getFullYear() + '-' + (mon.getMonth() + 1) + '-' + mon.getDate(), seen = lsGet('kakeiboTipWeek') || {};
+  const out = list.filter(function (t) {
+    if (!t.weekly) return true;
+    const s0 = seen[t.weekly];
+    if (!s0 || s0.wk !== wk) { seen[t.weekly] = { wk: wk, day: day }; return true; }
+    return s0.day === day;
+  });
+  lsSet('kakeiboTipWeek', seen);
+  return out;
+}
 function efCard(d, isNow) {
   const e = d.ef, pct = Math.max(0, Math.min(100, Math.round(e.current / e.target * 100)));
   if (!e.ready) return '<div class="card" style="border:1px solid var(--green)"><b style="font-size:15px">緊急備用金（還沒啟用動用功能）</b>' +

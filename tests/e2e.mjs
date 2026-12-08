@@ -1364,6 +1364,67 @@ try {
     }
   });
 
+  await step('國旅周轉金（2027/10）：記國旅選旅宿 → 項目加【旅宿】；收入選國旅補助 → 不能選科目、存回國旅專款；信封頁國旅卡片顯示額度與補助；旅宿提醒每週只在第一天顯示', async () => {
+    g.setNow('2027-10-20T10:00:00+08:00');
+    const wb = buildWorkbook2027(g, rng(9));
+    wb.inc.set(6, 1, '不休假獎金/國旅卡核銷');
+    wb.book.sheet('選單').set(2, 1, '民宿').set(2, 2, '國旅專款(不扣日常預算)');   // 假的 2027 試算表補上記帳頁要讀的選單
+    const ctx4 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await ctx4.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p4 = await ctx4.newPage();
+    try {
+      await p4.clock.setFixedTime(new Date('2027-10-20T10:00:00+08:00'));
+      p4.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
+      p4.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+      p4.on('dialog', d => d.accept());
+      await p4.route('**/*', handler);
+      const toast4 = (re, ms = 5000) => p4.waitForFunction(r => new RegExp(r).test(document.getElementById('toast').textContent) && document.getElementById('toast').style.display !== 'none', re.source, { timeout: ms });
+      await p4.goto(BASE + '/index.html'); await p4.locator('#v-entry .submit').waitFor();
+      // 1) 國旅：選旅宿，項目前加【旅宿】
+      await p4.click('#v-entry [data-act="pay"][data-v="信用卡"]');
+      await p4.click('#v-entry [data-act="cat"][data-v="國旅"]');
+      await p4.click('#v-entry [data-act="lodge"][data-v="1"]');
+      await p4.evaluate(() => { S.e.custom = true; S.e.customText = '墾丁民宿'; S.e.amt = '3000'; renderEntry(); });
+      await p4.screenshot({ path: join(OUT, '40-國旅-旅宿.png') });
+      await p4.click('#v-entry .submit'); await toast4(/記|已/);
+      g.nextRequest();
+      const sh10 = g.book(2027).getSheetByName('2027年10月');
+      let hit = null; for (let r = 16; r <= 40; r++) if (sh10.val(r, 14) !== '' && sh10.val(r, 14) !== undefined && /民宿/.test(String(sh10.val(r, 13)))) hit = String(sh10.val(r, 13));
+      assert.equal(hit, '【旅宿】墾丁民宿', '旅宿的項目前面加【旅宿】');
+      // 2) 收入：國旅補助
+      const y70 = () => wb.yf.cell(70, 11), i6 = () => wb.inc.cell(6, 11), f70 = y70().f || String(y70().v);
+      await p4.click('#v-entry [data-act="pay"][data-v="收入"]');
+      await p4.locator('#v-entry [data-act="inctype"][data-v="國旅補助"]').waitFor();
+      await p4.click('#v-entry [data-act="inctype"][data-v="國旅補助"]');
+      assert.equal(await p4.locator('#v-entry [data-act="inccat"]').count(), 0, '國旅補助不能選科目');
+      assert.match(await p4.locator('#v-entry').innerText(), /存回永豐國旅專款/);
+      await p4.evaluate(() => { S.e.amt = '2000'; renderEntry(); });
+      await p4.screenshot({ path: join(OUT, '41-國旅補助.png') });
+      await p4.click('#v-entry .submit'); await toast4(/已記錄國旅補助/);
+      assert.match(y70().f, /\+2000$/, '永豐國旅攤提那格加上補助'); assert.match(i6().f, /2000/, '收入表國旅卡核銷加上補助');
+      const callI = calls.filter(c => c.method === 'addIncome').pop();
+      assert.equal(callI.args.type, '國旅補助'); assert.equal(callI.args.cat, '', '沒有送科目');
+      // 3) 信封頁國旅卡片
+      await p4.evaluate(() => openEnv());
+      await p4.locator('#travelCard').waitFor();
+      const tc = await p4.locator('#travelCard').innerText();
+      assert.match(tc, /旅宿／觀光旅遊業：已刷 \$3,000／8,000｜還剩 \$5,000/); assert.match(tc, /已拿補助 \$2,000/); assert.match(tc, /還沒拿到補助 \$1,000/);
+      await p4.locator('#travelCard').screenshot({ path: join(OUT, '42-國旅專款卡片.png') });
+      // 4) 每週提醒：同一週的第一天顯示；同一週的其他天不顯示；下一週又顯示
+      const wt = await p4.evaluate(() => {
+        const L = [{ weekly: 'travel-lodge', text: 'x' }, { text: 'y' }];
+        localStorage.removeItem('kakeiboTipWeek');
+        const a = weeklyTips(L).length, b = weeklyTips(L).length;   // 同一天：兩次都顯示
+        const s0 = JSON.parse(localStorage.getItem('kakeiboTipWeek')); s0['travel-lodge'].day = 'other'; localStorage.setItem('kakeiboTipWeek', JSON.stringify(s0));
+        const c = weeklyTips(L).length;   // 同一週的另一天：不顯示
+        s0['travel-lodge'].wk = 'old'; localStorage.setItem('kakeiboTipWeek', JSON.stringify(s0));
+        const d = weeklyTips(L).length;   // 新的一週：又顯示
+        return [a, b, c, d];
+      });
+      assert.deepEqual(wt, [2, 2, 1, 2]);
+    } finally { await ctx4.close(); }
+  });
+
   await step('沒有任何對外連線、console 沒有錯誤', async () => {
     assert.deepEqual(external, []);
     assert.deepEqual(consoleErrors, []);

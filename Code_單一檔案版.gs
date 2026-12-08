@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.08-1200';
+const BACKEND_VERSION = '2026.12.09-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -698,6 +698,11 @@ function getDashboard_(todayS) {
   const closeYM = time.daysLeft <= 3 ? { y: t.y, m: t.m } : (t.d <= 5 ? prevMonth_(t.y, t.m) : null);
   const closeInfo = closeYM && ss_(closeYM.y) ? safe_(function () { const c = getClose_(closeYM.y, closeYM.m); return { y: c.y, m: c.m, ok: c.ok, total: c.total, done: c.done }; }) : null;
   if (t.m === 5) tips.push({ level: 'info', text: '5 月報稅季：到「資產」頁查看去年度的報稅資料彙整。' });
+  if (TRAVEL[t.y]) safe_(function () {   // weekly：前端同一週只顯示一次
+    const tv = travelStatus_(t.y, t.m);
+    if (t.m >= 10 && tv.lodgeLeft > 0) tips.push({ level: 'warn', weekly: 'travel-lodge', text: '國旅卡旅宿額度還剩 $' + fmt_(tv.lodgeLeft) + '，年底前沒用完補助就少拿。' });
+    if (tv.pending > 0 && tv.staleDays > 30) tips.push({ level: 'info', weekly: 'travel-claim', text: '國旅卡已刷 $' + fmt_(tv.pending) + ' 還沒拿到補助（最早 ' + tv.oldest.slice(5).replace('-', '/') + '），記得申請核銷，補助下來記「國旅補助」存回國旅專款。' });
+  });
   const openB = safe_(function () { return borrowsOpen_(t.y); }) || [];
   const nowYM = t.y + '-' + String(t.m).padStart(2, '0');
   const inPay = {}; if (payday) payday.list.forEach(function (x) { if (x.key.indexOf('repay:') === 0) inPay[x.key.slice(6)] = true; });   // 發薪日分配已列出的不重複提醒
@@ -793,6 +798,7 @@ function cardBillPlan_(y, m) {
   // 沒輸入帳單：預估＝App 記錄的帳單期間刷卡（(m-2) 月 23 日～(m-1) 月 22 日，跨年也讀得到）＋這期固定訂閱。
   // 不用卡費表的預估列：2027 年 1、2 月的帳單含 2026 年的刷卡，2027 那張表看不到，只剩固定訂閱（會漏繳）
   const spent = bill0 ? Math.round((bill0.rows || []).reduce(function (s0, r) { return s0 + num_(r.amount); }, 0)) : 0;
+  const travel = bill0 && TRAVEL[y] ? Math.round((bill0.rows || []).reduce(function (s0, r) { return s0 + (r.cat === '國旅' ? num_(r.amount) : 0); }, 0)) : 0;   // 這張帳單裡的國旅刷卡（由國旅專款付）
   if (!entered) bill = spent + fixed;
   const part = function (ym, which) {   // 那個月的刷卡中，屬於這張帳單的部分 × 那個月的圈存比例
     return safe_(function () {
@@ -810,7 +816,7 @@ function cardBillPlan_(y, m) {
     const a = tw.getRange(1, 1, Math.min(80, Math.max(1, tw.getLastRow())), 1).getValues();
     for (let i = 0; i < a.length; i++) if (/信用卡.*代繳/.test(String(a[i][0] || ''))) { twPaid = num_(tw.getRange(i + 1, 1 + p1.m).getValue()); break; }
   });
-  return { bill: Math.round(bill), entered: entered, fixed: Math.round(fixed), spent: spent, circled: circled, twPaid: Math.round(twPaid) };
+  return { bill: Math.round(bill), entered: entered, fixed: Math.round(fixed), spent: spent, circled: circled, twPaid: Math.round(twPaid), travel: travel };
 }
 function allocKey_(y, m) { return 'ALLOC_' + y + '_' + m; }
 // 每筆轉帳的狀態存在 Script Property ALLOC_年_月：{"items":{key:{at,actual}}}；舊格式（只有一個時間字串）視為全部完成
@@ -828,8 +834,9 @@ function allocNow_() { return Utilities.formatDate(new Date(), CONFIG.timezone, 
 function allocDoneAt_(y, m) { const a = safe_(function () { return getAllocation_(y, m); }); return a && a.done ? a.done : ''; }
 function setAllocDone_(y, m, done) {   // 全部標記完成／全部取消（實際金額＝預設金額）
   y = +y; m = +m;
-  const st = { items: {} };
-  if (done) getAllocation_(y, m).list.forEach(function (x) { if (x.key.indexOf('repay:') !== 0) st.items[x.key] = { at: allocNow_(), actual: x.planned }; });
+  const st = { items: {} }, list = getAllocation_(y, m).list, tr = list.filter(function (x) { return x.key === 'travel'; })[0];
+  if (done) list.forEach(function (x) { if (x.key.indexOf('repay:') !== 0) st.items[x.key] = { at: allocNow_(), actual: x.planned }; });
+  travelPaySync_(y, m, done && tr ? tr.planned : 0);   // 先寫試算表，失敗就不改狀態
   saveAllocState_(y, m, st);
   return getAllocation_(y, m);
 }
@@ -848,6 +855,7 @@ function setAllocItem_(a) {   // 單筆：done＝true 記實際金額與時間�
     if (!(actual >= 0)) throw new Error('實際金額不正確');
     st.items[key] = { at: allocNow_(), actual: actual };
   }
+  if (key === 'travel') travelPaySync_(y, m, st.items[key] ? st.items[key].actual : 0);   // 先寫試算表，失敗就不改狀態
   saveAllocState_(y, m, st);
   return getAllocation_(y, m);
 }
@@ -871,12 +879,13 @@ function getAllocation_(y, m) {
   add('郵局日常戶', '台銀 B 帳戶', toTW - loan, y >= 2027 ? '電費預留平攤' : '房貸以外的預扣平攤（保險、稅費、學費等）', 'twB');
   // 信用卡：預設「沒有先圈存」，要轉整張帳單；只有 App 記錄過的圈存，才扣掉屬於這張帳單的部分（使用者確認的規則）
   const cb = cardBillPlan_(y, m), prepaidTW = cb.twPaid + prepaid;
-  const cardAmt = Math.max(0, cb.bill - cb.circled - prepaidTW);
+  const cardAll = Math.max(0, cb.bill - cb.circled - prepaidTW), travelAmt = Math.min(cb.travel || 0, cardAll), cardAmt = cardAll - travelAmt;
   const cardNote = m + ' 月 6 日帳單 $' + fmt_(cb.bill) + (cb.entered ? '（App 輸入）' : '（預估：App 記錄的刷卡 $' + fmt_(cb.spent) + '＋固定訂閱 $' + fmt_(cb.fixed) + '）') +
-    (cb.circled ? '－已圈存 $' + fmt_(cb.circled) : '') + (prepaidTW ? '－台銀代繳 $' + fmt_(prepaidTW) : '') + (cb.circled || prepaidTW ? '＝ $' + fmt_(cardAmt) : '；沒有先圈存，整張帳單都要轉');
+    (cb.circled ? '－已圈存 $' + fmt_(cb.circled) : '') + (prepaidTW ? '－台銀代繳 $' + fmt_(prepaidTW) : '') + (cb.circled || prepaidTW ? '＝ $' + fmt_(cardAll) : '；沒有先圈存，整張帳單都要轉') + (travelAmt ? '；其中國旅刷卡 $' + fmt_(travelAmt) + ' 由永豐國旅專款付，郵局日常戶轉 $' + fmt_(cardAmt) : '');
   const billAmt = cb.entered ? cb.bill : null;
   add('郵局日常戶', '信用卡待繳戶', cardAmt, cardNote, 'card');
   if (list.length && list[list.length - 1].key === 'card') { list[list.length - 1].billEntered = billAmt != null; list[list.length - 1].billM = m; }
+  add('永豐國旅專款', '信用卡待繳戶', travelAmt, m + ' 月帳單裡的國旅刷卡，從國旅專款付（標成已轉會寫進永豐表的旅遊專款撥出）；補助下來記「國旅補助」存回', 'travel');
   if (y >= 2027) {
     const tcol = 3 + m - 1, tsh = ss_(y).getSheetByName('總表');
     const post = num_(tsh.getRange(9, tcol).getValue()), emer = num_(tsh.getRange(10, tcol).getValue());
@@ -885,7 +894,8 @@ function getAllocation_(y, m) {
     add('郵局日常戶', '元大交割戶', g2, '投資');
     toSino = h2; sinoNote = '平滑中心＋0050 定期定額';
     const trav = Math.round(travelAlloc_(y, m));
-    if (trav) sinoNote = '平滑中心（含國旅專款攤提 $' + fmt_(trav) + '）＋0050 定期定額';
+    const subIn = readLog_(y).filter(function (l) { return l.type === INCOME_LOG && l.name === TRAVEL_SUB_TYPE && l.m === m; }).reduce(function (t0, l) { return t0 + l.amount; }, 0);
+    if (trav) sinoNote = '平滑中心（含國旅專款' + (trav - subIn ? '攤提 $' + fmt_(trav - subIn) : '') + (trav - subIn && subIn ? '、' : '') + (subIn ? '國旅補助存回 $' + fmt_(subIn) : '') + '）＋0050 定期定額';
     if (lifeReady_(y)) {   // 生活備用的錢也在這一筆裡，留在永豐活存
       const L = LIFE[y], life = num_(ss_(y).getSheetByName(L.sheet).getRange(L.allocRow, L.col0 + m - 1).getValue());
       if (life) sinoNote = sinoNote.replace('＋0050', '＋生活備用 $' + fmt_(life) + '（留在永豐活存）＋0050');
@@ -918,7 +928,7 @@ function getAllocation_(y, m) {
     });
   });
   // 顯示順序：先轉進郵局日常戶（錢先進來），再信用卡（6 號扣款最急）、房貸、B 帳戶，其他照原順序，歸還調用最後。只改順序，不改金額。
-  const rank = function (x) { return x.key.indexOf('repay:') === 0 ? 5 : x.to === '郵局日常戶' ? 0 : ({ card: 1, twLoan: 2, twB: 3 })[x.key] || 4; };
+  const rank = function (x) { return x.key.indexOf('repay:') === 0 ? 5 : x.to === '郵局日常戶' ? 0 : ({ card: 1, travel: 1, twLoan: 2, twB: 3 })[x.key] || 4; };
   list.forEach(function (x, i) { x._i = i; });
   list.sort(function (a, b) { return rank(a) - rank(b) || a._i - b._i; });
   list.forEach(function (x) { delete x._i; });
@@ -1894,6 +1904,50 @@ const ENV = {
 };
 // 國旅專款：每月攤提存在永豐活存（第 70 列，總表第 7 列平滑中心加上它），8 月撥出（第 61 列）
 const TRAVEL = { 2027: { sheet: '永豐銀行準備金定期定額', payRow: 61, allocRow: 70, col0: 2, name: '國旅專款' } };
+// 國旅專款＝周轉金（2027 起，使用者確認）：國旅卡刷的錢由國旅專款付，補助入帳後存回國旅專款，不算家用收入。
+// 補助規定（公開）：最高 16,000；8,000 限觀光旅遊業（旅宿），8,000 自行運用。旅宿消費在項目前面加「【旅宿】」。
+const TRAVEL_QUOTA = { total: 16000, lodge: 8000, free: 8000 }, TRAVEL_LODGE_TAG = '【旅宿】';
+const TRAVEL_PAY_LOG = '國旅撥出', TRAVEL_SUB_TYPE = '國旅補助';
+function travelStatus_(y, m) {
+  if (!TRAVEL[y]) return null;
+  const spends = [];
+  for (let mm = 1; mm <= 12; mm++) safe_(function () { readLedger_(y, mm).forEach(function (r) { if (r.cat === '國旅') spends.push({ date: r.date, amount: r.amount, lodge: r.item.indexOf(TRAVEL_LODGE_TAG) === 0 }); }); });
+  spends.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  const lodge = spends.filter(function (x) { return x.lodge; }).reduce(function (t, x) { return t + x.amount; }, 0);
+  const total = spends.reduce(function (t, x) { return t + x.amount; }, 0), general = total - lodge;
+  const subsidy = readLog_(y).filter(function (l) { return l.type === INCOME_LOG && l.name === TRAVEL_SUB_TYPE; }).reduce(function (t, l) { return t + l.amount; }, 0);
+  const freeUsed = general + Math.max(0, lodge - TRAVEL_QUOTA.lodge);   // 旅宿超過 8,000 的部分算進自行運用
+  const pending = Math.max(0, Math.min(total, TRAVEL_QUOTA.total) - subsidy);
+  let oldest = '', cum = 0;   // 補助先抵最早的消費；第一筆還沒抵到的就是「最早未核銷」
+  spends.forEach(function (x) { cum += x.amount; if (!oldest && cum > subsidy + 0.5 && cum - x.amount < TRAVEL_QUOTA.total) oldest = x.date; });
+  const utc = function (d) { const q = parseDate_(d); return Date.UTC(q.y, q.m - 1, q.d); }, staleDays = oldest ? Math.round((utc(todayStr_()) - utc(oldest)) / 86400000) : 0;
+  return { y: y, quota: TRAVEL_QUOTA, total: Math.round(total), lodge: Math.round(lodge), general: Math.round(general), subsidy: Math.round(subsidy),
+           lodgeLeft: Math.max(0, TRAVEL_QUOTA.lodge - Math.round(lodge)), freeLeft: Math.max(0, TRAVEL_QUOTA.free - Math.round(freeUsed)),
+           pending: Math.round(pending), oldest: oldest, staleDays: staleDays };
+}
+// 發薪日分配「永豐國旅專款 → 信用卡待繳戶」標成完成時，把實際金額寫進永豐表當月「旅遊專款撥出」；取消或改金額時先還原上一次寫的。
+function travelPaySync_(y, m, amt) {
+  const T = TRAVEL[y]; if (!T) return;
+  amt = Math.round(num_(amt));
+  const sh = ss_(y).getSheetByName(T.sheet), cell = sh.getRange(T.payRow, T.col0 + m - 1);
+  const old = readLog_(y).filter(function (l) { return l.type === TRAVEL_PAY_LOG && l.m === m; }).pop();
+  if (old && old.amount === amt) return;
+  if (old) {
+    let d = {}; try { d = JSON.parse(old.data || '{}'); } catch (e) {}
+    if ((cell.getFormula() || '') !== d.after) throw new Error('永豐表 ' + m + ' 月「旅遊專款撥出」在 App 寫入之後又改過（' + (cell.getFormula() || cell.getValue()) + '），請到試算表確認後再改');
+    if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
+    cell.setNote(d.prevNote || '');
+    logSheet_(y).deleteRow(old.row);
+  }
+  if (amt > 0) {
+    const prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue(), prevNote = cell.getNote() || '';
+    const base = prevF || (num_(prevV) ? '=' + num_(prevV) : ''), after = base ? base + '+' + amt : '=' + amt;
+    cell.setFormula(after); cell.setNote((prevNote ? prevNote + '\n' : '') + m + ' 月帳單國旅刷卡 ' + amt + '（App）');
+    appendLog_(y, { type: TRAVEL_PAY_LOG, date: todayStr_(), m: m, name: T.name, amount: amt, acct: '永豐', target: T.sheet + '!R' + T.payRow + 'C' + (T.col0 + m - 1), note: '國旅卡帳單',
+                    data: JSON.stringify({ prevF: prevF, prevV: prevV, prevNote: prevNote, after: after }) });
+  }
+  SpreadsheetApp.flush(); bumpVer_();
+}
 function travelAlloc_(y, m) {
   const T = TRAVEL[y]; if (!T) return 0;
   return num_(safe_(function () { return ss_(y).getSheetByName(T.sheet).getRange(T.allocRow, T.col0 + m - 1).getValue(); }));
@@ -2027,7 +2081,11 @@ function getEnvelopes_(y, m) {
       return { row: l.row, date: l.date, m: l.m, amount: l.type === EF_LOG ? l.amount : -l.amount, cat: l.note, reason: d.reason || '' };
     })
   } : null;
-  return { y: y, m: m, accounts: accounts, borrows: borrows.filter(function (b) { return !b.forgiven; }), life: life, ef: ef };   // 不還的不列為待歸還
+  const travel = TRAVEL[y] ? safe_(function () {
+    const st = travelStatus_(y, m), it = accounts.reduce(function (t, a) { return t.concat(a.items); }, []).filter(function (x) { return x.key === '永豐:' + TRAVEL[y].payRow; })[0];
+    st.fund = it ? it.balance : 0; st.key = it ? it.key : ''; return st;
+  }) : null;
+  return { y: y, m: m, accounts: accounts, borrows: borrows.filter(function (b) { return !b.forgiven; }), life: life, ef: ef, travel: travel };   // 不還的不列為待歸還
 }
 // ---- 調用與歸還 ----
 function borrowRowFor_(y, key) {
@@ -2268,7 +2326,8 @@ function 還原生活備用信封() { Logger.log(undoLife_(2027).message); }
 // 每筆記在 App紀錄（類型「收入」），存改動前的公式／值／備註，刪除時還原；之後同一格又有修改就不准刪（避免蓋掉較新的收入）。
 // 選了科目（cat）：收入會讓可支配現金變多、試算表公式可能自動補回被刪減的科目，做法同調用：記下 deltas，App 顯示時把錢全部算到選的科目。
 const INCOME_LOG = '收入';
-const INCOME_TYPES = [['其他收入', /^其他收入/], ['股息收入', /^股息/], ['不休假獎金', /^不休假/]];
+const INCOME_TYPES = [['其他收入', /^其他收入/], ['股息收入', /^股息/], ['不休假獎金', /^不休假/], [TRAVEL_SUB_TYPE, /^不休假/]];   // 國旅補助：2027 起，同時存回永豐國旅專款
+function incomeTypes_(y) { return INCOME_TYPES.map(function (x) { return x[0]; }).filter(function (t) { return t !== TRAVEL_SUB_TYPE || !!TRAVEL[y]; }); }
 function incomeRow_(y, type) {
   const t = INCOME_TYPES.filter(function (x) { return x[0] === type; })[0];
   if (!t) throw new Error('不認得的收入類別：' + type);
@@ -2282,17 +2341,27 @@ function addIncome_(a) {
   const amt = Math.round(num_(a.amount)), dt = String(a.date || todayStr_()), p = parseDate_(dt), y = p.y, m = p.m;
   if (!amt || amt <= 0) throw new Error('請輸入收入金額');
   if (!(m >= 1 && m <= 12) || !ss_(y)) throw new Error('沒有 ' + y + ' 年的試算表');
-  const type = a.type || '其他收入', loc = incomeRow_(y, type), cell = loc.sh.getRange(loc.row, 1 + m);
+  const type = a.type || '其他收入', isSub = type === TRAVEL_SUB_TYPE;
+  if (isSub && !TRAVEL[y]) throw new Error(y + ' 年沒有國旅專款（2027 年起才有），國旅補助請記成「不休假獎金」');
+  const loc = incomeRow_(y, type), cell = loc.sh.getRange(loc.row, 1 + m);
   const prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue(), prevNote = cell.getNote() || '';
   const base = prevF || (num_(prevV) ? '=' + num_(prevV) : '');
   const after = base ? base + '+' + amt : '=' + amt;
   const what = String(a.note || '').trim() || type;
   const note = (prevNote ? prevNote + '\n' : '') + m + '/' + p.d + ' ' + what + ' ' + amt;
-  const cat = CATS.indexOf(a.cat) >= 0 ? a.cat : '';
+  const cat = !isSub && CATS.indexOf(a.cat) >= 0 ? a.cat : '';   // 國旅補助不加到任何科目預算
   const b0 = cat && ss_(y).getSheetByName(y + '年' + m + '月') ? readTopRaw_(y, m) : null;   // 沒有月表（例如明年還沒建）就只記收入
+  let tdata = null;
+  if (isSub) {   // 同一筆錢存回永豐國旅專款：加到永豐表當月的國旅攤提列（總表平滑中心含這一列），家用可支配不變
+    const T = TRAVEL[y], tc = ss_(y).getSheetByName(T.sheet).getRange(T.allocRow, T.col0 + m - 1);
+    const tF = tc.getFormula() || '', tV = tF ? '' : tc.getValue(), tN = tc.getNote() || '', tb = tF || (num_(tV) ? '=' + num_(tV) : '');
+    tdata = { sheet: T.sheet, row: T.allocRow, col: T.col0 + m - 1, prevF: tF, prevV: tV, prevNote: tN, after: tb ? tb + '+' + amt : '=' + amt };
+    tc.setFormula(tdata.after); tc.setNote((tN ? tN + '\n' : '') + m + '/' + p.d + ' 國旅補助存回 ' + amt + '（App）');
+  }
   cell.setFormula(after); cell.setNote(note);
   SpreadsheetApp.flush(); bumpVer_();
   const data = { sheet: '收入', row: loc.row, col: 1 + m, prevF: prevF, prevV: prevV, prevNote: prevNote, after: after, cat: cat };
+  if (tdata) data.travel = tdata;
   if (b0) {
     const b1 = readTopRaw_(y, m), deltas = {}; let absorbed = 0;
     CATS.forEach(function (c, i) { const d = Math.round(b1.cats[i].budget - b0.cats[i].budget); if (d) { deltas[c] = d; absorbed += d; } });
@@ -2300,19 +2369,23 @@ function addIncome_(a) {
   }
   appendLog_(y, { type: INCOME_LOG, date: dt, m: m, name: type, amount: amt, acct: '收入', target: '收入!' + String.fromCharCode(65 + m) + loc.row, note: what, data: JSON.stringify(data) });
   const logRow = logSheet_(y).getLastRow();
-  return { ok: true, y: y, row: logRow, message: '已記錄收入 ' + m + '/' + p.d + ' ' + what + ' $' + fmt_(amt) + (cat ? '，' + cat + '預算 +$' + fmt_(amt) : '') };
+  return { ok: true, y: y, row: logRow, message: isSub ? '已記錄國旅補助 ' + m + '/' + p.d + ' $' + fmt_(amt) + '，存回永豐國旅專款（不算家用收入；發薪日轉永豐那筆會多轉這筆）'
+    : '已記錄收入 ' + m + '/' + p.d + ' ' + what + ' $' + fmt_(amt) + (cat ? '，' + cat + '預算 +$' + fmt_(amt) : '') };
 }
 function undoIncomeCell_(y, r) {
   let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (e) {}
   if (!d.row || !d.col) return;
   const sh = ss_(y).getSheetByName(d.sheet || '收入'), cell = sh.getRange(d.row, d.col);
+  const t = d.travel, tc = t ? ss_(y).getSheetByName(t.sheet).getRange(t.row, t.col) : null;
   if ((cell.getFormula() || '') !== d.after) throw new Error('收入表這一格在這筆之後又改過（' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的收入，或直接到試算表修改');
+  if (tc && (tc.getFormula() || '') !== t.after) throw new Error('永豐表國旅攤提那一格在這筆之後又改過（' + (tc.getFormula() || tc.getValue()) + '），請先刪除較新的國旅補助，或直接到試算表修改');
   if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
   cell.setNote(d.prevNote || '');
+  if (tc) { if (t.prevF) tc.setFormula(t.prevF); else tc.setValue(t.prevV === undefined ? '' : t.prevV); tc.setNote(t.prevNote || ''); }
 }
 // 紀錄頁「其他紀錄」：列出這個月 App 記的收入、繳費、調撥、調用等（只讀）。
 // canDelete＝deleteLog_ 刪除時會把試算表一起還原的類型；調用／調用歸還刪除不會還原借出格，所以不給刪。
-const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回', '帳單', '圈存', '調用延後', '調用不還'];
+const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回', '帳單', '圈存', '調用延後', '調用不還', '國旅撥出'];   // 國旅撥出由發薪日分配的勾選管理，不在紀錄頁刪
 const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true, '帳單': true, '圈存': true, '調用延後': true, '調用不還': true };
 function getMonthLogs_(y, m) {
   if (!ss_(y)) return { y: y, m: m, list: [] };
@@ -2324,12 +2397,12 @@ function getMonthLogs_(y, m) {
   return { y: y, m: m, list: list };
 }
 function getIncomes_(y, m) {
-  if (!ss_(y)) return { y: y, m: m, types: INCOME_TYPES.map(function (x) { return x[0]; }), list: [] };
+  if (!ss_(y)) return { y: y, m: m, types: incomeTypes_(y), list: [] };
   const list = readLog_(y).filter(function (l) { return l.type === INCOME_LOG && l.m === m; }).map(function (l) {
     let d = {}; try { d = JSON.parse(l.data || '{}'); } catch (e) {}
     return { row: l.row, date: l.date, type: l.name, amount: l.amount, note: l.note, cat: d.cat || '' };
   });
-  return { y: y, m: m, types: INCOME_TYPES.map(function (x) { return x[0]; }), list: list };
+  return { y: y, m: m, types: incomeTypes_(y), list: list };
 }
 function lifePay_(a) {
   const t = parseDate_(todayStr_()), y = t.y, m = t.m, amt = Math.round(num_(a.amount));
