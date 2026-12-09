@@ -1418,6 +1418,10 @@ try {
       const tc = await p4.locator('#travelCard').innerText();
       assert.match(tc, /旅宿／觀光旅遊業：已刷 \$3,000／8,000｜還剩 \$5,000/); assert.match(tc, /已拿補助 \$2,000/); assert.match(tc, /還沒拿到補助 \$1,000/);
       await p4.locator('#travelCard').screenshot({ path: join(OUT, '42-國旅專款卡片.png') });
+      // 信封清單不再重複列國旅專款（上方已有專屬卡片），信封合計註明含國旅
+      const envTxt = await p4.locator('#v-env').innerText();
+      assert.equal(await p4.locator('#v-env .envlist .envrow', { hasText: '國旅專款' }).count(), 0, '永豐清單沒有國旅那列');
+      assert.match(envTxt, /含國旅專款，見上方/);
       // 4) 每週提醒：同一週的第一天顯示；同一週的其他天不顯示；下一週又顯示
       const wt = await p4.evaluate(() => {
         const L = [{ weekly: 'travel-lodge', text: 'x' }, { text: 'y' }];

@@ -134,6 +134,7 @@
     .cmp-col h3 { margin: 0 0 2px; font-size: 14px; color: var(--sub); }
     .cmp-col .big { font-size: 28px; font-weight: 900; line-height: 1.25; }
     .cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 13.5px; }
+    .cmp-col dd.lv { white-space: nowrap; }   /* 燈號不折行 */
     .cmp-col dt { color: var(--muted); }
     .cmp-col dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
     .control-grid.only-car { grid-template-columns: minmax(0, 460px); }
@@ -141,6 +142,7 @@
     .t-green { color: var(--green); } .t-amber { color: var(--amber); } .t-red { color: var(--red); }
     #ngDlg { width: min(560px, 100vw); max-height: 100dvh; }
     .ng-lines { display: grid; gap: 10px; margin: 12px 0; }
+    .ng-warn { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-bg, #FEF2F2); color: var(--red); font-weight: 800; font-size: 14px; }
     .ng-line { display: flex; justify-content: space-between; align-items: baseline; border-radius: 12px; padding: 12px 16px; border: 1px solid var(--line); }
     .ng-line .k { font-weight: 800; font-size: 14px; }
     .ng-line .k small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
@@ -494,6 +496,8 @@
       transition: color 0.15s ease;
     }
     .main-tabs button:hover { color: var(--ink); }
+    /* 手機寬度：分頁名稱縮短，四個分頁一次看得到（不用橫向滑才發現第 4 頁） */
+    @media (max-width: 560px) { .main-tabs { gap: 2px; } .main-tabs button { padding: 10px 10px; } .main-tabs .tl { display: none; } }
     .main-tabs button[aria-selected="true"] {
       color: var(--main);
       border-bottom-color: var(--main);
@@ -552,6 +556,7 @@
       font-size: 13.5px;
       font-weight: 800;
       width: fit-content;
+      white-space: nowrap;   /* 燈號標籤不折行（手機上「負擔過 / 重」） */
     }
     .status-badge.green { background: var(--green-soft); color: var(--green-ink); }
     .status-badge.amber { background: var(--amber-soft); color: var(--amber-ink); }
@@ -1228,9 +1233,9 @@
   <main class="container">
     <nav class="main-tabs" role="tablist" aria-label="評估分頁">
       <button type="button" role="tab" id="tabbtn-buy" aria-controls="tab-buy" aria-selected="true">1. 結論</button>
-      <button type="button" role="tab" id="tabbtn-cars" aria-controls="tab-cars" aria-selected="false">2. 挑車與試算</button>
-      <button type="button" role="tab" id="tabbtn-trend" aria-controls="tab-trend" aria-selected="false">3. 壓力與走勢</button>
-      <button type="button" role="tab" id="tabbtn-ledger" aria-controls="tab-ledger" aria-selected="false">4. 細節與核對</button>
+      <button type="button" role="tab" id="tabbtn-cars" aria-controls="tab-cars" aria-selected="false">2. 挑車<span class="tl">與試算</span></button>
+      <button type="button" role="tab" id="tabbtn-trend" aria-controls="tab-trend" aria-selected="false">3. <span class="tl">壓力與</span>走勢</button>
+      <button type="button" role="tab" id="tabbtn-ledger" aria-controls="tab-ledger" aria-selected="false">4. <span class="tl">細節與</span>核對</button>
     </nav>
 
     <!-- ========================================================= -->
@@ -1298,7 +1303,7 @@
           <div class="hkpi">
             <span class="k">扣掉養車後，每月還剩下</span>
             <span id="t3" class="v num">—</span>
-            <span class="s">每月留 1,000 元以上才算寬裕</span>
+            <span class="s">每月留 1,000 元是最低安全線（🟡）；2,000 以上且永豐達成率 ≥ 30% 才是 🟢 寬裕</span>
             <span class="s" id="t3m"></span>
           </div>
           <div class="hkpi">
@@ -1311,7 +1316,7 @@
         <div class="hero-actions">
           <button type="button" id="recBtn" class="btn primary">✨ 幫我配出最穩的預算</button>
           <button type="button" id="reportBtn" class="btn emerald">📄 用目前設定產生報告</button>
-          <span style="font-size:12.5px;color:var(--muted)">一鍵自動調配 2027 分科預算，讓每月留出 1,000 元安全緩衝</span>
+          <span style="font-size:12.5px;color:var(--muted)">一鍵自動調配 2027 分科預算，讓每月至少留 1,000 元（最低安全線）</span>
         </div>
 
         <!-- One-Click Budget Plan Result Card -->
@@ -1346,12 +1351,12 @@
           </div>
 
           <div class="gauge-ticks" id="loanTiles"></div>
-          <p class="lead" style="margin:10px 0 0;font-size:12.5px">刻度條：綠色＝建議金額以內，黃色＝超過建議但還在極限內（每月幾乎沒緩衝），紅色＝會入不敷出。</p>
+          <p class="lead" style="margin:10px 0 0;font-size:12.5px">刻度條顏色和燈號一致：綠色＝寬裕金額以內（每月剩 2,000 以上），黃色＝建議金額以內（每月剩 1,000～2,000，最低安全線），紅色＝超過建議（緩衝不到 1,000 或入不敷出）。</p>
           <p class="lead" id="loanHint" style="margin:6px 0 0;font-size:12.5px"></p>
         </div>
 
         <h3 style="margin:22px 0 6px;font-size:15px">生活費花多少，就能貸多少</h3>
-        <p class="lead" style="margin:0 0 8px;font-size:12.5px">每月生活費每多花 1,000 元，能貸的金額就少約 8 萬（7 年分期的月付）。下表用「每月還剩 1,000 元」當安全標準。</p>
+        <p class="lead" style="margin:0 0 8px;font-size:12.5px">每月生活費每多花 1,000 元，能貸的金額就少約 8 萬（7 年分期的月付）。下表用「每月還剩 1,000 元」（最低安全線，🟡）當標準。</p>
         <div class="tbl"><table class="detail" id="loanLiv"></table></div>
       </section>
 
@@ -1508,7 +1513,7 @@
           <details class="more" style="margin-top:20px">
             <summary>展開檢視：試算表對帳依據與歷史備註</summary>
             <ul class="notes">
-              <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存只進不出、不補日常，合計超過目標時郵局多的轉 009816。</li>
+              <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存只進不出、不補日常，合計超過目標時郵局多的轉 009816（當月有動用備用金或日常平衡金是負的就不轉）。</li>
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
               <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
@@ -1638,7 +1643,7 @@
         <label class="f-row"><span class="top"><span>固定訂閱每月刪減</span><b id="subsCutV" class="num"></b></span><input id="subsCut" type="range" min="0" max="2000" step="1" value="0" /></label>
         <label class="mini-chk" style="font-size:13px"><input id="lockEF" type="checkbox" checked /> 每年年終入帳時存緊急預備金（補到目標）</label>
         <label class="mini-chk" style="font-size:13px"><input id="efMerge" type="checkbox" /> 做法 B：緊急備用金目標合併計算郵局公教優存（永豐＋郵局滿目標即停補，退稅多的照「退稅與賣車款去向」）</label>
-        <label class="mini-chk" style="font-size:13px"><input id="postToEtf" type="checkbox" checked /> 永豐＋郵局合計超過目標時，郵局優存多的整千轉 009816</label>
+        <label class="mini-chk" style="font-size:13px"><input id="postToEtf" type="checkbox" checked /> 永豐＋郵局合計超過目標時，郵局優存多的整千轉 009816（缺錢的月份不轉：當月動用備用金或日常平衡金為負）</label>
         <label class="mini-chk" style="font-size:13px"><input id="dca" type="checkbox" checked /> 0050 每月 3,000 不停扣</label>
       </div>
 
@@ -1952,8 +1957,9 @@
           const d = Math.round(Math.min(-bal, ef));   // 取整數元：備用金水位永遠是整數，各報表同一個數字
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
         }
-        // 永豐＋郵局超過目標：郵局多的整千轉 009816（資產配置，不是拿來花）；秋冬永豐被動用、合計不到目標就留在郵局
-        if (p.postToEtf && ef + postBal > D.efTarget) {
+        // 永豐＋郵局超過目標：郵局多的整千轉 009816（資產配置，不是拿來花）；秋冬永豐被動用、合計不到目標就留在郵局。
+        // 當月有動用永豐備用金、或日常平衡金是負的（在借稅保信封）就不轉：缺錢的時候不把安全墊拿去買 ETF
+        if (p.postToEtf && ef + postBal > D.efTarget && !(draw > 0) && bal >= -0.5) {
           postEtf = Math.floor(Math.min(postBal, ef + postBal - D.efTarget) / 1000) * 1000;
           postBal -= postEtf; etf += postEtf;
         }
@@ -2364,21 +2370,23 @@
       $('t3').className = 'v num ' + (h.spare >= 1000 ? 'pos' : (h.spare < 0 ? 'neg' : ''));
       $('t4').textContent = fmt(r.minBal) + ' 元';
       $('t4').className = 'v num ' + (r.minBal < 0 ? 'neg' : '');
-      $('t4s').textContent = `出現在 ${ym(r.rows[r.minBalIdx])}（日常平衡金＋永豐備用金，不含稅保信封；永豐達成率 ${efPct(r.rows[r.minBalIdx].ef)}）｜含郵局優存的廣義安全墊 ${fmt(r.rows[r.minBalIdx].bal + r.rows[r.minBalIdx].efWide)}（廣義達成率 ${efPct(r.rows[r.minBalIdx].efWide)}）`;
+      $('t4s').textContent = `出現在 ${ym(r.rows[r.minBalIdx])}（日常平衡金＋永豐備用金，不含稅保信封；永豐達成率 ${efPct(r.rows[r.minBalIdx].ef)}）｜含郵局優存的廣義安全墊 ${fmt(r.rows[r.minBalIdx].bal + r.rows[r.minBalIdx].efWide)}｜永豐＋郵局備用金 ${fmt(r.rows[r.minBalIdx].efWide)}，達成率 ${efPct(r.rows[r.minBalIdx].efWide)}`;
 
       // ---- Horizontal Loan Gauge Ruler ----
       const tiers = loanTiers(p, state.car);
       const destTxt = { cash: '留現金', paydown: '提前還本', etf: '買 009816' }[p.dest];
       $('loanHint').textContent = `怎麼算的：照目前每月生活費 ${fmt(nowLiv)} 元，貸款 7 年 84 期、年利率 ${(p.rate * 100).toFixed(3)}%，退稅與賣車款「${p.fillEF ? '先補預備金，剩下' : ''}${destTxt}」，算出貸到這個金額時，2029 年起扣掉養車每月還剩多少，而且 7 年內存款不會見底。` + (yeti ? '目前選續開大白，以 CQ333 當參考。' : '');
 
+      // 刻度條顏色對齊三級燈號：寬裕格（每月剩 2,000）以內綠、建議格（剩 1,000）以內黃、超過建議就紅
+      const gVal = tiers.comfort || 0;
       const cVal = tiers.opt || 0;
       const mVal = tiers.max || 0;
       const curLoan = yeti ? 0 : r.principal0;
       const scaleMax = Math.max(900000, mVal * 1.25, curLoan * 1.15);
       const pct = v => Math.max(0, Math.min(100, (v / scaleMax) * 100));
 
-      $('gzGreen').style.width = pct(cVal).toFixed(1) + '%';
-      $('gzAmber').style.width = Math.max(0, pct(mVal) - pct(cVal)).toFixed(1) + '%';
+      $('gzGreen').style.width = pct(gVal).toFixed(1) + '%';
+      $('gzAmber').style.width = Math.max(0, pct(cVal) - pct(gVal)).toFixed(1) + '%';
 
       const pinEl = $('gaugePin');
       const pinLine = $('gaugePinLine');
@@ -2395,11 +2403,13 @@
         pinLine.style.left = pct(curLoan).toFixed(1) + '%';
         pinEl.textContent = `📍 ${car.id} 要貸 ${wan(curLoan)}`;
         $('gaugeCarLabel').textContent = `${car.id} 貸款位置檢核`;
-        const fitLabel = tiers.opt != null && curLoan <= tiers.opt
-          ? '🟢 在建議金額內'
-          : tiers.max != null && curLoan <= tiers.max
-            ? '🟡 超過建議，但還在極限內'
-            : '🔴 超過照目前生活費能負擔的金額';
+        const fitLabel = tiers.comfort != null && curLoan <= tiers.comfort
+          ? '🟢 在寬裕金額內'
+          : tiers.opt != null && curLoan <= tiers.opt
+            ? '🟡 在建議金額內（每月只留 1,000～2,000）'
+            : tiers.max != null && curLoan <= tiers.max
+              ? '🔴 超過建議，每月緩衝不到 1,000'
+              : '🔴 超過照目前生活費能負擔的金額';
         $('gaugeFitText').textContent = fitLabel;
       }
 
@@ -2410,17 +2420,17 @@
       };
       $('loanTiles').innerHTML = `
         <div class="gtick">
-          <div class="tk"><span class="dot-inline" style="background:#86EFAC"></span>寬鬆：貸到這裡，每月還剩 2,000</div>
+          <div class="tk"><span class="dot-inline" style="background:#4ADE80"></span>寬裕：貸到這裡，每月還剩 2,000</div>
           <div class="tv num">${tiers.comfort == null ? '—' : wan(tiers.comfort)}</div>
           <div class="ts">${tiers.comfort == null ? '生活費太高，貸多少都剩不到 2,000' : mon(tiers.comfort)}</div>
         </div>
         <div class="gtick">
-          <div class="tk"><span class="dot-inline" style="background:#22C55E"></span>建議：貸到這裡，每月還剩 1,000</div>
+          <div class="tk"><span class="dot-inline" style="background:#FBBF24"></span>建議：貸到這裡，每月還剩 1,000（最低安全線）</div>
           <div class="tv num">${tiers.opt == null ? '—' : wan(tiers.opt)}</div>
           <div class="ts">${tiers.opt == null ? '生活費太高，貸多少都剩不到 1,000' : mon(tiers.opt)}</div>
         </div>
         <div class="gtick">
-          <div class="tk"><span class="dot-inline" style="background:#EAB308"></span>極限：貸到這裡，每月剛好打平</div>
+          <div class="tk"><span class="dot-inline" style="background:#F87171"></span>極限：貸到這裡，每月剛好打平</div>
           <div class="tv num">${tiers.max == null ? '—' : wan(tiers.max)}</div>
           <div class="ts">${tiers.max == null ? '生活費太高，不貸款也入不敷出' : mon(tiers.max)}</div>
         </div>
@@ -2433,7 +2443,7 @@
         V.className = 'callout';
         V.innerHTML = `續開大白不用貸款。下面的數字以 CQ333 當參考：照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多貸 <b>${tiers.opt == null ? '0' : wan(tiers.opt)}</b>。`;
       } else if (tiers.opt != null && curLoan <= tiers.opt) {
-        V.className = 'callout green';
+        V.className = 'callout ' + (tiers.comfort != null && curLoan <= tiers.comfort ? 'green' : 'amber');
         V.innerHTML = `✅ <b>${car.id} 要貸 ${wan(curLoan)}</b>（辦到好總價，不付頭期）。照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多可貸 <b>${wan(tiers.opt)}</b>，還有 ${wan(tiers.opt - curLoan)} 的空間，<b>可以全額貸款</b>。`;
       } else if (tiers.opt != null) {
         const gap = Math.ceil((curLoan - tiers.opt) / 10000) * 10000;
@@ -2447,7 +2457,7 @@
 
       const livRows = [['照 2026 實際', presetNow().r, presetNow().i], ['照 2027 預算', D.baseMonth - 4000, 4000], ['省一點生活', D.baseMonth - 7000, 4000]];
       if (!livRows.some(([, R, I]) => R + I === nowLiv)) livRows.push(['目前設定', p.regular, p.irregular]);
-      $('loanLiv').innerHTML = '<tr><th>生活費情境</th><th>每月生活費</th><th>建議最多可貸（每月還剩 1,000）</th><th>' + (yeti ? 'CQ333 要貸' : car.id + ' 要貸 ' + wan(curLoan)) + '</th></tr>' +
+      $('loanLiv').innerHTML = '<tr><th>生活費情境</th><th>每月生活費</th><th>建議最多可貸（每月還剩 1,000，最低安全線）</th><th>' + (yeti ? 'CQ333 要貸' : car.id + ' 要貸 ' + wan(curLoan)) + '</th></tr>' +
         livRows.map(([n, R, I]) => {
           const t = maxWhere(0, 1500000, L => { const h = health(p, tiers.ref, { regular: R, irregular: I, loanOverride: L }); return h.r.firstBreak === null && h.spare >= 1000; }, 1000);
           const need = yeti ? simulate(p, tiers.ref).principal0 : curLoan;
@@ -2772,7 +2782,7 @@
       const notes = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
         '永豐緊急備用金：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入－動用；比上個月少的月份標紅色，達成率不到 100% 標琥珀色。日常不夠時只動用永豐，永豐用完就借稅保信封。',
-        '郵局公教優存只算本金、不計利息，絕不拿來補日常赤字；永豐＋郵局超過目標時，郵局多的整千轉 009816（可在進階設定關閉）。' + (p.efMerge ? '目前是做法 B：永豐只補到「目標－郵局優存」。' : '目前是做法 A：永豐自己補到目標。'),
+        '郵局公教優存只算本金、不計利息，絕不拿來補日常赤字；永豐＋郵局超過目標時，郵局多的整千轉 009816；當月有動用備用金或日常平衡金是負的就不轉（可在進階設定關閉）。' + (p.efMerge ? '目前是做法 B：永豐只補到「目標－郵局優存」。' : '目前是做法 A：永豐自己補到目標。'),
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
         p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');
@@ -3076,16 +3086,18 @@
       const walk = tiers.max == null ? list : Math.min(tiers.max, list + 20000);
       const ok = tiers.opt == null ? list : Math.min(tiers.opt, list);
       const goal = Math.min(ok, list) - 20000;
-      return { list, walk: Math.floor(walk / 1000) * 1000, ok: Math.floor(ok / 1000) * 1000, goal: Math.floor(goal / 1000) * 1000 };
+      // fit：報價在建議額度內（用未取整的數字比，避免報價尾數被誤判成超過）；overWalk：報價已超過放棄線
+      return { list, walk: Math.floor(walk / 1000) * 1000, ok: Math.floor(ok / 1000) * 1000, goal: Math.floor(goal / 1000) * 1000,
+        fit: tiers.opt != null && tiers.opt >= list, overWalk: list > walk };
     }
 
     function renderNego() {
       const S = state.report; if (!S) return;
       const { p, car } = S, L = negoLines(S), per1 = S.per1;
-      let b = `<h3>一、我的三條線（辦到好總價）</h3>
+      let b = `${L.overWalk ? `<p class="ng-warn">⚠️ 目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<h3>一、我的三條線（辦到好總價）</h3>
       <div class="lines">
-        <div class="line-box green"><div style="font-size:12px;font-weight:700">開口目標</div><div class="v num">${wan(L.goal)}</div><div style="font-size:12px">${L.ok >= L.list ? `比目前報價 ${wan(L.list)} 少 2 萬` : `比可以成交的價格再少 2 萬（目前報價 ${wan(L.list)} 已超過可負擔）`}，要求從空車價或配件讓出來</div></div>
-        <div class="line-box amber"><div style="font-size:12px;font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:12px">不超過建議區間，每月還能留 1,000 緩衝</div></div>
+        <div class="line-box green"><div style="font-size:12px;font-weight:700">開口目標</div><div class="v num">${wan(L.goal)}</div><div style="font-size:12px">${L.fit ? `比目前報價 ${wan(L.list)} 少 2 萬` : `比可以成交的價格再少 2 萬（目前報價 ${wan(L.list)} 已超過可負擔）`}，要求從空車價或配件讓出來</div></div>
+        <div class="line-box amber"><div style="font-size:12px;font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:12px">不超過建議金額，每月還能留 1,000（最低安全線）</div></div>
         <div class="line-box red"><div style="font-size:12px;font-weight:700">放棄線</div><div class="v num">${wan(L.walk)}</div><div style="font-size:12px">連臨時加購配件算進去也不能超過；超過就不簽，回去重算</div></div>
       </div>
       <p>每少 1 萬元：月付少約 <b>${fmt(per1)}</b>，7 年少付約 <b>${fmt(per1 * 84)}</b>（含利息 ${fmt(per1 * 84 - 10000)}）。少 3 萬＝每月多 ${fmt(per1 * 3)} 緩衝。</p>`;
@@ -3203,8 +3215,8 @@
       const badD = rows.find(x => (x.draw > 0.5 && !near(x.bal, 0, 1) && x.ef > 0.5) || (x.bal < -0.5 && x.ef > 0.5 && x.i > 0));
       add('公式', '平衡金不夠時先動用緊急備用金（補到 0 為止），備用金用完才借信封', !badD, badD ? `${ym(badD)} 平衡金 ${fmt(badD.bal)}、備用金還有 ${fmt(badD.ef)}，順序不對` : `${rows.filter(x => x.draw > 0.5).length} 個月動用備用金，${rows.filter(x => x.bal < -0.5 && x.i > 0).length} 個月借信封（都在備用金用完之後）`);
 
-      let pb = D.postOpen; const badP = rows.find(x => { pb += x.post - x.postEtf; return !near(pb, x.postBal) || x.postEtf % 1000 || (x.postEtf > 0 && x.ef + x.postBal < D.efTarget - 0.5); });
-      add('公式', '郵局優存只進不出：上月＋每月存入－多的轉 009816，不被日常赤字扣減', !badP, badP ? `${ym(badP)} 不一致` : `一致（${rows.filter(x => x.postEtf > 0).length} 個月轉 009816，都是整千、轉完合計不低於目標）`);
+      let pb = D.postOpen; const badP = rows.find(x => { pb += x.post - x.postEtf; return !near(pb, x.postBal) || x.postEtf % 1000 || (x.postEtf > 0 && (x.ef + x.postBal < D.efTarget - 0.5 || x.draw > 0.5 || x.bal < -0.5)); });
+      add('公式', '郵局優存只進不出：上月＋每月存入－多的轉 009816，不被日常赤字扣減', !badP, badP ? `${ym(badP)} 不一致` : `一致（${rows.filter(x => x.postEtf > 0).length} 個月轉 009816，都是整千、轉完合計不低於目標、缺錢的月份不轉）`);
       { const out27 = rows.slice(0, 12).reduce((t, x) => t + x.postEtf, 0);   // 試算表沒有「郵局多的轉 009816」，加回來比
         add('試算表', '郵局優存 2027 年底餘額（純本金）', near(rows[11].postBal + out27, D.postEnd27[11]), `看板 ${fmt(rows[11].postBal)}${out27 ? `＋已轉 009816 ${fmt(out27)}` : ''}｜試算表郵局優存帳戶期末累計結餘 ${fmt(D.postEnd27[11])}`); }
 
@@ -3311,6 +3323,17 @@
       return { cats, life: 4000, subsCut: 0, plan: Object.assign({}, p, { regular: D.baseMonth - 4000, lifeEnv: 4000, optIrr: 0, irregular: 4000, subsCut: 0 }) };
     }
 
+    // 結論頁的報告／談價小卡：用「調整後的花法」暫算一份快照，算完把畫面設定還原（不偷改使用者的生活費、退稅去向、勾選）
+    function planSnapshot() {
+      const cur = captureScenario(), keep = { plan: state.plan, showRec: state.showRec };
+      try {
+        const bp = budgetPlan(read(), state.car);
+        state.plan = bp; state.dest = bp.dest;
+        $('fillEF').checked = true; $('regular').value = bp.regular; $('lifeEnv').value = bp.life; $('optIrr').value = 0; $('subsCut').value = bp.subsCut;
+        return snapshot();
+      } finally { applyScenarioDom(cur); state.plan = keep.plan; state.showRec = keep.showRec; }
+    }
+
     function applyPlan() {
       state.showRec = true;
       state.plan = null;
@@ -3346,8 +3369,10 @@
         cls = A.h.level; pill = LV[A.h.level];
         head = `買 ${car.id}：可以全額貸款 ${wan(A.need)}，但一般月份生活費要從 ${fmt(N.living)} 降到 ${fmt(A.living)}（每月少 ${fmt(N.living - A.living)}）。`;
       } else if (A.down != null) {
-        cls = 'amber'; pill = '🟡 要準備頭期款';
-        head = `買 ${car.id}：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)} 之後，還要準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）。`;
+        // 燈號用「付頭期之後」重算，不固定寫黃燈（下面兩欄是全額貸款時的燈號）
+        const lvD = health(bp.plan, carId, { loanOverride: A.need - A.down }).level;
+        cls = lvD; pill = `付頭期後：${LVS[lvD]}`;
+        head = `買 ${car.id}：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)}，再準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）之後是「${LV[lvD].replace(/^\S+ /, '')}」。`;
       } else {
         cls = 'red'; pill = LV.red;
         head = `買 ${car.id}：生活費降到下限也不夠，建議改選較便宜的車型。`;
@@ -3362,13 +3387,13 @@
         <div class="big num">${fmt(c.living)}<span style="font-size:14px;font-weight:700"> 元／月</span></div>
         <div style="font-size:12px;color:var(--muted)">一般月份生活費，每天約 ${fmt(c.living / 30)} 元</div>
         <dl>
-          <dt>結果</dt><dd class="${lvCls(c.h.level)}">${LVS[c.h.level]}</dd>
+          <dt>${yeti ? '結果' : '全額貸款時'}</dt><dd class="lv ${lvCls(c.h.level)}">${LVS[c.h.level]}</dd>
           <dt>平常月份（薪水－當月支出）</dt><dd class="${monthFlow(c.r).net < 0 ? 't-amber' : ''}">${monthFlow(c.r).net >= 0 ? '剩 ' : '差 '}${fmt(Math.abs(monthFlow(c.r).net))}</dd>
           <dt>${yeti ? '' : '全額貸款時，'}扣掉養車每月剩（全年平均）</dt><dd class="${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</dd>
           <dt>要準備頭期款</dt><dd>${downTxt(c)}</dd>
           <dt>7 年內存款</dt><dd class="${c.r.firstBreak === null ? '' : 't-red'}">${c.r.firstBreak === null ? '不會見底' : ym(c.r.rows[c.r.firstBreak]) + '見底'}</dd>
           <dt>最吃緊時可動用（不含稅保信封）</dt><dd class="${c.r.minBal < 0 ? 't-red' : ''}">${fmt(c.r.minBal)}</dd>
-          <dt>同月含郵局優存（廣義）</dt><dd>${fmt(c.r.rows[c.r.minBalIdx].bal + c.r.rows[c.r.minBalIdx].efWide)}（${efPct(c.r.rows[c.r.minBalIdx].efWide)}）</dd>
+          <dt>同月含郵局優存（廣義）</dt><dd>${fmt(c.r.rows[c.r.minBalIdx].bal + c.r.rows[c.r.minBalIdx].efWide)}<br><small style="font-weight:400;color:var(--muted);white-space:nowrap">備用金達成 ${efPct(c.r.rows[c.r.minBalIdx].efWide)}</small></dd>
         </dl></div>`;
       $('cCompare').innerHTML =
         col(N, '照現在的花法', `2026 年 ${D.actualLabel}實際平均`, 'now') +
@@ -3401,7 +3426,7 @@
       // 生活費怎麼省
       const keys = Object.keys(BUDGET27);
       const actIrr = D.actualIrregular, actSum = D.actualRegular + actIrr;
-      $('cSaveLead').textContent = yeti ? '照 2027 試算表預算，和 2026 年實際花費比較。' : `為了讓 ${car.id} 每月留 1,000 元緩衝，各科目和 2026 年實際花費比較：`;
+      $('cSaveLead').textContent = yeti ? '照 2027 試算表預算，和 2026 年實際花費比較。' : `為了讓 ${car.id} 每月至少留 1,000 元（最低安全線），各科目和 2026 年實際花費比較：`;
       $('cSave').innerHTML = '<tr><th>科目</th><th>2026 實際（' + D.actualLabel + '平均）</th><th>' + (yeti ? '2027 預算' : '調整後') + '</th><th>每月差多少</th></tr>' +
         keys.map(k => { const d = bp.cats[k] - D.actual[k]; return `<tr><td>${k}</td><td class="num">${fmt(D.actual[k])}</td><td class="num"><b>${fmt(bp.cats[k])}</b></td><td class="num ${d < 0 ? 't-red' : ''}">${Math.abs(d) < 50 ? '—' : (d > 0 ? '+' : '') + fmt(d)}</td></tr>`; }).join('') +
         `<tr><td>不規則支出（醫療、修繕、紅包、大筆消費）</td><td class="num">${fmt(actIrr)}</td><td class="num"><b>${fmt(bp.life)}</b><div style="font-size:11.5px;color:var(--muted)">存進生活備用信封</div></td><td class="num t-red">${fmt(bp.life - actIrr)}</td></tr>` +
@@ -3436,13 +3461,12 @@
 
     function openNego() {
       if (state.car === 'YETI') { showTab('buy'); return; }
-      applyPlan();
-      const S = state.report = snapshot(), L = negoLines(S), per1 = S.per1;
+      const S = state.report = planSnapshot(), L = negoLines(S), per1 = S.per1;
       $('ngTitle').textContent = `談價小卡｜${S.car.id}`;
       $('ngMeta').textContent = `${S.car.name}｜辦到好總價（車價＋配件、保險、規費，扣折讓）`;
-      $('ngCard').innerHTML = `<div class="ng-lines">
-          <div class="ng-line g"><span class="k">開口目標<small>比報價 ${wan(L.list)} 少 2 萬</small></span><span class="v">${wan(L.goal)}</span></div>
-          <div class="ng-line a"><span class="k">可以成交<small>每月還留 1,000 緩衝</small></span><span class="v">${wan(L.ok)}</span></div>
+      $('ngCard').innerHTML = `${L.overWalk ? `<p class="ng-warn">⚠️ 目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
+          <div class="ng-line g"><span class="k">開口目標<small>${L.fit ? `比報價 ${wan(L.list)} 少 2 萬` : `比可以成交再少 2 萬（報價 ${wan(L.list)} 已超過）`}</small></span><span class="v">${wan(L.goal)}</span></div>
+          <div class="ng-line a"><span class="k">可以成交<small>每月還留 1,000（最低安全線）</small></span><span class="v">${wan(L.ok)}</span></div>
           <div class="ng-line r"><span class="k">放棄線<small>超過就不簽，回家重算</small></span><span class="v">${wan(L.walk)}</span></div>
         </div>
         <p style="margin:0 0 12px;font-size:14px">每少 1 萬：月付少 <b>${fmt(per1)}</b>，7 年少付 <b>${fmt(per1 * 84)}</b>。</p>
@@ -3919,11 +3943,10 @@
         $('recCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
 
-      // 結論頁：報告與談價小卡（都先套用調整後的花法）
+      // 結論頁：報告與談價小卡（用調整後的花法暫算，不改目前設定）
       $('cReportBtn').addEventListener('click', () => {
         if (state.car === 'YETI') return;
-        applyPlan();
-        state.report = snapshot();
+        state.report = planSnapshot();
         renderReport();
         const d = $('rpDlg');
         if (d.showModal) d.showModal(); else d.setAttribute('open', '');

@@ -612,6 +612,9 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const ab = await r.pg.evaluate(() => {
       const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = [];
       const set = vs => ids.forEach((i, k) => { const e = document.getElementById(i); e.value = vs[k]; e.dispatchEvent(new Event('input', { bubbles: true })); });
+      // 明確設定退稅先補備用金、剩下提前還本（不依賴別的步驟留下的設定）
+      const oldFill = document.getElementById('fillEF').checked, oldDest = state.dest;
+      document.getElementById('fillEF').checked = true; state.dest = 'paydown';
       // 找一個「2028 起還會動用備用金，但還有吸收空間」的生活費，和一個完全不動用的
       const pick = [[18000, 0, 0]];
       for (let v = 20000; v <= 40000 && pick.length < 2; v += 1000) { set([v, 0, 0]); const pp = read(), xx = simulate(pp, state.car); if (xx.rows.slice(12).some(z => z.draw > 0.5) && absorb(pp, state.car) != null) pick.push([v, 0, 0]); }
@@ -621,11 +624,86 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         const rp = [...document.querySelectorAll('#rpBody dt')].find(d => /還能吸收的新支出/.test(d.textContent)).nextElementSibling.textContent;
         res.push({ d28, trend: document.getElementById('absorb').textContent, rp });
       }
+      document.getElementById('fillEF').checked = oldFill; state.dest = oldDest;
       set(old); return res;
     });
     expect(ab.length === 2 && !ab[0].d28 && ab[1].d28 && ab.every(x => x.d28 ? /逐年淨縮水/.test(x.trend) && /逐年淨縮水/.test(x.rp) : !/逐年淨縮水/.test(x.trend + x.rp)),
       '新支出文案：2028 起還會動用備用金時寫「逐年淨縮水」，不會動用時維持原句（壓力與走勢、報告同步）');    expect(!r.errs.length, '審計收尾：沒有錯誤');
     await r.pg.context().close();
+  }
+  { // 使用者走查修正：報告／談價小卡不改設定、開口目標說明、橫幅燈號、安全線文字、刻度條顏色、手機折行、郵局轉 ETF
+    r = await page(b, { handler: ok(PROFILE) });
+    const pg = r.pg, conclNow = () => pg.evaluate(() => [...document.querySelectorAll('#tab-buy .cmp-col.now dd')].map(x => x.textContent).join('|'));
+    // 1) 打開談價小卡、決策報告前後：表單設定與「照現在的花法」都不變；報告本身用調整後的花法
+    await pg.click('#tabbtn-buy');
+    const before = await pg.evaluate(() => JSON.stringify(captureScenario())), n0 = await conclNow();
+    await pg.click('#cNegoBtn'); await pg.waitForTimeout(200);
+    const ngTxt = await pg.evaluate(() => document.getElementById('ngCard').innerText);
+    await pg.click('#ngClose');
+    const mid = await pg.evaluate(() => JSON.stringify(captureScenario())), n1 = await conclNow();
+    await pg.click('#cReportBtn'); await pg.waitForTimeout(200);
+    const rep = await pg.evaluate(() => ({ adj: state.report.p.regular, plan: budgetPlan(read(), state.car).regular, cur: read().regular }));
+    await pg.click('#rpClose');
+    const after = await pg.evaluate(() => JSON.stringify(captureScenario())), n2 = await conclNow();
+    expect(before === mid && mid === after && n0 === n1 && n1 === n2 && n0.length > 0, '談價小卡、決策報告不再偷改設定，「照現在的花法」不變');
+    expect(rep.adj === rep.plan && rep.cur !== rep.plan, '報告仍用調整後的花法計算（生活費＝一鍵配預算的值，但表單維持原值）');
+    // 2) 開口目標的說明：報價超過可以成交時不寫「比報價少 2 萬」；超過放棄線有紅字提醒
+    const ng = await pg.evaluate(() => { const S = planSnapshot(), L = negoLines(S); return { L, opt: S.tiers.opt, list: S.r.principal0 }; });
+    expect(ng.L.fit === (ng.opt != null && ng.opt >= ng.list) && (ng.L.fit ? /比報價/.test(ngTxt) : /比可以成交再少 2 萬/.test(ngTxt) && !/比報價 [\d.]+ 萬 少 2 萬/.test(ngTxt)) &&
+      (ng.L.overWalk === /已超過放棄線/.test(ngTxt)), '談價小卡：開口目標說明和數字一致，超過放棄線有提醒');
+    const fitCase = await pg.evaluate(() => { const L = negoLines({ r: { principal0: 758800 }, tiers: { opt: 758800, max: 800000 } }); return L.fit && !L.overWalk; });
+    expect(fitCase, '談價：報價剛好等於建議額度時算「在建議內」（不被取整誤判）');
+    // 3) 結論橫幅：要付頭期的分支，燈號＝付頭期後重算的燈號
+    const bn = await pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), out = [];
+      for (const v of [15000, 20000, 25000, 30000, 34000]) {
+        document.getElementById('regular').value = v; document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); showTab('buy'); render();
+        const { bp, A } = state.concl, pill = document.getElementById('cPill').textContent;
+        if (A.down > 0) out.push(pill === '付頭期後：' + LVS[health(bp.plan, state.car, { loanOverride: A.need - A.down }).level]);
+      }
+      ids.forEach((i, k) => { document.getElementById(i).value = old[k]; }); render();
+      return out;
+    });
+    expect(bn.length > 0 && bn.every(Boolean), '結論橫幅：要付頭期時，燈號是付頭期後重算的結果（不再固定黃燈）');
+    // 4) 安全線文字與刻度條顏色
+    const g = await pg.evaluate(() => {
+      const txt0 = (showTab('cars'), render(), document.body.innerText);
+      // 生活費夠低，寬裕／建議額度都存在，才分得出綠、黃兩段
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value);
+      const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); render(); };
+      setv([18000, 0, 0]);
+      const p = read(), t = loanTiers(p, state.car), r = simulate(p, state.car), cur = r.principal0;
+      const sm = Math.max(900000, (t.max || 0) * 1.25, cur * 1.15), pct = v => Math.max(0, Math.min(100, (v / sm) * 100));
+      const out = { txt: txt0, both: t.comfort != null && t.opt > t.comfort, gw: parseFloat(document.getElementById('gzGreen').style.width), ga: parseFloat(document.getElementById('gzAmber').style.width),
+        eg: +pct(t.comfort || 0).toFixed(1), ea: +Math.max(0, pct(t.opt || 0) - pct(t.comfort || 0)).toFixed(1) };
+      setv(old);
+      return out;
+    });
+    expect(!/才算寬裕|安全緩衝/.test(g.txt) && /最低安全線/.test(g.txt), '文字：1,000 是最低安全線，不再說成寬裕或安全緩衝');
+    expect(g.both && g.gw === g.eg && g.ga === g.ea, '刻度條：綠色到寬裕金額、黃色到建議金額，和燈號一致');
+    // 5) 郵局轉 009816：缺錢的月份（動用備用金或平衡金為負）不轉；不缺錢的月份照樣會轉
+    const pe = await pg.evaluate(() => {
+      const p0 = read(); let bad = 0, moved = 0;
+      for (const reg of [12000, 16000, 20000, 24000, 28000, 34000]) for (const efMerge of [false, true]) {
+        const x = simulate(Object.assign({}, p0, { regular: reg, efMerge, postToEtf: true }), state.car);
+        x.rows.forEach(z => { if (z.postEtf > 0 && (z.draw > 0.5 || z.bal < -0.5)) bad++; if (z.postEtf > 0) moved++; });
+      }
+      return { bad, moved };
+    });
+    expect(pe.bad === 0 && pe.moved > 0, '郵局轉 009816：缺錢的月份不轉，其他月份照樣轉');
+    expect(!r.errs.length, '走查修正：沒有錯誤');
+    await pg.context().close();
+    // 6) 手機 390 寬：燈號不折行、四個分頁都看得到
+    const m = await page(b, { handler: ok(PROFILE), w: 390 });
+    await m.pg.click('#tabbtn-buy');
+    const mob = await m.pg.evaluate(() => {
+      const dd = [...document.querySelectorAll('#tab-buy .cmp-col dd.lv')], lh = dd.map(d => d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight || 20));
+      const tabs = [...document.querySelectorAll('.main-tabs button')].map(b => b.getBoundingClientRect().right);
+      return { n: dd.length, single: dd.every(d => d.getClientRects().length === 1 && d.getBoundingClientRect().height < 30), tabs, vw: innerWidth };
+    });
+    expect(mob.n === 2 && mob.single && mob.tabs.length === 4 && mob.tabs.every(x => x <= mob.vw), '手機：燈號一行顯示、四個分頁不用滑就看得到');
+    await m.pg.screenshot({ path: path.join(tmpdir(), 'car-walk-phone.png') }); console.log('  截圖 ' + path.join(tmpdir(), 'car-walk-phone.png'));
+    await m.pg.context().close();
   }
   { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
     let store = [], seq = 0;
