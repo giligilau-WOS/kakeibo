@@ -748,6 +748,70 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await m.pg.screenshot({ path: path.join(tmpdir(), 'car-walk-phone.png') }); console.log('  截圖 ' + path.join(tmpdir(), 'car-walk-phone.png'));
     await m.pg.context().close();
   }
+  { // 多的錢盡快買 009816：只留到下次年終、2027 也算、不夠時先備用金再賣 009816、資產累積卡片
+    r = await page(b, { handler: ok(PROFILE) });
+    const pg = r.pg;
+    const E = await pg.evaluate(() => {
+      const p0 = read(), out = {};
+      const mk = vs => Object.assign({}, p0, { regular: vs[0], lifeEnv: vs[1], optIrr: vs[2], irregular: vs[1] + vs[2], etfYearly: true, etfBuffer: 0 });
+      const runs = [[18000, 0, 0], [20000, 2000, 0], [23100, 4000, 7500]].map(vs => ({ vs, q: mk(vs), x: simulate(mk(vs), 'CQ373') }));
+      // 1) 年終買完：到下次年終前（同一期）不會動用備用金、不會賣，日常平衡金不低於安全墊；2028 起買到「再多 1,000 就會低於安全墊」為止
+      let win = true, maximal = true, bought = 0;
+      runs.forEach(({ x }) => x.rows.forEach(z => {
+        if (z.m !== D.bonusM + 1) return;
+        const W = x.rows.slice(z.i, Math.min(84, z.i + 12));
+        // 每年 2 月（2028 起、整期在 2033 年內）：買到最多，同一期的最低點一定不到 1,000（有買沒買都檢查）
+        if (z.i >= 12 && z.i + 11 <= 83 && Math.min(...W.map(w => w.bal)) >= 1000) maximal = false;
+        if (!((z.etfBuy || 0) + (z.extraEF || 0) > 0.5)) return;
+        bought++;
+        if (W.some(w => w.draw > 0.5 || w.etfSell > 0.5 || w.bal < -0.5)) win = false;
+      }));
+      out.win = win; out.maximal = maximal; out.bought = bought;
+      // 2) 2027 年 2 月也算：有多的錢的情境 2027 年 2 月有自動買進
+      out.y27 = runs[0].x.rows[D.bonusM].etfBuy > 0.5;
+      // 3) 賣出順序：只在備用金用完的月份賣；賣完日常平衡金 ≥ 0（009816 全賣光還不夠時才會是負的，賣光時剛好歸零、不留零頭）；手上還有 009816 時不借稅保信封
+      const sellRun = runs.find(o => o.x.rows.some(z => z.etfSell > 0.5));
+      out.hasSell = !!sellRun;
+      out.order = runs.every(({ x }) => x.rows.every(z => (!(z.etfSell > 0.5) || (z.ef < 0.5 && (z.bal > -0.5 || z.etf === 0))) && (!(z.i > 0 && z.bal < -0.5) || z.etf < 0.5)));
+      // 4) 燈號：第一次賣出時已經算「第一層歸零」；賣出的年度算缺錢年度
+      if (sellRun) { const fs = sellRun.x.rows.find(z => z.etfSell > 0.5), az = availZero(sellRun.x), sc = shortCycles(sellRun.x.rows);
+        out.light = !!az && az.i <= fs.i && sellRun.x.rows.filter(z => z.etfSell > 0.5).every(z => sc.has(cycOf(z.i))) && health(sellRun.q, 'CQ373').level === 'red'; }
+      // 關掉時不賣
+      out.offNoSell = runs.every(({ q }) => simulate(Object.assign({}, q, { etfYearly: false }), 'CQ373').rows.every(z => !(z.etfSell > 0.5)));
+      return out;
+    });
+    expect(E.bought > 0 && E.win && E.maximal, '多的錢買 009816：年終買完到下次年終前不動用、不賣、不低於安全墊；只留到下次年終（2028 起買到再多 1,000 就不夠）');
+    expect(E.y27, '多的錢買 009816：2027 年 2 月也算');
+    expect(E.hasSell && E.order && E.offNoSell, '多的錢買 009816：不夠時先動用備用金、再賣 009816、最後才借稅保信封；沒勾時不賣');
+    expect(E.light, '多的錢買 009816：靠賣 009816 撐的月份燈號照樣算第一層歸零（紅燈），那一年算缺錢年度');
+    // 5) 帳目核對：有賣、有買兩種設定下，公式項目都通過
+    const vf = await pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = [];
+      const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); render(); };
+      document.getElementById('etfYearly').checked = true;
+      for (const vs of [[18000, 0, 0], [23100, 4000, 7500]]) { setv(vs); res.push(runVerify().filter(v => v.group === '公式' && v.level === 'bad').map(v => v.name)); }
+      setv(old); return res;
+    });
+    expect(vf.every(x => !x.length), '多的錢買 009816：帳目核對的公式項目全部通過（含賣 009816）' + (vf.flat().length ? '：' + vf.flat().join('、') : ''));
+    // 6) 資產累積卡片：數字等於開／關兩次模擬；沒勾時有開啟按鈕；手機不橫向捲動
+    const card = await pg.evaluate(() => {
+      const res = [];
+      for (const on of [true, false]) {
+        document.getElementById('etfYearly').checked = on; showTab('buy'); render();
+        const p = read(), a = accumOf(p, state.car), rows = [...document.querySelectorAll('#accTable tr[data-y]')];
+        const ok = rows.length === 7 && a.yrs.every((y, k) => { const t = rows[k].innerText; return t.includes(fmt(y.etf)) && (y.sell < 0.5 || t.includes(fmt(y.sell))); });
+        res.push({ on, ok, note: document.getElementById('accNote').innerText, btn: !!document.getElementById('accOn'),
+          match: Math.abs(a.on.rows[83].etf - simulate(Object.assign({}, p, { etfYearly: true }), state.car).rows[83].etf) < 0.5 && Math.abs(a.dNet - (a.on.net2033 - a.off.net2033)) < 0.5 });
+      }
+      document.getElementById('etfYearly').checked = true; render();
+      return res;
+    });
+    expect(card.every(c => c.ok && c.match) && !card[0].btn && card[1].btn && /沒有勾/.test(card[1].note), '資產累積卡片：逐年買、賣、年底市值等於模擬；沒勾時提示並有「開啟」按鈕');
+    await pg.click('#tabbtn-buy'); await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(300);
+    const mob = await pg.evaluate(() => { const t = document.querySelector('#accTable').closest('.tbl'); return { sw: t.scrollWidth, cw: t.clientWidth, page: document.documentElement.scrollWidth }; });
+    expect(mob.sw <= mob.cw + 1 && mob.page === 390 && !r.errs.length, '資產累積卡片（手機）：表格不用橫向滑、沒有錯誤');
+    await pg.context().close();
+  }
   { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
     let store = [], seq = 0;
     const handler = async body => {

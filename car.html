@@ -135,6 +135,7 @@
     .cmp-col .big { font-size: 28px; font-weight: 900; line-height: 1.25; }
     .cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 13.5px; }
     .cmp-col dd.lv { white-space: nowrap; }   /* 燈號不折行 */
+    @media (max-width: 560px) { #accTable .acc-ef { display: none; } #accTable th, #accTable td { padding: 6px 4px; font-size: 12px; } }
     /* 手機：情境比較表只留重點欄位，「套用」不用橫向滑就按得到 */
     @media (max-width: 560px) {
       #scnTable tr > :nth-child(4), #scnTable tr > :nth-child(5), #scnTable tr > :nth-child(7), #scnTable tr > :nth-child(8), #scnTable tr > :nth-child(9) { display: none; }
@@ -1270,6 +1271,15 @@
         <div class="tbl"><table id="scnTable"></table></div>
       </section>
 
+      <!-- 資產累積：多的錢盡快買 009816，和「多的錢都留現金」比較 -->
+      <section class="card" id="accCard">
+        <h2>資產累積：多的錢買 009816</h2>
+        <p class="lead" id="accLead"></p>
+        <div id="accNote"></div>
+        <div class="tbl"><table class="detail" id="accTable"></table></div>
+        <p class="lead" style="margin:8px 0 0;font-size:12px">買入含 2027 年試算表原訂的元大存入與一次投入；年底市值是 009816（0050 另計）。</p>
+      </section>
+
       <section class="card">
         <h2>如果情況變差，還撐得住嗎？</h2>
         <p class="lead">都用「調整後的花法」，每一欄只改一個條件。</p>
@@ -1521,6 +1531,7 @@
             <summary>展開檢視：試算表對帳依據與歷史備註</summary>
             <ul class="notes">
               <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存只進不出、不補日常，合計超過目標時郵局多的轉 009816（那一年（1～12 月）只要有一個月動用備用金或借稅保信封，整年都不轉）。</li>
+              <li><b>多的錢買 009816</b>（進階設定可關）：每年 2 月年終入帳後（2027 起），先補緊急備用金到目標，再只留到下次年終前要用的錢，其餘買 009816。之後哪個月不夠：先動用備用金，還不夠才賣 009816，最後才借稅保信封；賣 009816 的月份燈號照樣算「第一層歸零」。</li>
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
               <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
@@ -1600,7 +1611,7 @@
           <label class="mini-chk" style="font-size:12.5px;grid-column:1/-1"><input id="meritRetro" type="checkbox" /> 4% 補發也含 115 年度考績獎金差額（考績依 116/1/1 待遇；沒有明文，預設不含）</label>
           <label class="f-row">補發留到 2027 的金額（當 1 月期初）<input id="backpay" type="number" step="100" value="0" /></label>
         </div>
-        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 2028 年起，每年 2 月把多的錢先補緊急備用金到目標，滿了再轉進 009816（之後每個月日常平衡金都不低於下面的安全墊）</label>
+        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 多的錢盡快買 009816：每年 2 月（2027 起）先補緊急備用金到目標，剩下的買 009816，只留到下次年終前要用的錢（日常平衡金不低於下面的安全墊）。之後不夠時先動用備用金，再不夠才賣 009816</label>
         <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
           <label class="f-row">緊急備用金目標 <small class="pf-src" data-for="pfEfTarget"></small><input id="pfEfTarget" type="number" step="10000" value="0" /></label>
@@ -1840,7 +1851,7 @@
     // 年度：1～12 月日曆年（0＝2027 年）
     const cycOf = i => Math.floor(i / 12);
     // 會缺錢的年度：週期內任何一個月動用永豐備用金，或日常平衡金是負的（借稅保信封）
-    const shortCycles = rows => new Set(rows.filter(x => x.draw > 0.5 || (x.i > 0 && x.bal < -0.5)).map(x => cycOf(x.i)));
+    const shortCycles = rows => new Set(rows.filter(x => x.draw > 0.5 || x.etfSell > 0.5 || (x.i > 0 && x.bal < -0.5)).map(x => cycOf(x.i)));
     // 郵局多的轉 009816：整年會缺錢的年度一整年都不轉。先算一次找出缺錢年度，再擋掉那些年度重算；
     // 做法 B 的備用金補多少會受郵局餘額影響，所以重複到缺錢年度不再增加為止
     function simulate(p, carId, over) {
@@ -1877,16 +1888,17 @@
       const g = Math.pow(1 + p.etfRate, 1 / 12) - 1;
       const rows = [];
       let lumpUse = null;
-      // 選項：2028 起每年年終入帳月，「多出來的錢」＝之後所有月份都不會讓日常平衡金低於安全墊的金額（取整千）；
-      // 先補緊急備用金到目標，滿了才轉 009816。先不分配跑一次，拿每個月之後的最低點
-      let sufMin = null, moved = 0;
+      // 選項：每年年終入帳月（2027 起），「多出來的錢」＝只留到下次年終前要用的錢、不讓日常平衡金低於安全墊，其餘取整千；
+      // 先補緊急備用金到目標，滿了才買 009816。之後哪個月不夠：先動用備用金，再不夠才賣 009816（見下方），最後才借稅保信封。
+      // 先不分配跑一次，拿每個月「不含動用備用金」的收支（flow），年終月用目前餘額＋到隔年 1 月的累計收支最低點估要留多少
+      let flow = null, janNext = 0;
       if (p.etfYearly) {
-        const base0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows, b0 = base0.map(x => x.bal);
-        sufMin = b0.slice();
-        // 模擬只到 2033 年底：最後一年也要留隔年 1 月的赤字（用 2033 年 1 月的結餘估）
-        sufMin[83] = Math.min(b0[83], b0[83] + Math.min(0, base0[72].net));
-        for (let k = 82; k >= 0; k--) sufMin[k] = Math.min(sufMin[k], sufMin[k + 1]);
+        const base0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows;
+        flow = base0.map((x, k) => k ? x.bal - base0[k - 1].bal - x.draw : 0);
+        janNext = Math.min(0, base0[72].net);   // 模擬只到 2033 年底：2033 年那一期也要留 2034 年 1 月的赤字（用 2033 年 1 月的結餘估）
       }
+      // 年終月 i 之後到下次年終前（i+1～i+11）累計收支的最低點（≤ 0）
+      const winMin = i => { let c = 0, mn = 0; for (let k = i + 1; k <= i + 11; k++) { c += k <= 83 ? flow[k] : (k === 84 ? janNext : 0); mn = Math.min(mn, c); } return mn; };
 
       for (let i = 0; i < 84; i++) {
         const y = Math.floor(i / 12), m = i % 12;
@@ -1942,13 +1954,13 @@
           etf += L.amt;
           if (L.src === 'ext') extEtf += L.amt; else { bal -= L.amt; toEtfS += L.amt; lumpEtf += L.amt; }
         });
-        let extraEF = 0;
-        if (sufMin && y >= 1 && isBonusM) {
-          const T = Math.max(0, Math.floor((sufMin[i] - moved - (p.etfBuffer || 0)) / 1000) * 1000);
+        let extraEF = 0, etfBuy = 0;
+        if (flow && isBonusM) {
+          const T = Math.max(0, Math.floor((bal + winMin(i) - (p.etfBuffer || 0)) / 1000) * 1000);
           if (T) {
-            extraEF = Math.min(T, efNeed());
-            ef += extraEF; etf += T - extraEF; toEtfS += T - extraEF;
-            bal -= T; moved += T;
+            extraEF = Math.min(T, efNeed()); etfBuy = T - extraEF;
+            ef += extraEF; etf += etfBuy; toEtfS += etfBuy;
+            bal -= T;
           }
         }
         if (!yeti && i === lumpIdx && lump.total > 0) {
@@ -1981,6 +1993,9 @@
           const d = Math.round(Math.min(-bal, ef));   // 取整數元：備用金水位永遠是整數，各報表同一個數字
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
         }
+        // 備用金用完還不夠：賣 009816 補日常（只在「多的錢買 009816」有勾時；0050 不動），最後才借稅保信封
+        let etfSell = 0;
+        if (p.etfYearly && bal < -0.5 && etf > 0.5) { etfSell = Math.round(-bal) >= etf - 0.5 ? etf : Math.round(-bal); etf = Math.max(0, etf - etfSell); bal += etfSell; }   // 賣光時整筆賣出，不留零頭（避免 1 元尾差）
         // 永豐＋郵局超過目標：郵局多的整千轉 009816（資產配置，不是拿來花）；秋冬永豐被動用、合計不到目標就留在郵局。
         // 整年會缺錢的年度（block，見 simulate）一整年都不轉：缺錢的那一年不把安全墊拿去買 ETF
         if (p.postToEtf && ef + postBal > D.efTarget && !block.has(cycOf(i))) {
@@ -1994,7 +2009,7 @@
         rows.push({
           i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, postBal, efWide: ef + postBal, postEtf, etf, e0050, loanBal, lock, ev,
-          pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, titheX, travel, init, tw: D.tw, tax: taxB, subs, post: D.post, dca,
+          pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, etfBuy, etfSell, titheX, travel, init, tw: D.tw, tax: taxB, subs, post: D.post, dca,
           daily, lifeEnv, optIrr, extra, taxIns: taxM, fee, penalty, white,
           net, lumpCash, lumpEF, draw, float, carFloat, total: bal + float
         });
@@ -2126,7 +2141,15 @@
 
     // 緊急備用金的實際狀況：哪些月份動用、最後一次動用、之後是否不再動用
     const mRange = (a, b) => a === b ? `${a} 月` : `${a}～${b} 月`;
+    // 動用備用金的說明；有賣 009816 補日常時補一句
     function efCycle(r) {
+      const o = efCycle0(r), s = r.rows.find(x => x.etfSell > 0.5);
+      if (!s) return o;
+      const n = r.rows.filter(x => x.etfSell > 0.5).length, mx = Math.max(...r.rows.map(x => x.etfSell || 0));
+      const add = `${ym(s)}起備用金不夠時要賣 009816 補日常（共 ${n} 個月，單月最多 ${fmt(mx)}）`;
+      return Object.assign({}, o, { sell: { first: s, n, max: mx, text: add }, text: o.text + '；' + add });
+    }
+    function efCycle0(r) {
       const used = r.rows.filter(x => x.draw > 0.5);
       if (!used.length) return { used: false, text: '7 年內都不會動用緊急備用金' };
       // 一季＝年終入帳後到隔年年終前；年終入帳月以前的動用屬於上一季
@@ -2675,7 +2698,7 @@
       renderDetail(r, p);
       state.lastR = r;
       state.lastP = p;
-      if (!$('tab-buy').hidden) renderConclusion();
+      if (!$('tab-buy').hidden) { renderConclusion(); renderAccum(); }
 
       // Update top verification badge
       clearTimeout(state.vfT);
@@ -2789,6 +2812,7 @@
       h += line('轉入 009816', x => -(x.toEtf || 0), { hideZero: true, neg: true, src: '2027 照試算表元大；其餘依選項與一次投入' });
       h += line('看板外存款買 009816', x => x.extEtf, { hideZero: true, src: '只加市值，不動日常' });
       h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
+      h += line('賣 009816 補日常', x => x.etfSell || 0, { hideZero: true, src: '備用金用完還不夠時' });
 
       // 緊急預備金：存入、動用與水位放在一起，看得出每個月的水位怎麼變來的
       h += grp(`永豐緊急備用金（第一層，目標 ${fmt(D.efTarget)}${p.efMerge ? '，做法 B 扣掉郵局優存' : ''}）`);
@@ -3087,11 +3111,11 @@
         .map(({ t, x }) => `<li><b>${t}</b>${x}</li>`).join('') + '</ol></div>';
       { const yrs = [0, 1, 2, 3, 4, 5, 6].map(y => { const yr = r.rows.slice(y * 12, y * 12 + 12);
           return { y: 2027 + y, dep: yr.reduce((t, x) => t + x.lock + (x.extraEF || 0), 0), lumpEF: yr.reduce((t, x) => t + x.lumpEF, 0), draw: yr.reduce((t, x) => t + x.draw, 0),
-            post: yr.reduce((t, x) => t + x.postEtf, 0), bal: yr.reduce((t, x) => t + (x.toEtf || 0), 0), ef: yr[11].ef, neg: yr.filter(x => x.bal < -0.5 && x.i > 0) }; });
-        const sum = k => yrs.reduce((t, x) => t + x[k], 0), z = v => v ? fmt(v) : '—';
-        b += `<div class="rp-keep"><p class="rp-cap">7 年滾動總表</p><div class="tbl"><table class="detail rp-years" id="rpYears"><tr><th>年度</th><th>${D.bonusM + 1} 月存入備用金</th><th>動用備用金</th><th>郵局轉 009816</th><th>平衡金轉 009816</th><th>年底永豐備用金</th></tr>` +
-          yrs.map(x => `<tr data-y="${x.y}"><td>${x.y}</td><td class="num">${z(x.dep)}${x.lumpEF ? `<div class="rp-note">＋退稅 ${fmt(x.lumpEF)}</div>` : ''}</td><td class="num${x.draw ? ' neg' : ''}">${z(x.draw)}</td><td class="num">${z(x.post)}</td><td class="num">${z(x.bal)}</td><td class="num"><b>${fmt(x.ef)}</b></td></tr>`).join('') +
-          `<tr class="tot"><td>合計</td><td class="num">${fmt(sum('dep') + sum('lumpEF'))}</td><td class="num">${fmt(sum('draw'))}</td><td class="num">${fmt(sum('post'))}</td><td class="num">${fmt(sum('bal'))}</td><td></td></tr></table></div>`;
+            post: yr.reduce((t, x) => t + x.postEtf, 0), bal: yr.reduce((t, x) => t + (x.toEtf || 0), 0), sell: yr.reduce((t, x) => t + (x.etfSell || 0), 0), ef: yr[11].ef, neg: yr.filter(x => x.bal < -0.5 && x.i > 0) }; });
+        const sum = k => yrs.reduce((t, x) => t + x[k], 0), z = v => v ? fmt(v) : '—', hasSell = sum('sell') > 0.5;   // 有賣 009816 補日常時才多一欄
+        b += `<div class="rp-keep"><p class="rp-cap">7 年滾動總表</p><div class="tbl"><table class="detail rp-years" id="rpYears"><tr><th>年度</th><th>${D.bonusM + 1} 月存入備用金</th><th>動用備用金</th><th>郵局轉 009816</th><th>平衡金轉 009816</th>${hasSell ? '<th>賣 009816 補日常</th>' : ''}<th>年底永豐備用金</th></tr>` +
+          yrs.map(x => `<tr data-y="${x.y}"><td>${x.y}</td><td class="num">${z(x.dep)}${x.lumpEF ? `<div class="rp-note">＋退稅 ${fmt(x.lumpEF)}</div>` : ''}</td><td class="num${x.draw ? ' neg' : ''}">${z(x.draw)}</td><td class="num">${z(x.post)}</td><td class="num">${z(x.bal)}</td>${hasSell ? `<td class="num${x.sell ? ' neg' : ''}">${z(x.sell)}</td>` : ''}<td class="num"><b>${fmt(x.ef)}</b></td></tr>`).join('') +
+          `<tr class="tot"><td>合計</td><td class="num">${fmt(sum('dep') + sum('lumpEF'))}</td><td class="num">${fmt(sum('draw'))}</td><td class="num">${fmt(sum('post'))}</td><td class="num">${fmt(sum('bal'))}</td>${hasSell ? `<td class="num">${fmt(sum('sell'))}</td>` : ''}<td></td></tr></table></div>`;
         const nb = yrs.filter(x => x.neg.length);
         if (nb.length) b += `<p class="rp-warn">借用稅保信封：${nb.map(x => { const w = x.neg.reduce((a, q) => q.bal < a.bal ? q : a); return `${x.y} 年 ${mRange(x.neg[0].m, x.neg[x.neg.length - 1].m)}（最多 ${fmt(-w.bal)}）`; }).join('、')}</p>`;
         b += '</div>'; }
@@ -3223,12 +3247,12 @@
 
       let b = 0, e = 0, badB = null, badE = null;
       rows.forEach(x => {
-        b += x.net - x.lock + x.lumpCash + x.draw - x.penalty - (x.toEtf || 0) - (x.extraEF || 0);
+        b += x.net - x.lock + x.lumpCash + x.draw + (x.etfSell || 0) - x.penalty - (x.toEtf || 0) - (x.extraEF || 0);
         e += x.lock + x.lumpEF - x.draw + (x.extraEF || 0);
         if (!badB && !near(b, x.bal)) badB = x;
         if (!badE && !near(e, x.ef)) badE = x;
       });
-      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 − 多的錢補備用金或轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
+      add('公式', '日常平衡金逐月累加：上月 ＋ 當月結餘 − 存備用金 ＋ 退稅留日常 ＋ 動用備用金 ＋ 賣 009816 − 多的錢補備用金或轉 009816', !badB, badB ? `${ym(badB)} 累加 ${fmt(b)}，表上 ${fmt(badB.bal)}` : `2027/1～2033/12 累加結果與每月月底水位一致（2033 年底 ${fmt(rows[83].bal)}）`);
       add('公式', '永豐緊急備用金逐月累加：上月 ＋ 年終存入 ＋ 退稅補入 ＋ 多的錢補入 − 動用', !badE, badE ? `${ym(badE)} 不一致` : `一致（2033 年底 ${fmt(rows[83].ef)}）`);
 
       if (carId !== 'YETI') {
@@ -3383,6 +3407,31 @@
 
     const downTxt = c => c.need === 0 ? '不用貸款' : c.down === 0 ? '不用，可全額貸' : c.down == null ? '頭期再多也不夠' : `約 ${wan(c.down)}`;
     const lvCls = l => ({ green: 't-green', amber: 't-amber', red: 't-red' })[l];
+
+    // 資產累積卡片：用目前設定算「多的錢買 009816」開／關兩種，逐年列出買、補備用金、賣、年底市值
+    function accumOf(p, carId) {
+      const on = simulate(Object.assign({}, p, { etfYearly: true }), carId), off = simulate(Object.assign({}, p, { etfYearly: false }), carId);
+      const yrs = [0, 1, 2, 3, 4, 5, 6].map(y => { const R = on.rows.slice(y * 12, y * 12 + 12), sum = k => R.reduce((t, x) => t + (x[k] || 0), 0);
+        return { y: 2027 + y, buy: sum('toEtf'), auto: sum('etfBuy'), ef: sum('lock') + sum('extraEF'), sell: sum('etfSell'), etf: R[11].etf }; });
+      return { on, off, yrs, dEtf: on.rows[83].etf - off.rows[83].etf, dNet: on.net2033 - off.net2033, sells: on.rows.filter(x => x.etfSell > 0.5) };
+    }
+    function renderAccum() {
+      const p = read(), carId = state.car, a = accumOf(p, carId), cyc = efCycle(a.on);
+      const sgn = v => (v >= 0 ? '多 ' : '少 ') + fmt(Math.abs(v));
+      $('accLead').textContent = `用目前設定（一般月份生活費 ${fmt(p.regular + p.irregular)}）試算。每年 2 月年終入帳後先補緊急備用金到目標，再只留到下次年終前要用的錢，其餘買 009816；和「多的錢都留現金」比較。`;
+      const notes = [];
+      const sum = `2033 年底 009816 市值 <b>${fmt(a.on.rows[83].etf)}</b>（都留現金 ${fmt(a.off.rows[83].etf)}，${sgn(a.dEtf)}）；總淨值 <b>${fmt(a.on.net2033)}</b>（${sgn(a.dNet)}）。`;
+      if (!p.etfYearly) notes.push(`<div class="callout amber">目前<b>沒有勾</b>「多的錢盡快買 009816」。${a.dNet > 0.5 ? `勾選後 2033 年底淨值會${sgn(a.dNet)}。` : ''}${sum} <button type="button" class="btn sm" id="accOn">開啟</button></div>`);
+      else if (!a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">年終入帳後，到下次年終前都不夠用，<b>沒有多的錢可以買 009816</b>；要先調降生活費。${a.sells.length ? `而且${cyc.sell.text}。` : ''}${a.dNet < -0.5 ? `這個情境勾了反而少 ${fmt(-a.dNet)}（賣 009816 補日常就少了之後的漲幅），建議不勾。` : ''}</div>`);
+      else if (a.dNet < -0.5) notes.push(`<div class="callout amber">${sum}<br>這個情境<b>勾了反而少 ${fmt(-a.dNet)}</b>：多買的錢讓後面的年度提早缺錢（那幾年郵局優存不轉 009816${a.sells.length ? '、還要賣 009816' : ''}）。建議不勾，或先調降生活費。</div>`);
+      else notes.push(`<div class="callout green">${sum}</div>`);
+      if (p.etfYearly && a.sells.length && a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">⚠️ ${cyc.sell.text}。股市大跌時賣可能要認賠。</div>`);
+      $('accNote').innerHTML = notes.join('');
+      const z = v => Math.abs(v) < 0.5 ? '—' : fmt(v);
+      $('accTable').innerHTML = '<tr><th>年度</th><th>買入</th><th class="acc-ef">補備用金</th><th>賣出補日常</th><th>年底市值</th></tr>' +
+        a.yrs.map(x => `<tr data-y="${x.y}"><td>${x.y}</td><td class="num">${z(x.buy)}</td><td class="num acc-ef">${z(x.ef)}</td><td class="num${x.sell > 0.5 ? ' neg' : ''}">${z(x.sell)}</td><td class="num"><b>${fmt(x.etf)}</b></td></tr>`).join('');
+      if ($('accOn')) $('accOn').onclick = () => { $('etfYearly').checked = true; $('etfYearly').dispatchEvent(new Event('change', { bubbles: true })); render(); };
+    }
 
     function renderConclusion() {
       const p = read(), carId = state.car, car = CARS.find(c => c.id === carId), yeti = carId === 'YETI';
@@ -3898,7 +3947,7 @@
       document.querySelectorAll('.ctrl-more').forEach(el => { el.hidden = !more; });
       document.querySelector('.control-grid').classList.toggle('only-car', !more);
       $('ctrlToggle').hidden = !more;
-      if (id === 'buy') { renderConclusion(); if (presets.length) renderScnCompare(); }
+      if (id === 'buy') { renderConclusion(); renderAccum(); if (presets.length) renderScnCompare(); }
       if (id === 'trend') { if (chart) chart.resize(); if (chart2) chart2.resize(); }
     }
 
