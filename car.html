@@ -135,6 +135,12 @@
     .cmp-col .big { font-size: 28px; font-weight: 900; line-height: 1.25; }
     .cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 13.5px; }
     .cmp-col dd.lv { white-space: nowrap; }   /* 燈號不折行 */
+    /* 手機：情境比較表只留重點欄位，「套用」不用橫向滑就按得到 */
+    @media (max-width: 560px) {
+      #scnTable tr > :nth-child(4), #scnTable tr > :nth-child(5), #scnTable tr > :nth-child(7), #scnTable tr > :nth-child(8), #scnTable tr > :nth-child(9) { display: none; }
+      #scnTable th, #scnTable td { padding: 6px 4px; font-size: 12px; }
+      #scnTable .status-badge { padding: 1px 6px !important; font-size: 11px !important; }
+    }
     .cmp-col dt { color: var(--muted); }
     .cmp-col dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
     .control-grid.only-car { grid-template-columns: minmax(0, 460px); }
@@ -1243,12 +1249,6 @@
     <!-- ========================================================= -->
     <div id="tab-buy" class="panel" role="tabpanel" aria-labelledby="tabbtn-buy">
 
-      <section class="card" id="scnCard" hidden>
-        <h2>已儲存的情境比較</h2>
-        <p class="lead">每一組都用目前的薪資、報價與試算表重算；按「套用」就把整個看板切到那一組。</p>
-        <div class="tbl"><table id="scnTable"></table></div>
-      </section>
-
       <section class="hero-banner" id="cBanner" aria-label="購車結論">
         <div class="hero-top">
           <span id="cPill" class="status-badge">計算中…</span>
@@ -1261,6 +1261,13 @@
           <button type="button" id="cNegoBtn" class="btn emerald">🤝 談價小卡</button>
           <span style="font-size:12.5px;color:var(--muted)">報告和談價小卡都用「調整後的花法」計算。</span>
         </div>
+      </section>
+
+      <!-- 情境比較放在結論下面：手機上先看到結論 -->
+      <section class="card" id="scnCard" hidden>
+        <h2>已儲存的情境比較</h2>
+        <p class="lead">每一組都用目前的薪資、報價與試算表重算；按「套用」就把整個看板切到那一組。</p>
+        <div class="tbl"><table id="scnTable"></table></div>
       </section>
 
       <section class="card">
@@ -2185,6 +2192,7 @@
       const cur = scnCur(), dirty = !!cur && JSON.stringify(captureScenario()) !== scnBase;
       $('scnSel').innerHTML = `<option value="">${presets.length ? '（目前設定，未存）' : '還沒有儲存的情境'}</option>` + presets.map(x => `<option value="${esc(x.id)}" ${x.id === scnId ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
       $('scnState').textContent = dirty ? '已修改' : '';
+      if (dirty && /^已(存|套用)/.test($('scnMsg').textContent)) $('scnMsg').textContent = '';   // 改了設定就不再顯示「已存／已套用」
       $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
       $('scnSave').disabled = !!cur && !dirty;
       $('scnSaveAs').hidden = !cur; $('scnDel').hidden = !cur;
@@ -2202,17 +2210,22 @@
       const x = presets.find(p => p.id === id);
       scnId = x ? x.id : '';
       if (x) { applyScenario(x.s); scnBase = JSON.stringify(captureScenario()); }
+      $('scnMsg').textContent = x ? `已套用「${x.name}」` : '';
       render();
     }
     function savePreset(asNew) {
       const cfg = cfgOf(); if (!cfg) return openCfg();
-      const cur = asNew ? null : scnCur();
-      const name = cur ? cur.name : (window.prompt('這組情境的名稱（最多 20 個字）', '') || '').trim();
+      let cur = asNew ? null : scnCur();
+      const name = (cur ? cur.name : (window.prompt('這組情境的名稱（最多 20 個字）', '') || '').trim()).slice(0, 20);
       if (!name) return;
+      if (!cur) {   // 新名稱和已存的同名：問要不要覆蓋那一組，避免存出兩組分不出來的同名情境
+        const dup = presets.find(x => x.name === name);
+        if (dup) { if (!window.confirm(`已經有「${name}」，要覆蓋它嗎？`)) return; cur = dup; }
+      }
       const s = captureScenario();
       $('scnMsg').textContent = '儲存中…'; $('scnSave').disabled = true;
-      callApi(cfg, 'carPresetSave', { id: cur ? cur.id : '', name: name.slice(0, 20), s, rid: 'ps' + Date.now().toString(36) })
-        .then(r => { presets = r.presets || []; scnId = r.id; scnBase = JSON.stringify(s); $('scnMsg').textContent = `已存「${name.slice(0, 20)}」，所有裝置都看得到`; render(); })
+      callApi(cfg, 'carPresetSave', { id: cur ? cur.id : '', name, s, rid: 'ps' + Date.now().toString(36) })
+        .then(r => { presets = r.presets || []; scnId = r.id; scnBase = JSON.stringify(s); $('scnMsg').textContent = `已存「${name}」，所有裝置都看得到`; render(); })
         .catch(e => { $('scnMsg').textContent = '儲存失敗：' + (e && e.message ? e.message : e); renderScnBar(); });
     }
     function deletePreset() {
@@ -2337,7 +2350,7 @@
       const h = health(p, state.car);
       const r = h.r, s = h.s, car = r.car, yeti = car.id === 'YETI';
       const nowLiv = p.regular + p.irregular;
-      const mxLiv = maxLiving(p, state.car);
+      const mxLiv = maxLiving(p, state.car, 1000);   // 最多可花＝每月還留 1,000（最低安全線），和「降到 X 以下」、一鍵配預算同一個標準
       const cut = mxLiv == null ? null : Math.max(0, nowLiv - mxLiv);
 
       // Update live status inside the 3 living expense buttons
@@ -2392,7 +2405,7 @@
       // ---- Horizontal Loan Gauge Ruler ----
       const tiers = loanTiers(p, state.car);
       const destTxt = { cash: '留現金', paydown: '提前還本', etf: '買 009816' }[p.dest];
-      $('loanHint').textContent = `怎麼算的：照目前每月生活費 ${fmt(nowLiv)} 元，貸款 7 年 84 期、年利率 ${(p.rate * 100).toFixed(3)}%，退稅與賣車款「${p.fillEF ? '先補預備金，剩下' : ''}${destTxt}」，算出貸到這個金額時，2029 年起扣掉養車每月還剩多少，而且 7 年內存款不會見底。` + (yeti ? '目前選續開大白，以 CQ333 當參考。' : '');
+      $('loanHint').textContent = `怎麼算的：照目前每月生活費 ${fmt(nowLiv)} 元，貸款 7 年 84 期、年利率 ${(p.rate * 100).toFixed(3)}%，退稅與賣車款「${p.fillEF ? '先補預備金，剩下' : ''}${destTxt}」，算出貸到這個金額時，2028 年起（穩定年度）扣掉養車每月還剩多少，而且 7 年內存款不會見底。` + (yeti ? '目前選續開大白，以 CQ333 當參考。' : '');
 
       // 刻度條顏色對齊三級燈號：寬裕格（每月剩 2,000）以內綠、建議格（剩 1,000）以內黃、超過建議就紅
       const gVal = tiers.comfort || 0;
@@ -2489,7 +2502,7 @@
       // ---- Living Expense Section ----
       $('lNow').textContent = fmt(nowLiv) + ' 元／月';
       $('lNowDay').textContent = `每天約 ${fmt(nowLiv / 30)} 元（固定日用 ${fmt(p.regular)}＋突發雜支 ${fmt(p.lifeEnv)}＋偶爾消費 ${fmt(p.optIrr)}）`;
-      $('lMaxLabel').textContent = `買 ${carName} 最多可花`;
+      $('lMaxLabel').textContent = `買 ${carName} 最多可花（每月留 1,000 最低安全線）`;
       $('lMax').textContent = mxLiv == null ? '怎麼省都不夠' : fmt(mxLiv) + ' 元／月';
       $('lMaxDay').textContent = mxLiv == null ? '' : `每天約 ${fmt(mxLiv / 30)} 元（2 月春節與暑假加碼另計）`;
 
@@ -2499,8 +2512,9 @@
         g.className = 'callout red';
         g.textContent = '這台車的月付已經超過每月養車預算上限，生活費再低也撐不住。';
       } else if (gap >= 0) {
-        g.className = 'callout green';
-        g.innerHTML = `✅ <b>目前的生活費很安全</b>，每月還有 <b>${fmt(gap)} 元</b>的彈性空間。`;
+        g.className = 'callout ' + (h.level === 'green' ? 'green' : 'amber');
+        g.innerHTML = h.level === 'green' ? `✅ <b>目前的生活費很寬裕</b>，守住最低安全線之外，每月還有 <b>${fmt(gap)} 元</b>的彈性空間。`
+          : `🟡 <b>目前的生活費守得住最低安全線</b>（每月留 1,000），還有 <b>${fmt(gap)} 元</b>的彈性；要到 🟢 寬裕，月剩要 2,000 以上且永豐達成率 ≥ 30%。`;
       } else {
         g.className = 'callout ' + (gap > -3000 ? 'amber' : 'red');
         g.innerHTML = `💡 每月要少花 <b>${fmt(-gap)} 元</b>，相當於<b>每天少花 ${fmt(-gap / 30)} 元（約${dayHint(-gap / 30)}）</b>。跟 2026 年 ${D.actualLabel}實際平均 ${fmt(D.actualRegular + D.actualIrregular)} 元比，需減少 ${fmt(D.actualRegular + D.actualIrregular - mxLiv)} 元。`;
@@ -2530,7 +2544,7 @@
       // ---- Tab 2: Car Decision Cards ----
       $('carCards').innerHTML = CARS.map(c => {
         const x = health(p, c.id);
-        const m = maxLiving(p, c.id);
+        const m = maxLiving(p, c.id, 1000);
         const isSel = c.id === state.car;
         const isY = c.id === 'YETI';
         return `
@@ -2560,7 +2574,7 @@
               </div>
               <div class="cc-meta" style="margin-top:12px">
                 <div><span>扣車後每月剩</span><b class="num" style="color:${x.spare >= 1000 ? 'var(--green)' : x.spare < 0 ? 'var(--red)' : 'var(--amber)'}">${(x.spare >= 0 ? '+' : '') + fmt(x.spare)} 元</b></div>
-                <div><span>一般月份生活費上限</span><b class="num">${m == null ? '—' : fmt(m) + ' 元'}</b></div>
+                <div><span>生活費上限（留 1,000）</span><b class="num">${m == null ? '—' : fmt(m) + ' 元'}</b></div>
                 <div><span>存款見底時間</span><b>${x.r.firstBreak !== null ? ym(x.r.rows[x.r.firstBreak]) : '7 年內不會'}</b></div>
               </div>
             </div>
@@ -3407,7 +3421,7 @@
         <dl>
           <dt>${yeti ? '結果' : '全額貸款時'}</dt><dd class="lv ${lvCls(c.h.level)}">${LVS[c.h.level]}</dd>
           <dt>平常月份（薪水－當月支出）</dt><dd class="${monthFlow(c.r).net < 0 ? 't-amber' : ''}">${monthFlow(c.r).net >= 0 ? '剩 ' : '差 '}${fmt(Math.abs(monthFlow(c.r).net))}</dd>
-          <dt>${yeti ? '' : '全額貸款時，'}扣掉養車每月剩（全年平均）</dt><dd class="${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</dd>
+          <dt>扣掉養車每月剩（全年平均）</dt><dd class="${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</dd>
           <dt>要準備頭期款</dt><dd>${downTxt(c)}</dd>
           <dt>7 年內存款</dt><dd class="${c.r.firstBreak === null ? '' : 't-red'}">${c.r.firstBreak === null ? '不會見底' : ym(c.r.rows[c.r.firstBreak]) + '見底'}</dd>
           <dt>最吃緊時可動用（不含稅保信封）</dt><dd class="${c.r.minBal < 0 ? 't-red' : ''}">${fmt(c.r.minBal)}</dd>

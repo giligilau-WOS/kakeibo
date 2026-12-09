@@ -684,6 +684,28 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     });
     expect(!/才算寬裕|安全緩衝/.test(g.txt) && /最低安全線/.test(g.txt), '文字：1,000 是最低安全線，不再說成寬裕或安全緩衝');
     expect(g.both && g.gw === g.eg && g.ga === g.ea, '刻度條：綠色到寬裕金額、黃色到建議金額，和燈號一致');
+    // 4b) 最多可花、建議少花、車型卡片上限都用「每月留 1,000」；照最多可花的生活費算，燈號不是紅燈
+    const mx = await pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value);
+      const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); render(); };
+      const out = [];
+      for (const vs of [[30000, 4000, 7500], [22000, 4000, 0], [19000, 0, 0]]) {
+        setv(vs); showTab('cars'); render();
+        const p = read(), now = p.regular + p.irregular, m = maxLiving(p, state.car, 1000), num = t => +String(t).replace(/[^\d]/g, '');
+        const lMax = document.getElementById('lMax').textContent, head = document.getElementById('vHead') ? document.getElementById('vHead').textContent : document.getElementById('tab-cars').innerText;
+        const cut = /建議每月少花 ([\d,]+) 元/.exec(head);
+        const atMax = m == null ? null : health(p, state.car, { regular: m, irregular: 0 }).level;
+        const verdict = document.getElementById('loanVerdict').innerText, need = /生活費降到 ([\d,]+) 元以下/.exec(verdict);
+        out.push({ vs, m, lMax: num(lMax), cut: cut ? num(cut[1]) : null, expCut: m == null ? null : Math.ceil(Math.max(0, now - m) / 100) * 100, atMax, need: need ? num(need[1]) : null,
+          cardOk: CARS.every(c => { const x = maxLiving(p, c.id, 1000); return document.getElementById('carCards').innerText.includes(x == null ? '—' : fmt(x) + ' 元'); }) });
+      }
+      setv(old); return out;
+    });
+    expect(mx.every(o => o.m == null || (o.lMax === o.m && o.atMax !== 'red' && (o.cut == null || o.cut === o.expCut) && (o.need == null || o.need === o.m))) && mx.every(o => o.cardOk) && mx.some(o => o.cut != null),
+      '生活費上限：最多可花、建議少花、降到 X 以下、車型卡片都用每月留 1,000；照上限花不會是紅燈');
+    // 4c) 說明文字：穩定年度 2028 起；結論欄只有一列「全額貸款時」
+    const tx = await pg.evaluate(() => { showTab('buy'); render(); return { hint: document.getElementById('loanHint').textContent, cols: [...document.querySelectorAll('#cCompare .cmp-col')].map(c => [...c.querySelectorAll('dt')].filter(d => d.textContent.startsWith('全額貸款時')).length) }; });
+    expect(/2028 年起（穩定年度）/.test(tx.hint) && !/2029 年起/.test(tx.hint) && tx.cols.length === 2 && tx.cols.every(n => n === 1), '文字：貸款說明寫 2028 年起；結論每欄只有一列「全額貸款時」');
     // 5) 郵局轉 009816：會缺錢的年度（當年 1～12 月有動用備用金或平衡金為負）整年不轉；不缺錢的年度照樣會轉
     const pe = await pg.evaluate(() => {
       const p0 = read(); let bad = 0, moved = 0;
@@ -735,8 +757,8 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { ok: true, data: { backend: 'x' } };
     };
     r = await page(b, { handler });
-    let names = ['甲案 5 月交車', '乙案'];
-    r.pg.on('dialog', d => d.type() === 'prompt' ? d.accept(names.shift()) : d.accept());
+    let names = ['甲案 5 月交車', '乙案'], confirmAns = true; const confirms = [];
+    r.pg.on('dialog', d => { if (d.type() === 'prompt') return d.accept(names.shift()); if (d.type() === 'confirm') { confirms.push(d.message()); return confirmAns ? d.accept() : d.dismiss(); } d.accept(); });
     const st0 = await r.pg.evaluate(() => ({ bar: !document.getElementById('scnBar').hidden, card: document.getElementById('scnCard').hidden }));
     // 調一組設定後儲存
     await r.pg.evaluate(() => {
@@ -749,14 +771,14 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const a1 = await r.pg.evaluate(() => ({ sel: document.getElementById('scnSel').value, state: document.getElementById('scnState').textContent, btn: document.getElementById('scnSave').disabled }));
     // 改一個值 → 已修改；另存乙案
     await r.pg.evaluate(() => { const e = document.getElementById('regular'); e.value = 26000; e.dispatchEvent(new Event('input', { bubbles: true })); });
-    const dirty = await r.pg.evaluate(() => document.getElementById('scnState').textContent);
+    const dirty = await r.pg.evaluate(() => document.getElementById('scnState').textContent), msgDirty = await r.pg.evaluate(() => document.getElementById('scnMsg').textContent);
     await r.pg.click('#scnSaveAs'); await r.pg.waitForFunction(() => /已存「乙案/.test(document.getElementById('scnMsg').textContent));
     const sentB = r.calls.filter(c => c.method === 'carPresetSave').pop().args, nAfterB = store.length;
     // 亂改後選回甲案：畫面上的情境和存的時候完全一樣（往返）
     await r.pg.evaluate(() => { const e = document.getElementById('rate'); e.value = 3.5; e.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#dest [data-v="cash"]').click();
       ['proj9', 'wifeWhite', 'dca'].forEach(id => { const c = document.getElementById(id); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); }); });
     await r.pg.selectOption('#scnSel', idA);
-    const back = await r.pg.evaluate(() => JSON.stringify(captureScenario()));
+    const back = await r.pg.evaluate(() => JSON.stringify(captureScenario())), msgApplied = await r.pg.evaluate(() => document.getElementById('scnMsg').textContent);
     // 比較表：每列等於直接用那一組跑 health()；算完不改目前畫面
     await r.pg.click('#tabbtn-buy');
     const cmp = await r.pg.evaluate(sA => {
@@ -782,7 +804,26 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(back === JSON.stringify(Object.assign({}, sentA)), '情境：亂改後選回甲案，畫面上的設定和存的時候完全一樣');
     expect(cmp.n === 2 && cmp.ok && cmp.same && cmp.cur, '情境比較表：每組的月剩、最吃緊、淨值等於直接用那組試算；算完不改目前畫面；標出目前那組');
     expect(del.n === 1 && del.sel === '' && del.rows === 1, '情境：刪除後選單與比較表都少一組');
-    await r.pg.setViewportSize({ width: 390, height: 844 }); await r.pg.waitForTimeout(100);
+    expect(msgDirty === '' && msgApplied === '已套用「甲案 5 月交車」', '情境：改了設定就清掉「已存」訊息；切換後顯示「已套用」');
+    // 同名儲存：先問要不要覆蓋；確定 → 覆蓋那一組（組數不變）；取消 → 不送出
+    const idB = store[0].id;
+    await r.pg.evaluate(() => { const e = document.getElementById('regular'); e.value = 22000; e.dispatchEvent(new Event('input', { bubbles: true })); });
+    names = ['乙案']; confirmAns = true; const nSave0 = r.calls.filter(c => c.method === 'carPresetSave').length;
+    await r.pg.click('#scnSave'); await r.pg.waitForFunction(() => /已存「乙案/.test(document.getElementById('scnMsg').textContent));
+    const dupOk = store.length === 1 && store[0].id === idB && store[0].s.regular === 22000 && confirms.some(m => /已經有「乙案」，要覆蓋它嗎/.test(m));
+    await r.pg.evaluate(() => { document.getElementById('scnSel').value = ''; document.getElementById('scnSel').dispatchEvent(new Event('change', { bubbles: true })); });
+    names = ['乙案']; confirmAns = false;
+    await r.pg.click('#scnSave'); await r.pg.waitForTimeout(300);
+    const nSave1 = r.calls.filter(c => c.method === 'carPresetSave').length;
+    expect(dupOk && nSave1 === nSave0 + 1 && store.length === 1, '情境：同名儲存先問；確定就覆蓋那一組，取消就不送出');
+    // 手機：比較表在結論下面，「套用」不用橫向滑就按得到
+    await r.pg.setViewportSize({ width: 390, height: 844 }); await r.pg.click('#tabbtn-buy'); await r.pg.waitForTimeout(400);
+    const mob = await r.pg.evaluate(() => {
+      const card = document.getElementById('scnCard'), ban = document.getElementById('cBanner'), btn = document.querySelector('#scnTable [data-scn-apply]');
+      return { below: !card.hidden && !!(ban.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING), right: btn ? btn.getBoundingClientRect().right : 9999, vw: btn ? btn.closest('.tbl').getBoundingClientRect().right : 0 };   // 要在表格外框內（不用橫向滑）
+    });
+    expect(mob.below && mob.right <= mob.vw, '情境（手機）：比較表在結論下面，「套用」不用橫向滑就看得到');
+    await r.pg.waitForTimeout(100);
     expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '情境：手機寬度不橫向捲動、沒有錯誤');
     await r.pg.screenshot({ path: join(tmpdir(), 'car-scn.png') }); console.log('  截圖', join(tmpdir(), 'car-scn.png'));
     await r.pg.context().close();
