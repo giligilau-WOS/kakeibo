@@ -1513,7 +1513,7 @@
           <details class="more" style="margin-top:20px">
             <summary>展開檢視：試算表對帳依據與歷史備註</summary>
             <ul class="notes">
-              <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存只進不出、不補日常，合計超過目標時郵局多的轉 009816（當月有動用備用金或日常平衡金是負的就不轉）。</li>
+              <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存只進不出、不補日常，合計超過目標時郵局多的轉 009816（那一年（年終到隔年 1 月）只要有一個月動用備用金或借稅保信封，整年都不轉）。</li>
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
               <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
@@ -1643,7 +1643,7 @@
         <label class="f-row"><span class="top"><span>固定訂閱每月刪減</span><b id="subsCutV" class="num"></b></span><input id="subsCut" type="range" min="0" max="2000" step="1" value="0" /></label>
         <label class="mini-chk" style="font-size:13px"><input id="lockEF" type="checkbox" checked /> 每年年終入帳時存緊急預備金（補到目標）</label>
         <label class="mini-chk" style="font-size:13px"><input id="efMerge" type="checkbox" /> 做法 B：緊急備用金目標合併計算郵局公教優存（永豐＋郵局滿目標即停補，退稅多的照「退稅與賣車款去向」）</label>
-        <label class="mini-chk" style="font-size:13px"><input id="postToEtf" type="checkbox" checked /> 永豐＋郵局合計超過目標時，郵局優存多的整千轉 009816（缺錢的月份不轉：當月動用備用金或日常平衡金為負）</label>
+        <label class="mini-chk" style="font-size:13px"><input id="postToEtf" type="checkbox" checked /> 永豐＋郵局合計超過目標時，郵局優存多的整千轉 009816（會缺錢的年度整年不轉：年終到隔年 1 月有動用備用金或借稅保信封）</label>
         <label class="mini-chk" style="font-size:13px"><input id="dca" type="checkbox" checked /> 0050 每月 3,000 不停扣</label>
       </div>
 
@@ -1830,8 +1830,25 @@
       return Object.assign(base, { payAt: () => p.net2, yearEnd: ye2, merit: mr2, bonusTithe: t10(ye2 + mr2 - D.bonus) });
     }
 
+    // 年度週期：年終入帳月到隔年 1 月算同一年（2027 年 1 月在年終前，算 -1）
+    const cycOf = i => i < D.bonusM ? -1 : Math.floor((i - D.bonusM) / 12);
+    // 會缺錢的年度：週期內任何一個月動用永豐備用金，或日常平衡金是負的（借稅保信封）
+    const shortCycles = rows => new Set(rows.filter(x => x.draw > 0.5 || (x.i > 0 && x.bal < -0.5)).map(x => cycOf(x.i)));
+    // 郵局多的轉 009816：整年會缺錢的年度一整年都不轉。先算一次找出缺錢年度，再擋掉那些年度重算；
+    // 做法 B 的備用金補多少會受郵局餘額影響，所以重複到缺錢年度不再增加為止
     function simulate(p, carId, over) {
-      p = Object.assign({}, p, over || {});
+      const q = Object.assign({}, p, over || {});
+      let block = new Set(), x = simulateOnce(q, carId, block);
+      if (!q.postToEtf) return x;
+      for (let k = 0; k < 10; k++) {
+        const sc = shortCycles(x.rows);
+        if (!x.rows.some(z => z.postEtf > 0 && sc.has(cycOf(z.i)))) return x;
+        block = new Set([...block, ...sc]);
+        x = simulateOnce(q, carId, block);
+      }
+      return x;
+    }
+    function simulateOnce(p, carId, block) {
       const car = CARS.find(c => c.id === carId);
       const yeti = car.id === 'YETI';
       const inc0 = incomeOf(p, 0), incS = incomeOf(p, 1);
@@ -1958,8 +1975,8 @@
           if (d > 0) { ef -= d; bal += d; drawTotal += d; draw = d; if (firstDraw === null) firstDraw = i; }
         }
         // 永豐＋郵局超過目標：郵局多的整千轉 009816（資產配置，不是拿來花）；秋冬永豐被動用、合計不到目標就留在郵局。
-        // 當月有動用永豐備用金、或日常平衡金是負的（在借稅保信封）就不轉：缺錢的時候不把安全墊拿去買 ETF
-        if (p.postToEtf && ef + postBal > D.efTarget && !(draw > 0) && bal >= -0.5) {
+        // 整年會缺錢的年度（block，見 simulate）一整年都不轉：缺錢的那一年不把安全墊拿去買 ETF
+        if (p.postToEtf && ef + postBal > D.efTarget && !block.has(cycOf(i))) {
           postEtf = Math.floor(Math.min(postBal, ef + postBal - D.efTarget) / 1000) * 1000;
           postBal -= postEtf; etf += postEtf;
         }
@@ -2782,7 +2799,7 @@
       const notes = [
         '「平衡金回補當月赤字」為當月收支不足時需由永豐日常平衡金撥補的金額（對照試算表總表「永豐回補日常戶」；若平衡金用完則依序動用緊急預備金或暫借稅保信封）。',
         '永豐緊急備用金：月底水位＝上月水位＋年終存入＋退稅補進＋多的錢補入－動用；比上個月少的月份標紅色，達成率不到 100% 標琥珀色。日常不夠時只動用永豐，永豐用完就借稅保信封。',
-        '郵局公教優存只算本金、不計利息，絕不拿來補日常赤字；永豐＋郵局超過目標時，郵局多的整千轉 009816；當月有動用備用金或日常平衡金是負的就不轉（可在進階設定關閉）。' + (p.efMerge ? '目前是做法 B：永豐只補到「目標－郵局優存」。' : '目前是做法 A：永豐自己補到目標。'),
+        '郵局公教優存只算本金、不計利息，絕不拿來補日常赤字；永豐＋郵局超過目標時，郵局多的整千轉 009816；那一年（年終到隔年 1 月）只要有一個月動用備用金或借稅保信封，整年都不轉（可在進階設定關閉）。' + (p.efMerge ? '目前是做法 B：永豐只補到「目標－郵局優存」。' : '目前是做法 A：永豐自己補到目標。'),
         '試算表總表第 4 列「當月總收入」含永豐回補（把 2 月年終結餘分到各月），本表直接以「日常平衡金」滾動呈現，兩邊邏輯完全等價。',
         p.incMode === 'sheet' ? '1 月年終入帳前日常平衡金為負數，屬於先暫借稅保信封、2 月年終入帳即歸還。' : `年終與考績照試算表記在 ${D.bonusM + 1} 月，當月同時存緊急備用金並抽奉獻；2 月春節加碼照試算表。`
       ].map(t => `<li>${t}</li>`).join('');
@@ -3215,8 +3232,9 @@
       const badD = rows.find(x => (x.draw > 0.5 && !near(x.bal, 0, 1) && x.ef > 0.5) || (x.bal < -0.5 && x.ef > 0.5 && x.i > 0));
       add('公式', '平衡金不夠時先動用緊急備用金（補到 0 為止），備用金用完才借信封', !badD, badD ? `${ym(badD)} 平衡金 ${fmt(badD.bal)}、備用金還有 ${fmt(badD.ef)}，順序不對` : `${rows.filter(x => x.draw > 0.5).length} 個月動用備用金，${rows.filter(x => x.bal < -0.5 && x.i > 0).length} 個月借信封（都在備用金用完之後）`);
 
-      let pb = D.postOpen; const badP = rows.find(x => { pb += x.post - x.postEtf; return !near(pb, x.postBal) || x.postEtf % 1000 || (x.postEtf > 0 && (x.ef + x.postBal < D.efTarget - 0.5 || x.draw > 0.5 || x.bal < -0.5)); });
-      add('公式', '郵局優存只進不出：上月＋每月存入－多的轉 009816，不被日常赤字扣減', !badP, badP ? `${ym(badP)} 不一致` : `一致（${rows.filter(x => x.postEtf > 0).length} 個月轉 009816，都是整千、轉完合計不低於目標、缺錢的月份不轉）`);
+      const shortC = shortCycles(rows);
+      let pb = D.postOpen; const badP = rows.find(x => { pb += x.post - x.postEtf; return !near(pb, x.postBal) || x.postEtf % 1000 || (x.postEtf > 0 && (x.ef + x.postBal < D.efTarget - 0.5 || shortC.has(cycOf(x.i)))); });
+      add('公式', '郵局優存只進不出：上月＋每月存入－多的轉 009816，不被日常赤字扣減', !badP, badP ? `${ym(badP)} 不一致` : `一致（${rows.filter(x => x.postEtf > 0).length} 個月轉 009816，都是整千、轉完合計不低於目標、缺錢的年度整年不轉）`);
       { const out27 = rows.slice(0, 12).reduce((t, x) => t + x.postEtf, 0);   // 試算表沒有「郵局多的轉 009816」，加回來比
         add('試算表', '郵局優存 2027 年底餘額（純本金）', near(rows[11].postBal + out27, D.postEnd27[11]), `看板 ${fmt(rows[11].postBal)}${out27 ? `＋已轉 009816 ${fmt(out27)}` : ''}｜試算表郵局優存帳戶期末累計結餘 ${fmt(D.postEnd27[11])}`); }
 

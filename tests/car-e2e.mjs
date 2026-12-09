@@ -284,12 +284,15 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   }
   { // 郵局優存：只進不出（不補日常赤字）、合計超過目標時郵局多的整千轉 009816、做法 B 合併上限
     const q = await r.pg.evaluate(() => {
-      const base = Object.assign(read(), { etfYearly: false, etfLumps: [], efMerge: false, postToEtf: true });
+      // 生活費壓低到每年都不缺錢：會缺錢的年度整年不轉，要看轉出機制就得用不缺錢的情境
+      const base = Object.assign(read(), { regular: 18000, lifeEnv: 0, optIrr: 0, irregular: 0, etfYearly: false, etfLumps: [], efMerge: false, postToEtf: true });
       const sim = o => simulate(Object.assign({}, base, o), 'CQ373').rows;
       const x = sim({}), hi = sim({ regular: base.regular + 30000 }), off = sim({ postToEtf: false });
       const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postEtf)) < 0.5);
       // 做法 B：目標調低到郵局很快就超過，才看得到「補到目標－郵局」與郵局轉出
       const T0 = D.efTarget; D.efTarget = 60000;
+      // 做法 B 每年補多少：要有動用備用金的年度才看得到「只補一部分」，用原本（較高）的生活費另算
+      const hiB = Object.assign({}, base, { regular: 23100, lifeEnv: 4000, optIrr: 7500, irregular: 11500 }), bAh = simulate(Object.assign({}, hiB, { efMerge: false }), 'CQ373').rows, bBh = simulate(Object.assign({}, hiB, { efMerge: true }), 'CQ373').rows;
       const bA = sim({}), bB = sim({ efMerge: true }), bAoff = sim({ postToEtf: false }), bBlump = simulate(Object.assign({}, base, { efMerge: true, fillEF: true }), 'CQ373');
       D.efTarget = T0;
       const li = bBlump.rows.findIndex(z => z.lumpEF > 0);
@@ -299,7 +302,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         under: x.every(z => z.postEtf === 0 || z.ef + z.postBal + z.postEtf > T0) && off.every(z => z.postEtf === 0) && off.every((z, i) => z.postBal === D.postOpen + D.post * (i + 1)),
         over: [x, bA, bB].every(rows => rows.every(z => z.postEtf % 1000 === 0 && (z.postEtf === 0 || z.ef + z.postBal >= (rows === x ? T0 : 60000) - 0.5))) && bA.some(z => z.postEtf > 0) && bB.some(z => z.postEtf > 0) && bA.every((z, i) => z.ef === bAoff[i].ef && z.bal === bAoff[i].bal),
         etfUp: bA.some(z => z.postEtf > 0) && sim({}).at(-1).etf >= off.at(-1).etf,
-        mergeCap: bB.filter(z => z.i >= 12 && z.m === D.bonusM + 1).every(z => Math.abs(z.lock - Math.min(D.efLock, Math.max(0, 60000 - (z.postBal + z.postEtf) - bB[z.i - 1].ef))) < 0.5) && bB.some(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock) && bB.reduce((t, z) => t + z.lock, 0) < bA.reduce((t, z) => t + z.lock, 0),
+        mergeCap: bBh.filter(z => z.i >= 12 && z.m === D.bonusM + 1).every(z => Math.abs(z.lock - Math.min(D.efLock, Math.max(0, 60000 - (z.postBal + z.postEtf) - bBh[z.i - 1].ef))) < 0.5) && bBh.some(z => z.i >= 12 && z.lock > 0.5 && z.lock < D.efLock) && bBh.reduce((t, z) => t + z.lock, 0) < bAh.reduce((t, z) => t + z.lock, 0),
         lumpCap: li > 0 && Math.abs(bBlump.rows[li].lumpEF - Math.min(bBlump.lump.total, Math.max(0, 60000 - (bBlump.rows[li].postBal + bBlump.rows[li].postEtf) - bBlump.rows[li - 1].ef))) < 0.5,
         verify: runVerify().filter(v => /郵局優存/.test(v.name)).map(v => v.level)
       };
@@ -681,16 +684,34 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     });
     expect(!/才算寬裕|安全緩衝/.test(g.txt) && /最低安全線/.test(g.txt), '文字：1,000 是最低安全線，不再說成寬裕或安全緩衝');
     expect(g.both && g.gw === g.eg && g.ga === g.ea, '刻度條：綠色到寬裕金額、黃色到建議金額，和燈號一致');
-    // 5) 郵局轉 009816：缺錢的月份（動用備用金或平衡金為負）不轉；不缺錢的月份照樣會轉
+    // 5) 郵局轉 009816：會缺錢的年度（年終到隔年 1 月有動用備用金或平衡金為負）整年不轉；不缺錢的年度照樣會轉
     const pe = await pg.evaluate(() => {
       const p0 = read(); let bad = 0, moved = 0;
       for (const reg of [12000, 16000, 20000, 24000, 28000, 34000]) for (const efMerge of [false, true]) {
         const x = simulate(Object.assign({}, p0, { regular: reg, efMerge, postToEtf: true }), state.car);
-        x.rows.forEach(z => { if (z.postEtf > 0 && (z.draw > 0.5 || z.bal < -0.5)) bad++; if (z.postEtf > 0) moved++; });
+        const sc = shortCycles(x.rows);
+        x.rows.forEach(z => { if (z.postEtf > 0 && sc.has(cycOf(z.i))) bad++; if (z.postEtf > 0) moved++; });
+        // 年度週期：2 月（年終）到隔年 1 月
+        if (cycOf(D.bonusM) !== 0 || cycOf(D.bonusM - 1) !== -1 || cycOf(D.bonusM + 11) !== 0 || cycOf(D.bonusM + 12) !== 1) bad += 1000;
       }
       return { bad, moved };
     });
-    expect(pe.bad === 0 && pe.moved > 0, '郵局轉 009816：缺錢的月份不轉，其他月份照樣轉');
+    // 做法 B：擋掉轉出後郵局變多、永豐補得少，可能讓「下一年」也變成缺錢年度 → 要再算一輪（用假的單次模擬直接構造）
+    const it = await pg.evaluate(() => {
+      const real = simulateOnce, calls = [], row = (i, o) => Object.assign({ i, draw: 0, bal: 100, postEtf: 0 }, o);
+      const C = c => D.bonusM + c * 12 + 3;   // 第 c 年度裡的一個月
+      simulateOnce = (q, carId, block) => {
+        calls.push([...block].sort().join(','));
+        const rows = [row(C(1), { draw: 100 })];
+        if (!block.has(1)) rows.push(row(C(1) + 1, { postEtf: 1000 }));
+        if (block.has(1)) rows.push(row(C(2), { bal: -100 }));      // 第 1 年擋掉之後，第 2 年才變成缺錢
+        if (!block.has(2)) rows.push(row(C(2) + 1, { postEtf: 1000 }));
+        return { rows, tag: block.size };
+      };
+      try { const x = simulate({ postToEtf: true }, 'CQ373'); return { calls, tag: x.tag }; } finally { simulateOnce = real; }
+    });
+    expect(it.calls.join('|') === '|1|1,2' && it.tag === 2, '郵局轉 009816：擋掉之後又多出缺錢年度時會再算一輪，直到穩定');
+    expect(pe.bad === 0 && pe.moved > 0, '郵局轉 009816：會缺錢的年度整年不轉（做法 A、B 都算到穩定），不缺錢的年度照樣轉');
     expect(!r.errs.length, '走查修正：沒有錯誤');
     await pg.context().close();
     // 6) 手機 390 寬：燈號不折行、四個分頁都看得到
