@@ -288,7 +288,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const base = Object.assign(read(), { regular: 18000, lifeEnv: 0, optIrr: 0, irregular: 0, etfYearly: false, etfLumps: [], efMerge: false, postToEtf: true });
       const sim = o => simulate(Object.assign({}, base, o), 'CQ373').rows;
       const x = sim({}), hi = sim({ regular: base.regular + 30000 }), off = sim({ postToEtf: false });
-      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postEtf)) < 0.5);
+      const step = rows => rows.every((z, i) => Math.abs(z.postBal - ((i ? rows[i - 1].postBal : D.postOpen) + D.post - z.postEtf - (z.postDraw || 0))) < 0.5);
       // 做法 B：目標調低到郵局很快就超過，才看得到「補到目標－郵局」與郵局轉出
       const T0 = D.efTarget; D.efTarget = 60000;
       // 做法 B 每年補多少：要有動用備用金的年度才看得到「只補一部分」，用原本（較高）的生活費另算
@@ -297,7 +297,10 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       D.efTarget = T0;
       const li = bBlump.rows.findIndex(z => z.lumpEF > 0);
       return {
-        noDraw: step(x) && step(hi) && hi.some(z => z.draw > 0.5) && hi.some(z => z.bal < -0.5 && z.i > 0) && hi.every(z => !(z.bal < -0.5 && z.i > 0) || z.ef < 0.5),
+        // 郵局目標以內只進不出；超過目標的部分只在永豐用完時補日常，補完不低於目標；還在借稅保信封時郵局已經沒有超過目標的錢
+        noDraw: step(x) && step(hi) && hi.some(z => z.draw > 0.5) && hi.some(z => z.bal < -0.5 && z.i > 0) && hi.every(z => !(z.bal < -0.5 && z.i > 0) || z.ef < 0.5)
+          && hi.some(z => z.postDraw > 0.5) && hi.every(z => !(z.postDraw > 0.5) || (z.ef < 0.5 && z.ef + z.postBal >= D.efTarget - 0.5))
+          && hi.every(z => !(z.bal < -0.5 && z.i > 0) || z.ef + z.postBal <= D.efTarget + 0.5) && x.every(z => !(z.postDraw > 0.5)),
         y27: x[11].postBal + x.slice(0, 12).reduce((t, z) => t + z.postEtf, 0) === D.postEnd27[11],
         under: x.every(z => z.postEtf === 0 || z.ef + z.postBal + z.postEtf > T0) && off.every(z => z.postEtf === 0) && off.every((z, i) => z.postBal === D.postOpen + D.post * (i + 1)),
         over: [x, bA, bB].every(rows => rows.every(z => z.postEtf % 1000 === 0 && (z.postEtf === 0 || z.ef + z.postBal >= (rows === x ? T0 : 60000) - 0.5))) && bA.some(z => z.postEtf > 0) && bB.some(z => z.postEtf > 0) && bA.every((z, i) => z.ef === bAoff[i].ef && z.bal === bAoff[i].bal),
@@ -307,7 +310,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         verify: runVerify().filter(v => /郵局優存/.test(v.name)).map(v => v.level)
       };
     });
-    expect(q.noDraw, '郵局優存：日常赤字只動用永豐、永豐用完借信封，郵局只加每月存入、不被扣減');
+    expect(q.noDraw, '郵局優存：日常赤字先動用永豐，再用郵局超過目標的部分（補完不低於目標），都用完才借信封；不缺錢時郵局只加每月存入');
     expect(q.under && q.y27, '郵局優存：合計沒超過目標時不轉 009816；關掉開關就一直累積；2027 年底和試算表一致');
     expect(q.over && q.etfUp, '郵局優存：合計超過目標時郵局多的整千轉 009816，轉完合計不低於目標、永豐不被清空');
     expect(q.mergeCap && q.lumpCap, '做法 B：年終與退稅只把永豐補到「目標－郵局優存」');
@@ -776,6 +779,17 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       // 4) 燈號：第一次賣出時已經算「第一層歸零」；賣出的年度算缺錢年度
       if (sellRun) { const fs = sellRun.x.rows.find(z => z.etfSell > 0.5), az = availZero(sellRun.x), sc = shortCycles(sellRun.x.rows);
         out.light = !!az && az.i <= fs.i && sellRun.x.rows.filter(z => z.etfSell > 0.5).every(z => sc.has(cycOf(z.i))) && health(sellRun.q, 'CQ373').level === 'red'; }
+      // 郵局超過目標的部分要先用完才賣 009816；用到郵局的年度算缺錢年度、那個月燈號算第一層歸零
+      out.postFirst = runs.every(({ x }) => x.rows.every(z => !(z.etfSell > 0.5) || z.ef + z.postBal <= D.efTarget + 0.5));
+      { // 目標調低：郵局很早就超過目標，和賣 009816 會在同一段時間發生，才看得出先後
+        const T0 = D.efTarget; D.efTarget = 20000;
+        try { const x = simulate(mk([23100, 4000, 7500]), 'CQ373');
+          out.postFirstLow = x.rows.some(z => z.postDraw > 0.5) && x.rows.some(z => z.etfSell > 0.5) && x.rows.every(z => !(z.etfSell > 0.5) || z.ef + z.postBal <= D.efTarget + 0.5);
+        } finally { D.efTarget = T0; } }
+      const pdRun = runs.find(o => o.x.rows.some(z => z.postDraw > 0.5));
+      out.pd = !!pdRun && pdRun.x.rows.filter(z => z.postDraw > 0.5).every(z => shortCycles(pdRun.x.rows).has(cycOf(z.i)) && z.bal + z.ef < 0.5);
+      // 截圖的問題：每年都缺錢時，最吃緊那個月的「永豐＋郵局」達成率不會超過 100%（郵局多的錢已經拿來補日常）
+      out.tight = runs.filter(o => shortCycles(o.x.rows).size === 7).map(({ x }) => x.rows[x.minBalIdx].efWide / D.efTarget);
       // 關掉時不賣
       out.offNoSell = runs.every(({ q }) => simulate(Object.assign({}, q, { etfYearly: false }), 'CQ373').rows.every(z => !(z.etfSell > 0.5)));
       return out;
@@ -784,6 +798,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(E.y27, '多的錢買 009816：2027 年 2 月也算');
     expect(E.hasSell && E.order && E.offNoSell, '多的錢買 009816：不夠時先動用備用金、再賣 009816、最後才借稅保信封；沒勾時不賣');
     expect(E.light, '多的錢買 009816：靠賣 009816 撐的月份燈號照樣算第一層歸零（紅燈），那一年算缺錢年度');
+    expect(E.postFirst && E.postFirstLow && E.pd && E.tight.length > 0 && E.tight.every(v => v <= 1 + 1e-9), '郵局超過目標的部分：先於賣 009816 補日常、算缺錢年度；每年都缺錢時最吃緊月的達成率不超過 100%');
     // 5) 帳目核對：有賣、有買兩種設定下，公式項目都通過
     const vf = await pg.evaluate(() => {
       const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = [];
