@@ -684,15 +684,15 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     });
     expect(!/才算寬裕|安全緩衝/.test(g.txt) && /最低安全線/.test(g.txt), '文字：1,000 是最低安全線，不再說成寬裕或安全緩衝');
     expect(g.both && g.gw === g.eg && g.ga === g.ea, '刻度條：綠色到寬裕金額、黃色到建議金額，和燈號一致');
-    // 5) 郵局轉 009816：會缺錢的年度（年終到隔年 1 月有動用備用金或平衡金為負）整年不轉；不缺錢的年度照樣會轉
+    // 5) 郵局轉 009816：會缺錢的年度（當年 1～12 月有動用備用金或平衡金為負）整年不轉；不缺錢的年度照樣會轉
     const pe = await pg.evaluate(() => {
       const p0 = read(); let bad = 0, moved = 0;
       for (const reg of [12000, 16000, 20000, 24000, 28000, 34000]) for (const efMerge of [false, true]) {
         const x = simulate(Object.assign({}, p0, { regular: reg, efMerge, postToEtf: true }), state.car);
         const sc = shortCycles(x.rows);
         x.rows.forEach(z => { if (z.postEtf > 0 && sc.has(cycOf(z.i))) bad++; if (z.postEtf > 0) moved++; });
-        // 年度週期：2 月（年終）到隔年 1 月
-        if (cycOf(D.bonusM) !== 0 || cycOf(D.bonusM - 1) !== -1 || cycOf(D.bonusM + 11) !== 0 || cycOf(D.bonusM + 12) !== 1) bad += 1000;
+        // 年度：1～12 月日曆年
+        if (cycOf(0) !== 0 || cycOf(11) !== 0 || cycOf(12) !== 1 || cycOf(83) !== 6) bad += 1000;
       }
       return { bad, moved };
     });
