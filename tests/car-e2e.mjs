@@ -822,6 +822,31 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return res;
     });
     expect(card.every(c => c.ok && c.match) && !card[0].btn && card[1].btn && /沒有勾/.test(card[1].note), '資產累積卡片：逐年買、賣、年底市值等於模擬；沒勾時提示並有「開啟」按鈕');
+    // 7) 勾了淨值比較少時：不勾會多借稅保信封 → 說明取捨、不建議不勾；不勾也不會多借 → 才建議不勾；買了不到 12 個月就賣 → 提醒（卡片＋報告）
+    const adv = await pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = {};
+      const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); showTab('buy'); render(); };
+      document.getElementById('etfYearly').checked = true;
+      const look = vs => { setv(vs); const p = read(), A = accumOf(p, state.car); return { A, note: document.getElementById('accNote').innerText, mb: A.bOff.n > A.bOn.n || A.bOff.max > A.bOn.max + 0.5 }; };
+      const t = look([25000, 0, 0]); res.trade = { less: t.A.dNet < -0.5, mb: t.mb, txt: /不勾的話要多借稅保信封/.test(t.note) && t.note.includes(`最多 ${fmt(t.A.bOff.max)}`), rec: /建議不勾/.test(t.note) };
+      const n = look([22000, 0, 0]); res.noMore = { less: n.A.dNet < -0.5, mb: n.mb, rec: /建議不勾/.test(n.note), trade: /不勾的話要多借/.test(n.note) };
+      const c = look([30000, 4000, 0]), ch = churnOf(c.A.on);
+      res.churn = { has: !!ch, card: !!ch && c.note.includes(ch.text), quick: !!ch && ch.sell.i - ch.buy.i <= 12 && ch.sell.i > ch.buy.i };
+      state.report = snapshot(); renderReport();
+      const rp = document.getElementById('rpBody').innerText, R = state.report.r, cy = efCycle(R), tight = R.rows[R.minBalIdx], s1 = R.rows.find(x => x.etfSell > 0.5 && x.i <= tight.i);
+      const respLine = ([...document.querySelectorAll('#rpBody .rp-line')].find(e => e.textContent.includes('應變：')) || { textContent: '' }).textContent;
+      res.rep = { churn: !!ch && rp.includes(ch.text), sell7: !!cy.sell && rp.includes(cy.sell.text), resp: s1 ? (respLine.includes(`009816 已在 ${ym(s1)}起賣掉補日常`) && !/009816 0＋0050/.test(respLine)) : null };
+      res.chip = settingsTxt(read()).includes('多的錢買 009816');
+      document.getElementById('etfYearly').checked = false; res.chipOff = !settingsTxt(read()).includes('多的錢買 009816'); document.getElementById('etfYearly').checked = true;
+      showTab('ledger'); render(); res.note6 = /廣義達成率在缺錢年度的年中可能超過 100%/.test(document.getElementById('tab-ledger').textContent);
+      setv(old); return res;
+    });
+    expect(adv.trade.less && adv.trade.mb && adv.trade.txt && !adv.trade.rec, '資產累積卡片：勾了比較少但不勾要多借稅保信封時，說明取捨與多借的金額，不寫「建議不勾」');
+    expect(adv.noMore.less && !adv.noMore.mb && adv.noMore.rec && !adv.noMore.trade, '資產累積卡片：勾了比較少、不勾也不會多借稅保信封時，才建議不勾');
+    expect(adv.churn.has && adv.churn.quick && adv.churn.card && adv.rep.churn, '買了 009816 不到 12 個月就要賣：卡片和報告第七節都提醒（年月照實際）');
+    expect(adv.rep.sell7 && adv.rep.resp === true, '報告：第七節寫出會賣 009816；「應變」改寫成 009816 已賣掉、剩 0050');
+    expect(adv.chip && adv.chipOff, '報告標籤：有勾才出現「多的錢買 009816」');
+    expect(adv.note6, '逐月明細：說明缺錢年度年中廣義達成率可能超過 100% 的原因');
     await pg.click('#tabbtn-buy'); await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(300);
     const mob = await pg.evaluate(() => { const t = document.querySelector('#accTable').closest('.tbl'); return { sw: t.scrollWidth, cw: t.clientWidth, page: document.documentElement.scrollWidth }; });
     expect(mob.sw <= mob.cw + 1 && mob.page === 390 && !r.errs.length, '資產累積卡片（手機）：表格不用橫向滑、沒有錯誤');
