@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.10-1200';
+const BACKEND_VERSION = '2026.12.18-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2436,7 +2436,7 @@ const CAR_RANGES_2027 = {
   post: ['郵局優存帳戶', 'A1:O12']   // 郵局公教優存餘額（算進緊急預備金目標）
 };
 // 車價拆解（CQ373 詢價）：空車折讓、首年保費、第 2 年起保費、小白每月稅險保（太太接手）、大白車險信封份額與保單退費
-const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'carFlags'];   // carFlags：菜單勾選（位元，第 0 位＝存過）
+const CAR_NUM_KEYS = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'carFlags', 'maint'];   // maint：新車定保與耗材每年金額   // carFlags：菜單勾選（位元，第 0 位＝存過）
 function carTrim_(rows) {                    // 去掉尾端整列空白，減少回傳量
   let n = rows.length;
   while (n && rows[n - 1].every(function (c) { return c === ''; })) n--;
@@ -2461,7 +2461,7 @@ function getCarData_() {
 }
 // 購車情境：使用者存的多組比較條件（只存情境，薪資、報價等事實在 CAR_PROFILE）。存在 Script Properties「CAR_PRESETS」
 const CAR_PRESET_NUM = ['startMonth', 'lumpMonth', 'regular', 'lifeEnv', 'optIrr', 'edu', 'eduYear', 'subsCut', 'yetiRepair', 'rate', 'loanFee', 'prepayPct',
-  'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund'];
+  'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund', 'inflate'];
 const CAR_PRESET_BOOL = ['meritRetro', 'dca', 'lockEF', 'fillEF', 'efMerge', 'postToEtf', 'etfYearly', 'vanTradeIn', 'proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep'];
 const CAR_PRESET_ENUM = { incMode: ['s1', 's2', 'sheet'], car: ['CQ335', 'CQ333', 'CQ375', 'CQ373', 'CQ3C3', 'YETI'], dest: ['cash', 'paydown', 'etf'], yetiMode: ['sell', 'trade'] };
 const CAR_PRESET_MAX = 10, CAR_PRESET_BYTES = 8000;
@@ -2480,7 +2480,7 @@ function cleanPreset_(s) {   // 只收白名單欄位；型別不對就整筆拒
       if (!Array.isArray(v) || v.length > 10) throw new Error('一次投入最多 10 筆');
       out[k] = v.map(function (L) {
         const y = Number(L && L.y), m = Number(L && L.m), amt = Number(L && L.amt);
-        if (!(y >= 2027 && y <= 2033 && m >= 1 && m <= 12 && amt >= 0 && amt <= 10000000)) throw new Error('一次投入的年、月或金額不正確');
+        if (!(y >= 2027 && y <= 2034 && m >= 1 && m <= 12 && amt >= 0 && amt <= 10000000)) throw new Error('一次投入的年、月或金額不正確');
         return { y: y, m: m, amt: Math.round(amt), src: L.src === 'ext' ? 'ext' : 'bal' };
       });
     }
@@ -2515,7 +2515,7 @@ function carProfile_() {
 function saveCarProfile_(args) {
   const p = {};
   CAR_NUM_KEYS.forEach(function (k) {
-    const v = Number(args[k]);
+    const v = Number(args[k] == null && k === 'maint' ? 0 : args[k]);   // 舊版頁面沒送 maint 時當 0
     if (!isFinite(v) || v < 0 || v > 10000000) throw new Error('購車參數「' + k + '」不是 0～10,000,000 的數字：' + args[k]);
     p[k] = Math.round(v);
   });

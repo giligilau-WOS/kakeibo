@@ -49,7 +49,7 @@ test('carData：回傳的是顯示值且去掉尾端空白列', () => {
 
 test('carProfile：存入後 carData 讀得到；不合法的數字一律拒絕且不覆蓋舊值', () => {
   const { g } = fresh(7500, '2026-12-03T09:00:00+08:00');
-  const R0 = rng(7500), R = () => R0.next(), keys = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'carFlags'];
+  const R0 = rng(7500), R = () => R0.next(), keys = ['gross1', 'net1', 'gross2', 'net2', 'backpay', 'efLock', 'efTarget', 'pchome', 'gemini', 'subsCutAmt', 'yetiSale', 'carDisc', 'ins1', 'ins2', 'whiteMonthly', 'yetiEnv', 'yetiRefund', 'carFlags', 'maint'];
   for (let i = 0; i < N; i++) {
     const args = Object.fromEntries(keys.map(k => [k, Math.floor(R() * 200000)]));
     args.subsCutText = '某訂閱'.repeat(Math.floor(R() * 60));
@@ -61,6 +61,24 @@ test('carProfile：存入後 carData 讀得到；不合法的數字一律拒絕�
     assert.throws(() => g.call('saveCarProfile_', bad), /購車參數/);
     assert.equal(JSON.stringify(g.call('getCarData_').profile), JSON.stringify(saved), '失敗時不能覆蓋舊值');
   }
+});
+
+test('carProfile：新車定保耗材 maint 會存；舊版頁面沒送 maint 時當 0，其他欄位照存', () => {
+  const { g } = fresh(7550, '2026-12-18T09:00:00+08:00');
+  const base = { gross1: 1, net1: 1, gross2: 1, net2: 1, backpay: 0, efLock: 0, efTarget: 0, pchome: 0, gemini: 0, subsCutAmt: 0, yetiSale: 0, carDisc: 0, ins1: 0, ins2: 0, whiteMonthly: 0, yetiEnv: 0, yetiRefund: 0, carFlags: 1 };
+  assert.equal(g.call('saveCarProfile_', Object.assign({}, base, { maint: 7000 })).maint, 7000);
+  const old = g.call('saveCarProfile_', base);
+  assert.equal(old.maint, 0);
+  assert.equal(old.gross2, 1);
+  assert.throws(() => g.call('saveCarProfile_', Object.assign({}, base, { maint: -5 })), /購車參數/);
+});
+
+test('情境：可以存通膨 inflate；一次投入可以填到 2034 年（模擬延到車貸還完），2035 年拒絕', () => {
+  const { g } = fresh(7650, '2026-12-18T09:00:00+08:00');
+  const a = g.call('saveCarPreset_', { name: '通膨', s: Object.assign({}, S0, { inflate: 2.5, etfLumps: [{ y: 2034, m: 2, amt: 10000, src: 'bal' }] }) });
+  assert.equal(a.presets[0].s.inflate, 2.5);
+  assert.equal(a.presets[0].s.etfLumps[0].y, 2034);
+  assert.throws(() => g.call('saveCarPreset_', { name: 'x', s: Object.assign({}, S0, { etfLumps: [{ y: 2035, m: 2, amt: 1, src: 'bal' }] }) }), /一次投入/);
 });
 
 test('api 路由：carData 要密碼', () => {
