@@ -4,6 +4,7 @@
 //   1. Apps Script 後端（*.gs）語法
 //   2. index.html 內所有 <script> 的語法
 //   2a. car.html 的 <script> 語法、內建資料不能有實際金額、App 的 NEED_BACKEND 要涵蓋 car.html 需要的後端
+//   2c. index.html 不能寫死「$金額」（家裡的實際金額要放試算表，repo 是公開的）
 //   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
@@ -58,6 +59,14 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
   else console.log(`✔ car.html 需要後端 ≥ ${carNeed}，App 會提醒更新`);
 }
 
+// 2c. index.html 不能寫死「$金額」：家裡的實際金額（收入、分流、卡費、水位）只能放試算表或後端，畫面上的金額一律從後端讀。
+//     事故：年底資金分流提醒把實際金額寫死在 index.html、測試和 commit 訊息，推上公開的分支。
+{
+  const src = readFileSync(join(root, 'index.html'), 'utf8');
+  const hits = [...src.matchAll(/(?:NT)?\$\s?(\d{1,3}(?:,\d{3})+|\d{3,})(?!\d)/g)].map(m => m[0]);
+  if (hits.length) { failed++; console.log('✘ index.html 寫死金額（公開 repo 不能放實際金額，請改從後端／試算表讀）：' + hits.slice(0, 5).join('、')); }
+  else console.log('✔ index.html 沒有寫死的 $金額');
+}
 // 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
 //     用到它的邊框全部消失（事故：淺色模式下所有按鈕、輸入框的外框都不見）
 {
