@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.18-1200';
+const BACKEND_VERSION = '2026.12.18-1500';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
