@@ -228,6 +228,8 @@ function route_(method, args) {
     case 'allocDone': return setAllocDone_(args.y, args.m, args.done !== false);
     case 'allocItem': return setAllocItem_(args);
     case 'debtDone': return setDebtDone_(args.y, args.row);
+    case 'remindDone': return setRemindDone_(args);
+    case 'remindAmt': return setRemindAmt_(args);
     case 'prepaid': return getPrepaid_(args.y, args.m);
     case 'payPrepaid': return recordPrepaid_(args);
     case 'deleteLog': return deleteLog_(args.y, args.row);
@@ -743,7 +745,8 @@ function getDashboard_(todayS) {
       return { name: c.name, budget: c.budget, cash: c.cash, card: c.card, total: c.total, today: td, allowance: allow, todayLeft: allow - td,
                pace: pace_(c.name, c.total, c.budget, time.ratio), travel: !!c.travel };
     }),
-    prepaid: prepaid
+    prepaid: prepaid,
+    remind: safe_(function () { return getReminders_(todayS); }) || []
   };
 }
 
@@ -771,6 +774,66 @@ function setDebtDone_(y, row) {
   sh.getRange(row, 10).setValue(todayStr_());
   bumpVer_();
   return { ok: true, message: '已記錄補上，之後不再提醒' };
+}
+
+// ===== 6-0. App提醒（試算表「App提醒」表）=====
+// 使用者在試算表自己列提醒（例如收到一筆錢要怎麼分），今日頁依日期顯示、可打勾。
+// 金額只放試算表，不寫在程式裡（repo 公開）。
+// 欄位：A 日期｜B 段落｜C 步驟｜D 金額｜E 備註（可用公式）｜F App可改金額（填「是」）｜G 顯示起｜H 顯示到｜I 完成（App 寫入日期）
+// 顯示起空白＝日期前 7 天；顯示到空白＝日期後 14 天。1 月也讀去年的表（跨年的提醒）。
+// 不快取：使用者隨時會直接在試算表改；這張表只有 App 打勾寫 I 欄、改金額寫 D 欄（舊值寫在儲存格備註）。
+const REMIND_SHEET = 'App提醒';
+const REMIND_HEAD = ['日期', '段落', '步驟', '金額', '備註', 'App可改金額', '顯示起', '顯示到', '完成'];
+function remindDate_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, CONFIG.timezone, 'yyyy-MM-dd');
+  const m = String(v || '').trim().match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+}
+function getReminders_(todayS) {
+  const t = parseDate_(todayS), years = t.m === 1 ? [t.y - 1, t.y] : [t.y], out = [];
+  years.forEach(function (y) {
+    safe_(function () {
+      const s = ss_(y); if (!s) return;
+      const sh = s.getSheetByName(REMIND_SHEET); if (!sh) return;
+      const n = sh.getLastRow(); if (n < 2) return;
+      const rg = sh.getRange(2, 1, n - 1, 9), v = rg.getValues(), dv = rg.getDisplayValues();
+      v.forEach(function (r, i) {
+        const date = remindDate_(r[0]), text = String(r[2] || '').trim();
+        if (!date || !text) return;
+        const from = remindDate_(r[6]) || addDaysStr_(date, -7), to = remindDate_(r[7]) || addDaysStr_(date, 14);
+        if (todayS < from || todayS > to) return;
+        const raw = r[3], amt = raw === '' || raw === null ? NaN : Number(raw);
+        out.push({ y: y, row: i + 2, date: date, group: String(r[1] || '').trim(), text: text, amount: isFinite(amt) ? Math.round(amt) : null,
+                   note: String(dv[i][4] || '').trim(), edit: String(r[5] || '').trim() === '是' && !sh.getRange(i + 2, 4).getFormula(), done: remindDate_(r[8]) });
+      });
+    });
+  });
+  return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.y - b.y) || (a.row - b.row); });
+}
+function remindSheet_(y, row) {
+  const s = ss_(+y), sh = s && s.getSheetByName(REMIND_SHEET);
+  if (!sh) throw new Error('找不到「' + REMIND_SHEET + '」表');
+  row = +row;
+  if (!(row >= 2 && row <= sh.getLastRow() && row === Math.floor(row))) throw new Error('列號錯誤');
+  if (!String(sh.getRange(row, 3).getValue() || '').trim()) throw new Error('這一列沒有提醒');
+  return sh;
+}
+function setRemindDone_(a) {
+  const sh = remindSheet_(a.y, a.row), done = a.done !== false;
+  sh.getRange(+a.row, 9).setValue(done ? todayStr_() : '');
+  bumpVer_();
+  return { ok: true, message: done ? '已打勾' : '已取消打勾', remind: getReminders_(todayStr_()) };
+}
+function setRemindAmt_(a) {
+  const sh = remindSheet_(a.y, a.row), row = +a.row, c = sh.getRange(row, 4);
+  if (String(sh.getRange(row, 6).getValue() || '').trim() !== '是') throw new Error('這一列的金額不能在 App 改（F 欄要填「是」）');
+  if (c.getFormula()) throw new Error('這一列的金額是公式，請到試算表改');
+  const v = Math.round(Number(a.amount));
+  if (!(v > 0) || v >= 1e8) throw new Error('金額要大於 0');
+  const prev = c.getValue();
+  if (num_(prev) !== v) { c.setValue(v); c.setNote('App 改過金額（' + todayStr_() + '），原本是 ' + prev); }
+  bumpVer_();
+  return { ok: true, message: '已改成 $' + fmt_(v), remind: getReminders_(todayStr_()) };
 }
 
 // ===== 6-1. 發薪日分配 =====

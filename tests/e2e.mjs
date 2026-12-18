@@ -1437,6 +1437,76 @@ try {
     } finally { await ctx4.close(); }
   });
 
+  await step('資金提醒（App提醒表）：今日頁依日期分組、今天標「今天」；打勾寫回 I 欄、取消清空；改實際金額寫回 D 欄；公式列不能改；全部完成收起；表外日期不顯示', async () => {
+    // 假資料（金額是編的）：兩段、四個步驟，其中一列 D 是公式（不能在 App 改）
+    const sh = g.book(2026).sheet('App提醒');
+    g.get('REMIND_HEAD').forEach((h, i) => sh.set(1, i + 1, h));
+    sh.set(2, 1, '2026-12-18').set(2, 2, '甲收入入帳').set(2, 3, '留在日常戶').set(2, 4, 1100).set(2, 5, '假備註一');
+    sh.set(3, 1, '2026-12-18').set(3, 2, '甲收入入帳').set(3, 3, '轉到儲蓄').set(3, 4, 2200);
+    sh.set(4, 1, '2026-12-24').set(4, 2, '乙收入入帳').set(4, 3, '繳卡費').set(4, 4, 3300).set(4, 6, '是');
+    sh.put(5, 1, { v: '2026-12-24', f: '' }); sh.set(5, 2, '乙收入入帳').set(5, 3, '剩下的轉儲蓄').put(5, 4, { v: 4400, f: '=9999-D4' }); sh.set(5, 6, '是').set(5, 5, '合計說明');
+    sh.set(6, 1, '2027-03-01').set(6, 3, '太晚的提醒，不顯示').set(6, 4, 5500);
+    g.setNow('2026-12-18T10:00:00+08:00');
+    const c5 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await c5.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p5 = await c5.newPage(); await p5.route('**/*', handler); p5.on('dialog', d => d.accept());
+    p5.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+    try {
+      await p5.goto(BASE + '/index.html'); await p5.locator('#v-entry .submit').waitFor();
+      await p5.click('nav [data-view="today"]'); await p5.locator('#remindCard').waitFor();
+      const card = p5.locator('#remindCard');
+      let t = await card.innerText();
+      assert.match(t, /資金提醒/); assert.match(t, /0／4 完成/);
+      assert.match(t, /12\/18｜甲收入入帳\s*今天/); assert.match(t, /12\/24｜乙收入入帳\s*還沒到/);
+      assert.match(t, /留在日常戶\s*\$1,100/); assert.match(t, /假備註一/); assert.match(t, /剩下的轉儲蓄\s*\$4,400/); assert.match(t, /合計說明/);
+      assert.doesNotMatch(t, /太晚的提醒/);
+      assert.equal(await card.locator('[data-remindamt]').count(), 1, '只有 F 欄「是」且不是公式的那列能改金額');
+      const small = await p5.evaluate(() => [...document.querySelectorAll('#remindCard label, #remindCard button, #remindCard input.f')].filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent || b.className));
+      assert.deepEqual(small, [], '觸控區至少 44px');
+      // 打勾 → 寫回 I 欄、送出的請求正確
+      await card.locator('[data-remind="2026:2"]').check();
+      await p5.waitForFunction(() => /1／4 完成/.test(document.getElementById('remindCard').innerText));
+      assert.equal(sh.val(2, 9), '2026-12-18');
+      assert.deepEqual(calls.filter(c => c.method === 'remindDone').pop().args, { y: 2026, row: 2, done: true });
+      await card.locator('[data-remind="2026:3"]').check();
+      await p5.waitForFunction(() => /2／4 完成/.test(document.getElementById('remindCard').innerText));
+      assert.match(await card.innerText(), /12\/18｜甲收入入帳\s*✓ 完成/);
+      await card.screenshot({ path: join(OUT, '50-資金提醒.png') });
+      // 改實際金額 → 寫回 D 欄，舊值在備註
+      await p5.fill('[data-remindamt="2026:4"]', '3500'); await p5.locator('[data-remindamt="2026:4"]').dispatchEvent('change');
+      await p5.waitForFunction(() => /繳卡費\s*\$3,500/.test(document.getElementById('remindCard').innerText));
+      assert.equal(sh.val(4, 4), 3500); assert.match(sh.notes.get('4,4'), /原本是 3300/);
+      // 不合法金額：不送出
+      const nAmt = calls.filter(c => c.method === 'remindAmt').length;
+      await p5.fill('[data-remindamt="2026:4"]', 'abc'); await p5.locator('[data-remindamt="2026:4"]').dispatchEvent('change');
+      assert.equal(calls.filter(c => c.method === 'remindAmt').length, nAmt); assert.equal(await p5.inputValue('[data-remindamt="2026:4"]'), '3500');
+      // 重新整理：狀態來自試算表
+      await p5.reload(); await p5.locator('#v-entry .submit').waitFor();
+      await p5.click('nav [data-view="today"]'); await p5.locator('#remindCard').waitFor();
+      assert.match(await card.innerText(), /2／4 完成/);
+      // 取消打勾 → I 欄清空
+      await card.locator('[data-remind="2026:2"]').uncheck();
+      await p5.waitForFunction(() => /1／4 完成/.test(document.getElementById('remindCard').innerText));
+      assert.equal(sh.val(2, 9), '');
+      // 離線時打勾失敗：畫回原本狀態、試算表不變
+      offline = true;
+      await card.locator('[data-remind="2026:2"]').check();
+      await p5.waitForFunction(() => !document.querySelector('[data-remind="2026:2"]').checked && !document.querySelector('[data-remind="2026:2"]').disabled);
+      offline = false;
+      assert.equal(sh.val(2, 9), '');
+      // 全部勾完 → 收起成一行，可再查看
+      for (const r of [2, 4]) { await card.locator('[data-remind="2026:' + r + '"]').check(); await p5.waitForFunction(r => document.querySelector('[data-remind="2026:' + r + '"]') && !document.querySelector('[data-remind="2026:' + r + '"]').disabled, r); }
+      await card.locator('[data-remind="2026:5"]').click();   // 勾完最後一項卡片立刻收起，checkbox 會消失，所以用 click
+      await p5.waitForFunction(() => /資金提醒都完成了/.test(document.getElementById('remindCard').innerText));
+      await card.locator('[data-act="remindopen"]').click(); assert.match(await card.innerText(), /4／4 完成/);
+      await card.locator('[data-act="remindclose"]').click(); assert.match(await card.innerText(), /都完成了/);
+    } finally {
+      await c5.close();
+      g.book(2026).sheets.delete('App提醒');   // 不影響之後的步驟
+      g.setNow('2026-11-18T10:00:00+08:00');
+    }
+  });
+
   await step('沒有任何對外連線、console 沒有錯誤', async () => {
     assert.deepEqual(external, []);
     assert.deepEqual(consoleErrors, []);

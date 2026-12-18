@@ -1039,6 +1039,51 @@ function paydayHTML(p, d) {
     (p.done ? '<button class="tbtn" data-act="allocundo" style="margin-top:8px">全部取消</button>' + '<button class="tbtn" data-act="payclose" style="margin:8px 0 0 6px">收起</button>'
       : '<button class="submit" style="background:var(--green)" data-act="allocdone">全部標記完成（照預設金額）</button>') + '</div>';
 }
+// ---------- 資金提醒（試算表「App提醒」表）----------
+// 內容與金額都在試算表（repo 公開，這裡不放任何金額）；依日期與段落分組，打勾寫回試算表 I 欄，換裝置也看得到。
+function remindGroups(list) {
+  const out = [];
+  list.forEach(function (x) {
+    const last = out[out.length - 1];
+    if (last && last.date === x.date && last.group === x.group) last.items.push(x);
+    else out.push({ date: x.date, group: x.group, items: [x] });
+  });
+  return out;
+}
+function remindHTML(d) {
+  const list = d.remind || [];
+  if (!list.length) return '';
+  const T = d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0');
+  const doneN = list.filter(function (x) { return x.done; }).length;
+  if (doneN === list.length && !S.remindOpen) return '<div class="card okbg row" id="remindCard"><span class="ok" style="font-weight:700">✓ 資金提醒都完成了</span><button class="tbtn" data-act="remindopen">查看</button></div>';
+  let h = '<div class="card" id="remindCard" style="border:1px solid var(--amber)"><div class="row"><b style="font-size:16px">資金提醒</b><span class="sub" style="font-size:12px">' + doneN + '／' + list.length + ' 完成</span></div>' +
+    '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:2px">收到錢時照這個分。內容在試算表「App提醒」表，打勾會記在那張表。</div>';
+  remindGroups(list).forEach(function (g) {
+    const gd = g.items.every(function (x) { return x.done; }), due = g.date <= T;
+    const tag = gd ? '<span class="ok" style="font-size:12px;font-weight:700">✓ 完成</span>'
+      : g.date === T ? '<span class="tag over overbg">今天</span>'
+      : due ? '<span class="tag over overbg">該做了</span>' : '<span class="sub" style="font-size:12px">還沒到</span>';
+    h += '<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--chip)' + (!due && !gd ? ';opacity:.7' : '') + '">' +
+      '<div class="row"><b style="font-size:14px">' + md(g.date) + (g.group ? '｜' + esc(g.group) : '') + '</b>' + tag + '</div>';
+    g.items.forEach(function (x) {
+      const id = x.y + ':' + x.row;
+      h += '<label class="row" style="gap:10px;min-height:44px;font-size:13px;line-height:1.5;cursor:pointer">' +
+        '<input type="checkbox" data-remind="' + id + '"' + (x.done ? ' checked' : '') + ' style="width:22px;height:22px;flex-shrink:0;accent-color:var(--green)">' +
+        '<span style="flex:1;min-width:0' + (x.done ? ';text-decoration:line-through;color:var(--sub)' : '') + '">' + esc(x.text) + '</span>' +
+        (x.amount != null ? '<b style="font-variant-numeric:tabular-nums' + (x.amount < 0 ? ';color:var(--red)' : '') + '">' + money(x.amount) + '</b>' : '') + '</label>';
+      if (x.edit) h += '<div class="row" style="gap:8px;margin:2px 0 4px 32px"><span class="sub" style="font-size:12px;white-space:nowrap">實際金額</span>' +
+        '<input class="f" data-remindamt="' + id + '" inputmode="numeric" aria-label="' + esc(x.text) + '的實際金額" value="' + (x.amount != null ? x.amount : '') + '" style="flex:1;min-width:0;text-align:right"></div>';
+      if (x.note) h += '<div class="sub" style="font-size:12px;line-height:1.6;margin-left:32px">' + esc(x.note) + '</div>';
+    });
+    h += '</div>';
+  });
+  if (doneN === list.length) h += '<button class="tbtn" data-act="remindclose" style="margin-top:8px">收起</button>';
+  return h + '</div>';
+}
+function remindCall(method, args) {
+  call(method, args).then(function (r) { S.dash.remind = r.remind; toast(r.message); clearCaches(); renderToday(); })
+    .catch(function (e) { renderToday(); err(e); });   // 失敗就畫回原本的狀態
+}
 // 待歸還的調用：現在歸還（可改金額＝部分歸還）、延後到某個月、不歸還（當作花掉）
 function openRepay(bw, after) {
   const now = todayYM(), opts = []; for (let k = 1; k <= 6; k++) { const t = ymAdd(now, k); opts.push(t.y + '-' + String(t.m).padStart(2, '0')); }
@@ -1081,6 +1126,7 @@ function renderToday() {
     '<div style="display:flex;gap:6px">' + themeBtn(44) + '<button class="iconbtn" data-act="refresh" aria-label="重新整理"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>' +
     (d.check ? '<span class="tag ' + (d.check.indexOf('✅') === 0 ? 'ok okbg' : 'over overbg') + '">' + esc(d.check.indexOf('✅') === 0 ? '驗算通過' : '驗算待處理') + '</span>' : '') + '</div>';
   if (d.payday) h += paydayHTML(d.payday, d);
+  h += remindHTML(d);
   // 經文：平常一行，點一下展開全文（今日最常看的數字放上面）
   h += '<button class="verse' + (S.verseOpen ? ' open' : '') + '" data-act="verse" aria-expanded="' + (S.verseOpen ? 'true' : 'false') + '" aria-label="今日經文">' + ICON.book +
     '<span class="t">' + (d.verse.tithe ? '<b class="ok">' + esc(d.verse.tithe) + '</b>' + (S.verseOpen ? '<br>' : '｜') : '') + '「' + esc(d.verse.text) + '」' +
@@ -1137,6 +1183,17 @@ function renderToday() {
   h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="font-size:14px;color:var(--ink)">⚙ 設定</button><div class="sub" style="font-size:12px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';
   el.innerHTML = h;
 }
+// 資金提醒：打勾、改實際金額（寫回試算表「App提醒」表）
+$('v-today').addEventListener('change', function (e) {
+  const cb = e.target.closest('[data-remind]');
+  if (cb) { const k = cb.dataset.remind.split(':'); cb.disabled = true; return remindCall('remindDone', { y: +k[0], row: +k[1], done: cb.checked }); }
+  const am = e.target.closest('[data-remindamt]');
+  if (am) {
+    const k = am.dataset.remindamt.split(':'), v = Math.round(evalExpr(am.value));
+    if (!(v > 0)) { toast('金額要大於 0'); return renderToday(); }
+    am.disabled = true; remindCall('remindAmt', { y: +k[0], row: +k[1], amount: v });
+  }
+});
 $('v-today').addEventListener('click', function (e) {
   if (e.target.closest('[data-act="cfg"]')) { S.cfgEdit = false; return openSettings(); }
   if (e.target.closest('[data-act="verse"]')) { S.verseOpen = !S.verseOpen; return renderToday(); }
@@ -1148,6 +1205,8 @@ $('v-today').addEventListener('click', function (e) {
   const pr = e.target.closest('[data-act="payrepay"]');
   if (pr) return openRepay({ id: pr.dataset.id, amount: +pr.dataset.amt, name: pr.dataset.name.replace(/^歸還調用：/, '') }, function () { loadToday(true); });
   if (e.target.closest('[data-act="payopen"]')) { S.payOpen = true; return renderToday(); }
+  if (e.target.closest('[data-act="remindopen"]')) { S.remindOpen = true; return renderToday(); }
+  if (e.target.closest('[data-act="remindclose"]')) { S.remindOpen = false; return renderToday(); }
   if (e.target.closest('[data-act="payclose"]')) { S.payOpen = false; return renderToday(); }
   const pb = e.target.closest('[data-act="paybill"]'); if (pb) return openBill(ymAdd({ y: S.dash.y, m: +pb.dataset.m }, 0));
   const pd = e.target.closest('[data-act="paydone"],[data-act="payundo"]');
