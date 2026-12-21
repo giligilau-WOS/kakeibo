@@ -3131,14 +3131,16 @@
       h += line('平衡金回補當月赤字', x => x.net < 0 ? -x.net : 0, { warn: true, src: '對照總表「永豐回補日常戶」' });
       h += line('轉入 009816', x => -(x.toEtf || 0), { hideZero: true, neg: true, src: '2027 照試算表元大；其餘依選項與一次投入' });
       h += line('看板外存款買 009816', x => x.extEtf, { hideZero: true, src: '只加市值，不動日常' });
-      h += line('退稅／賣車款留在日常', x => x.lumpCash, { hideZero: true });
+      h += line('退稅／賣車款補完備用金後留在日常', x => x.lumpCash, { hideZero: true, src: '入帳的錢扣掉補備用金的部分' });
       h += line('郵局超過目標的部分補日常', x => x.postDraw || 0, { hideZero: true, src: '永豐用完時' });
       h += line('賣 009816 補日常', x => x.etfSell || 0, { hideZero: true, src: '備用金用完還不夠時' });
 
       // 緊急預備金：存入、動用與水位放在一起，看得出每個月的水位怎麼變來的
       h += grp(`永豐緊急備用金（第一層，目標 ${fmt(D.efTarget)}${p.efMerge ? '，做法 B 扣掉郵局優存' : ''}）`);
       h += line('年終存入', x => x.lock, { hideZero: true, src: '總表「緊急備用金定存鎖入」' });
-      h += line('退稅／賣車款補進', x => x.lumpEF, { hideZero: true });
+      { // 只補到目標：寫出這次入帳共多少、其餘去哪裡（事故：使用者以為退稅只算到 5 萬多）
+        const u = r.lumpUse, rest = u ? [u.toLoan > 0.5 && `提前還本 ${fmt(u.toLoan)}`, u.toEtf > 0.5 && `買 009816 ${fmt(u.toEtf)}`, u.toCash > 0.5 && `留在日常 ${fmt(u.toCash)}`].filter(Boolean).join('、') : '';
+        h += line('退稅／賣車款補備用金（補到目標為止）', x => x.lumpEF, { hideZero: true, src: r.lump.total > 0 ? `這次入帳共 ${fmt(r.lump.total)}${rest ? '，其餘' + rest : ''}` : '' }); }
       h += line('多的錢補入', x => x.extraEF || 0, { hideZero: true, src: '2028 起依選項' });
       const prevEf = x => x.i > 0 ? r.rows[x.i - 1].ef : 0;
       h += line('動用補日常', x => -x.draw, { hideZero: true, neg: true, src: '日常平衡金不夠時' });

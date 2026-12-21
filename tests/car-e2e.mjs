@@ -124,7 +124,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const n = v => v === '—' || v === '' ? 0 : Number(v.replace(/[,%]/g, ''));
       const head = rows.findIndex(x => /^永豐緊急備用金（第一層/.test(x[0]));
       const get = name => rows.slice(head).find(x => x[0].startsWith(name));
-      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補進', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
+      const lv = get('月底水位'), flows = ['年終存入', '退稅／賣車款補備用金', '多的錢補入', '動用補日常'].map(get).filter(Boolean);
       let ok = head >= 0 && !!lv && !!get('達成率');
       const ef = state.lastR.rows.filter(x => x.y === 2027);
       for (let m = 0; m < 12 && ok; m++) {
@@ -136,6 +136,20 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       return { ok, dup };
     });
     expect(t.ok && t.dup === 0, '逐月明細：緊急預備金獨立一區、月底水位＝上月＋本月進出、舊的三列沒有重複');
+    { // 退稅補備用金那一列：寫出這次入帳共多少、其餘去哪裡，各部分加起來＝入帳總額
+      const chk = [];
+      for (const d of ['cash', 'paydown', 'etf']) {
+        chk.push(await r.pg.evaluate(d => {
+          document.querySelector(`#dest [data-v="${d}"]`).click();
+          const tr = [...document.querySelectorAll('#detailTable tr')].find(x => x.cells[0] && x.cells[0].textContent.startsWith('退稅／賣車款補備用金（補到目標為止）'));
+          const u = state.lastR.lumpUse, tot = state.lastR.lump.total, note = tr ? tr.cells[0].textContent : '';
+          const nums = [...note.matchAll(/(提前還本|買 009816|留在日常) ([\d,]+)/g)].reduce((s, m) => s + Number(m[2].replace(/,/g, '')), 0);
+          return { d, has: !!tr, total: note.includes(`這次入帳共 ${fmt(tot)}`), sum: Math.round(u.toEF + nums) === Math.round(tot), toEF: u.toEF };
+        }, d));
+      }
+      await r.pg.evaluate(() => document.querySelector('#dest [data-v="cash"]').click());
+      expect(chk.every(x => x.has && x.total && x.sum && x.toEF > 0), '逐月明細：退稅補備用金那列寫出入帳總額與其餘去向（留現金／提前還本／買 009816），補備用金＋其餘＝總額' + (chk.every(x => x.has && x.total && x.sum) ? '' : JSON.stringify(chk)));
+    }
     const lbl = async on => { await r.pg.evaluate(v => { const m = document.getElementById('incMode'); m.value = 's2'; const c = document.getElementById('meritRetro'); c.checked = v; c.dispatchEvent(new Event('change')); m.dispatchEvent(new Event('change')); }, on); await r.pg.waitForTimeout(150); return r.pg.evaluate(() => [...document.querySelectorAll('#detailTable tr')].map(tr => tr.cells[0].textContent).find(t => t.startsWith('4% 補發')) || ''); };
     const off = await lbl(false), on = await lbl(true);
     await r.pg.evaluate(() => { const c = document.getElementById('meritRetro'); c.checked = false; c.dispatchEvent(new Event('change')); const m = document.getElementById('incMode'); m.value = 's1'; m.dispatchEvent(new Event('change')); });
