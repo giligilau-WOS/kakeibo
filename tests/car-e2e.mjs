@@ -987,7 +987,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const hiddenTop = !(await vis('#incBadge')) && !(await vis('#scnBar')) && !(await vis('#srcBar'));
     expect(first.pill && first.head && first.kpi && first.scroll === 390, '手機首屏：燈號、一句話結論、3 個數字都在第一個畫面內，不橫向捲動');
     expect(hiddenTop && /收入：保守/.test(first.sum) && /核對/.test(first.sum), '手機頂端：收入、核對、情境、資料來源收成一行摘要（寫出收入與核對結果）');
-    expect(first.folds.length === 5 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、資產累積、壓力表、怎麼省預設收起');
+    expect(first.folds.length === 7 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、交車月、頭期、資產累積、壓力表、怎麼省預設收起');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
     const opened = (await vis('#incBadge')) && (await vis('#scnBar')) && (await vis('#srcBar')) && await m.pg.evaluate(() => document.getElementById('topToggle').getAttribute('aria-expanded') === 'true');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
@@ -1033,6 +1033,84 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const desk = await d.pg.evaluate(() => ({ folds: [...document.querySelectorAll('details.fold')].map(x => x.open), top: getComputedStyle(document.querySelector('.top-sum-wrap')).display, inc: document.getElementById('incBadge').getBoundingClientRect().height > 0 }));
     expect(desk.folds.every(Boolean) && desk.top === 'none' && desk.inc, '桌機：卡片預設展開、頂端照舊全部顯示（沒有手機摘要列）');
     await d.pg.context().close();
+  }
+  { // 第 4 批：決策輔助（自動挑車、幾月交車最穩、頭期付多少、情境差在哪裡）
+    r = await page(b, { handler: ok(PROFILE) });
+    const pg = r.pg;
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(400);
+    const dec = await pg.evaluate(() => {
+      const out = {}, tw0 = D.tw, R = { green: 2, amber: 1, red: 0 };
+      // 1) 自動挑車：只比 J Space；先排除紅燈再比淨值，最穩＝月剩最多；全部紅燈時給月剩最接近的；文字和計算一致
+      const pickCheck = () => {
+        const p = read(), rows = CARS.filter(c => c.id !== 'YETI').map(c => { const h = health(p, c.id); return { id: c.id, level: h.level, spare: h.spare, net: h.r.netEnd }; });
+        const ok = rows.filter(x => x.level !== 'red'), cp = carPick(p);
+        const best = ok.length ? ok.reduce((a, b) => b.net > a.net ? b : a) : null, stable = (ok.length ? ok : rows).reduce((a, b) => b.spare > a.spare ? b : a);
+        renderDecide(); const t = document.getElementById('cPick').textContent;
+        return { allRed: !ok.length, same: cp.allRed === !ok.length && (best ? cp.best.id === best.id : cp.best === null) && cp.stable.id === stable.id && cp.rows.every(x => x.id !== 'YETI'),
+          txt: (ok.length ? t.includes(`最划算 ${best.id}`) : /沒有一台 J Space 買得起/.test(t) && t.includes(`差最少的是 ${stable.id}`)) && /對照：續開大白/.test(t) };
+      };
+      out.pickRed = pickCheck();
+      // 假資料暫時調低房貸預留，找一個「有的車型買得起、有的不行」的情況
+      for (let d = 5000; d <= 60000; d += 2500) { D.tw = tw0 - d; const lv = CARS.filter(c => c.id !== 'YETI').map(c => health(read(), c.id).level); if (lv.includes('red') && lv.some(x => x !== 'red')) break; }
+      render(); out.pickOk = pickCheck(); D.tw = tw0; render();
+      // 2) 幾月交車最穩：6 列各自等於改交車月後的 health；★ 在燈號最好→最吃緊最多→月剩最多的那一列
+      { // 排序規則先看燈號（假資料裡不同交車月燈號都一樣，直接構造）：2 月黃燈但最吃緊少、5 月紅燈但最吃緊多 → 要選 2 月
+        const real = health, fake = sm => ({ level: sm === 2 ? 'amber' : 'red', spare: 0, r: { minBal: sm === 5 ? 90000 : sm === 2 ? -5000 : -10000, firstDraw: null, rows: [] } });
+        health = (q, c, o) => fake(Object.assign({}, q, o || {}).startMonth);
+        try { out.monthMix = monthPick(read(), state.car).best.sm === 2; } finally { health = real; } }
+      const p = read(), car = state.car;
+      document.getElementById('foldMonth').open = true; renderDecide();
+      const mrows = [...document.querySelectorAll('#monthTable tr[data-sm]')];
+      const hs = [1, 2, 3, 4, 5, 6].map(sm => health(Object.assign({}, p, { startMonth: sm }), car));
+      const bi = hs.reduce((bi, h, i) => (R[h.level] - R[hs[bi].level] || h.r.minBal - hs[bi].r.minBal || h.spare - hs[bi].spare) > 0 ? i : bi, 0);
+      out.month = mrows.length === 6 && mrows.every((tr, i) => tr.innerText.includes(fmt(hs[i].spare)) && tr.innerText.includes(fmt(hs[i].r.minBal)) && tr.classList.contains('best') === (i === bi))
+        && document.getElementById('monthNote').textContent.includes(`${bi + 1} 月`);
+      D.tw = tw0; render();
+      // 3) 頭期：每 5 萬一列到全額；看板外存款只減貸款（燈號只會越來越好），淨值扣掉頭期；家用現金交車月從日常平衡金扣；門檻＝第一列達到的頭期
+      // 找一個「不付頭期是紅燈、付了會變黃燈或綠燈」的情況
+      for (let d = 2000; d <= 60000; d += 1000) { D.tw = tw0 - d; const lv = downPick(read(), car).rows.map(x => x.ext.level); if (lv[0] === 'red' && lv.at(-1) !== 'red') break; }
+      render();
+      const q = read(), dp = downPick(q, car), need = health(q, car).r.principal0;
+      out.downSteps = dp.rows.length === Math.ceil(need / 50000) + 1 && dp.rows.at(-1).d === need && dp.rows.every((x, i) => i === dp.rows.length - 1 || x.d === i * 50000);
+      out.downExt = dp.rows.every(x => { const h = health(q, car, { loanOverride: need - x.d }); return h.level === x.ext.level && Math.abs(x.ext.net - (h.r.netEnd - x.d)) < 0.5; })
+        && dp.rows.every((x, i) => !i || R[x.ext.level] >= R[dp.rows[i - 1].ext.level]);
+      out.downCash = dp.rows.every(x => { const h = health(q, car, { loanOverride: need - x.d, downCash: x.d }); return h.level === x.cash.level && Math.abs(x.cash.net - h.r.netEnd) < 0.5; });
+      { const x0 = simulate(Object.assign({}, q, { loanOverride: need - 100000 }), car), x1 = simulate(Object.assign({}, q, { loanOverride: need - 100000, downCash: 100000 }), car), s0 = q.startMonth - 1;
+        // 只在交車月扣一次 10 萬。「多的錢買 009816」會先算到要付頭期而少買，所以比「日常平衡金＋已轉去買 ETF／補備用金的錢－動用」：到交車月剛好差 10 萬
+        const liq = (x, k) => x.rows.slice(0, k + 1).reduce((t, z) => t + (z.toEtf || 0) + (z.extraEF || 0) - z.draw - (z.postDraw || 0) - (z.etfSell || 0), 0) + x.rows[k].bal;
+        out.cashFlow = x1.rows[s0].downPaid === 100000 && x1.rows.every((z, i) => (i === s0) === (z.downPaid > 0))
+          && x1.rows.slice(0, s0).every((z, i) => Math.abs(liq(x1, i) - liq(x0, i)) < 0.5) && Math.abs(liq(x0, s0) - liq(x1, s0) - 100000) < 0.5;
+        let b = 0; out.cashLedger = x1.rows.every(z => { b += z.net - z.lock + z.lumpCash + z.draw + (z.postDraw || 0) + (z.etfSell || 0) - z.penalty - (z.toEtf || 0) - (z.extraEF || 0) - (z.downPaid || 0); return Math.abs(b - z.bal) < 0.5; }); }
+      const firstAt = (k, lv) => { const x = dp.rows.find(r => R[r[k].level] >= R[lv]); return x ? x.d : null; };
+      out.thresh = ['ext', 'cash'].every(k => dp[k].amber === firstAt(k, 'amber') && dp[k].green === firstAt(k, 'green')) && dp.ext.amber > 0 && dp.rows[0].ext.level === 'red'
+        && document.getElementById('downNote') && true;
+      document.getElementById('foldDown').open = true; renderDecide();
+      out.downTable = document.querySelectorAll('#downTable tr[data-d]').length === dp.rows.length && document.getElementById('downNote').textContent.includes('看板外的存款');
+      D.tw = tw0; render();
+      return out;
+    });
+    expect(dec.pickRed.same && dec.pickRed.txt && dec.pickRed.allRed, '自動挑車（全部紅燈）：寫「沒有一台 J Space 買得起」、差最少的車型，並附續開大白對照');
+    expect(dec.pickOk.same && dec.pickOk.txt && !dec.pickOk.allRed, '自動挑車：只比 J Space，先排除紅燈再比淨值（最划算），最穩＝月剩最多');
+    expect(dec.month && dec.monthMix, '幾月交車最穩：1～6 月各自重算，★ 標在燈號最好、再比最吃緊與月剩的那個月，說明寫出原因');
+    expect(dec.downSteps && dec.downExt && dec.downCash && dec.thresh && dec.downTable, '頭期：每 5 萬一列到全額；看板外存款燈號只會越來越好、淨值扣掉頭期；家用現金交車月從日常平衡金扣；黃燈／綠燈門檻正確');
+    expect(dec.cashFlow && dec.cashLedger, '頭期從家用現金付：只在交車月扣一次，日常平衡金逐月累加照樣對得上');
+    // 收合時不算（手機預設收起），展開才算
+    const lazy = await page(b, { handler: ok(PROFILE), w: 390 });
+    const lz = await lazy.pg.evaluate(async () => { const before = document.getElementById('monthTable').innerHTML === ''; document.querySelector('#foldMonth > summary').click(); await new Promise(r => setTimeout(r, 50));
+      const r = document.getElementById('monthTable').getBoundingClientRect(), wrap = document.querySelector('#monthTable').closest('.tbl');
+      return { before, after: document.querySelectorAll('#monthTable tr[data-sm]').length === 6, fit: wrap.scrollWidth <= wrap.clientWidth + 1, page: document.documentElement.scrollWidth }; });
+    expect(lz.before && lz.after && lz.fit && lz.page === 390, '決策輔助（手機）：收起時不算，點開才算；表格不用橫向滑');
+    await lazy.pg.context().close();
+    // 4) 情境比較「差在哪裡」：和目前設定相同就說相同；改了的欄位都列出來
+    const df = await pg.evaluate(() => {
+      const cur = captureScenario(), a = scnDiff(Object.assign({}, cur), cur);
+      const s = Object.assign({}, cur, { car: cur.car === 'CQ335' ? 'CQ373' : 'CQ335', regular: cur.regular - 2000, dest: cur.dest === 'paydown' ? 'cash' : 'paydown', efMerge: !cur.efMerge, startMonth: cur.startMonth === 6 ? 5 : 6 });
+      const b = scnDiff(s, cur);
+      return { same: a.length === 0, n: b.length, car: b.some(x => x.startsWith('車型 ')), reg: b.includes('固定生活費 −2,000'), dest: b.some(x => /留現金|提前還本/.test(x)), ef: b.some(x => /做法 B/.test(x)), sm: b.some(x => /^交車 \d 月$/.test(x)) };
+    });
+    expect(df.same && df.n === 5 && df.car && df.reg && df.dest && df.ef && df.sm, '情境比較「差在哪裡」：相同時沒有差異；改了車型、生活費、去向、做法、交車月都列出來（金額帶正負）');
+    expect(!r.errs.length && !lazy.errs.length, '第 4 批：沒有錯誤');
+    await pg.context().close();
   }
   { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
     let store = [], seq = 0;
