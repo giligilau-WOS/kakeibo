@@ -597,6 +597,42 @@
     .hkpi .k { font-size: 12.5px; font-weight: 700; color: var(--sub); }
     .hkpi .v { font-size: 28px; font-weight: 900; line-height: 1.15; letter-spacing: -0.02em; }
     .hkpi .s { font-size: 12px; color: var(--muted); }
+    /* 結論頁的 3 個數字：手機上也並排，第一個畫面就看得到 */
+    #cKpi { margin-bottom: 14px; }
+    /* 可收合的卡片：桌機預設展開、手機預設收起（init 依螢幕寬度設定） */
+    details.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary::after { content: '展開 ▾'; flex-shrink: 0; font-size: 12.5px; font-weight: 800; color: var(--main-ink); }
+    details.fold[open] > summary::after { content: '收合 ▴'; }
+    details.fold > summary h2 { margin: 0; }
+    details.fold[open] > summary { margin-bottom: 12px; }
+    .fold-cmp { margin-top: 6px; }
+    .fold-cmp > summary { font-size: 14px; font-weight: 800; color: var(--sub); padding: 8px 0; border-top: 1px solid var(--hair); }
+    .fold-cmp:not([open]) { margin-bottom: 8px; }
+    .top-sum-wrap { display: none; }
+    @media (max-width: 560px) {
+      .top-sum-wrap { display: block; padding-top: 0; padding-bottom: 8px; }
+      .top-toggle {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        width: 100%; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+        padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line);
+        background: var(--surface); color: var(--ink);
+      }
+      .top-toggle .t-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
+      .top-toggle .t-sum .bad { color: var(--red-ink); font-weight: 800; }
+      .top-toggle .t-act { flex-shrink: 0; font-weight: 800; color: var(--main-ink); }
+      /* 收起時：頁首按鈕、情境列、資料來源列都藏起來；資料讀取有問題（warn／bad）時照樣顯示 */
+      body:not(.top-open) .site-header .header-actions,
+      body:not(.top-open) .site-header .sub-meta,
+      body:not(.top-open) #scnBar,
+      body:not(.top-open) #srcBar:not(.warn):not(.bad) { display: none !important; }
+      #cKpi { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 8px; padding: 12px 0; }
+      #cKpi .hkpi { border-bottom: 0 !important; padding-bottom: 0 !important; padding-right: 6px; }
+      #cKpi .hkpi:not(:last-child) { border-right: 1px solid var(--hair) !important; }
+      #cKpi .hkpi .v { font-size: 18px; }
+      #cKpi .hkpi .k { font-size: 11.5px; }
+      #cKpi .hkpi .s { font-size: 11px; }
+    }
     .v.pos { color: var(--green); }
     .v.neg { color: var(--red); }
 
@@ -1153,6 +1189,11 @@
     </div>
   </header>
 
+  <!-- 手機：收入、核對、主題、進階設定、情境、資料來源收成一行，點了才展開 -->
+  <div class="container top-sum-wrap">
+    <button type="button" class="top-toggle" id="topToggle" aria-expanded="false"><span class="t-sum" id="topSum"></span><span class="t-act" id="topAct">設定 ▾</span></button>
+  </div>
+
   <div class="container scn-bar" id="scnBar" hidden>
     <label class="scn-pick"><span>📁 情境</span><select id="scnSel" aria-label="已儲存的情境"></select></label>
     <span id="scnState" class="scn-state"></span>
@@ -1255,8 +1296,11 @@
           <span id="cPill" class="status-badge">計算中…</span>
           <h2 id="cHead" class="hero-headline"></h2>
         </div>
+        <div class="hero-kpis" id="cKpi"></div>
         <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden>⚠️ 大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
-        <div class="cmp-grid" id="cCompare"></div>
+        <details class="fold fold-cmp" id="foldCmp"><summary><span>兩種花法的比較（照現在／照調整後）</span></summary>
+          <div class="cmp-grid" id="cCompare"></div>
+        </details>
         <div class="hero-actions">
           <button type="button" id="cReportBtn" class="btn primary">📄 產生決策報告</button>
           <button type="button" id="cNegoBtn" class="btn emerald">🤝 談價小卡</button>
@@ -1266,32 +1310,36 @@
 
       <!-- 情境比較放在結論下面：手機上先看到結論 -->
       <section class="card" id="scnCard" hidden>
-        <h2>已儲存的情境比較</h2>
+        <details class="fold"><summary><h2>已儲存的情境比較</h2></summary>
         <p class="lead">每一組都用目前的薪資、報價與試算表重算；按「套用」就把整個看板切到那一組。</p>
         <div class="tbl"><table id="scnTable"></table></div>
+        </details>
       </section>
 
       <!-- 資產累積：多的錢盡快買 009816，和「多的錢都留現金」比較 -->
       <section class="card" id="accCard">
-        <h2>資產累積：多的錢買 009816</h2>
+        <details class="fold"><summary><h2>資產累積：多的錢買 009816</h2></summary>
         <p class="lead" id="accLead"></p>
         <div id="accNote"></div>
         <div class="tbl"><table class="detail" id="accTable"></table></div>
         <p class="lead" style="margin:8px 0 0;font-size:12px">買入含 2027 年試算表原訂的元大存入與一次投入；年底市值是 009816（0050 另計）。</p>
+        </details>
       </section>
 
       <section class="card">
-        <h2>如果情況變差，還撐得住嗎？</h2>
+        <details class="fold"><summary><h2>如果情況變差，還撐得住嗎？</h2></summary>
         <p class="lead">都用「調整後的花法」，每一欄只改一個條件。</p>
         <div class="tbl"><table class="detail" id="cStress"></table></div>
         <p class="lead" id="cStressNote" style="font-size:12.5px;margin:10px 0 0"></p>
+        </details>
       </section>
 
       <section class="card">
-        <h2>生活費要怎麼省</h2>
+        <details class="fold"><summary><h2>生活費要怎麼省</h2></summary>
         <p class="lead" id="cSaveLead"></p>
         <div class="tbl"><table class="detail" id="cSave"></table></div>
         <p class="lead" id="cSaveNote" style="font-size:12.5px;margin:10px 0 0"></p>
+        </details>
       </section>
     </div>
 
@@ -2242,6 +2290,12 @@
       } finally { applyScenarioDom(cur); }
     }
     const scnCur = () => presets.find(x => x.id === scnId) || null;
+    // 手機頂端的一行摘要：收入｜核對｜情境（帳目核對有不符時用紅字）
+    function renderTopSum() {
+      const inc = $('incBadge').textContent.replace(/^💼\s*/, ''), vf = $('verifyBadge'), bad = vf.classList.contains('bad');
+      const sel = $('scnSel'), scn = sel && sel.value ? sel.options[sel.selectedIndex].textContent : '';
+      $('topSum').innerHTML = `${esc(inc)}｜<span class="${bad ? 'bad' : ''}">${esc(vf.textContent.replace(/^[✅❌]\s*帳目/, ''))}</span>${scn ? '｜📁 ' + esc(scn) + ($('scnState').textContent ? '（已修改）' : '') : ''}`;
+    }
     function renderScnBar() {
       $('scnBar').hidden = false;
       const cur = scnCur(), dirty = !!cur && JSON.stringify(captureScenario()) !== scnBase;
@@ -2251,6 +2305,7 @@
       $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
       $('scnSave').disabled = !!cur && !dirty;
       $('scnSaveAs').hidden = !cur; $('scnDel').hidden = !cur;
+      renderTopSum();
     }
     function renderScnCompare() {
       $('scnCard').hidden = !presets.length;
@@ -3389,6 +3444,7 @@
       const bad = out.filter(x => x.level === 'bad').length, warn = out.filter(x => x.level === 'warn').length;
       const bg = $('verifyBadge');
       bg.className = 'pill-btn ' + (bad ? 'bad' : warn ? 'warn' : 'ok');
+      queueMicrotask(renderTopSum);
       bg.textContent = bad ? `❌ 帳目核對 ${bad} 項不符` : `✅ 帳目核對 ${out.length - bad - warn}/${out.length} 通過` + (warn ? `（${warn} 提醒）` : '');
 
       $('vfSum').innerHTML = `<span class="status-badge ${bad ? 'red' : warn ? 'amber' : 'green'}" style="font-size:12.5px;padding:4px 12px">${bad ? `${bad} 項不符` : warn ? `${warn} 項提醒` : '全部通過'}</span> <span style="font-size:12px;color:var(--muted);margin-left:8px">${out.length - bad - warn}／${out.length} 項通過｜${new Date().toLocaleString('zh-TW', { hour12: false })}</span>`;
@@ -3520,6 +3576,16 @@
         cls = 'red'; pill = LV.red;
         head = `買 ${car.id}：生活費降到下限也不夠，建議改選較便宜的車型。`;
       }
+      // 首屏 3 個數字：和橫幅同一條路（照現在就綠燈→照現在；要付頭期→調整後的花法＋頭期；其他→調整後的花法）
+      { let kh = A.h, kdown = A.down, note = '照調整後的花法';
+        if (!yeti && N.down === 0 && N.h.level === 'green') { kh = N.h; kdown = 0; note = '照現在的花法'; }
+        else if (!yeti && A.down > 0) { kh = health(bp.plan, carId, { loanOverride: A.need - A.down }); note = `調整後的花法＋頭期 ${wan(A.down)}`; }
+        const kr = kh.r, tight = kr.rows[kr.minBalIdx];
+        const kpi = (k, v, sub, c) => `<div class="hkpi"><span class="k">${k}</span><span class="v num ${c || ''}">${v}</span><span class="s">${sub}</span></div>`;
+        $('cKpi').innerHTML =
+          kpi('每月剩多少', (kh.spare >= 0 ? '' : '缺 ') + fmt(Math.abs(kh.spare)), `最差的 ${kh.worstYear} 年｜${note}`, kh.spare < 1000 ? 'neg' : kh.spare >= 2000 ? 'pos' : '') +
+          kpi('要付頭期', yeti ? '不用貸款' : kdown == null ? '再多也不夠' : kdown === 0 ? '不用' : wan(kdown), yeti ? '續開大白' : kdown == null ? '建議換便宜車型' : kdown === 0 ? '可以全額貸款' : '看板外的存款', kdown == null ? 'neg' : '') +
+          kpi('最吃緊時還剩', fmt(kr.minBal), `${ym(tight)}・日常平衡金＋永豐`, kr.minBal < 0 ? 'neg' : ''); }
       $('cBanner').className = 'hero-banner ' + cls;
       $('cPill').className = 'status-badge ' + cls;
       $('cPill').textContent = pill;
@@ -4184,6 +4250,17 @@
         try { localStorage.setItem('jspaceTheme', next); } catch (e) {}
         render();
       });
+
+      // 手機：頂端設定收合／展開
+      $('topToggle').addEventListener('click', () => {
+        const open = !document.body.classList.contains('top-open');
+        document.body.classList.toggle('top-open', open);
+        $('topToggle').setAttribute('aria-expanded', String(open));
+        $('topAct').textContent = open ? '收合 ▴' : '設定 ▾';
+      });
+      // 可收合的卡片：桌機預設展開，手機預設收起（第一個畫面先看到結論）
+      { let mob = false; try { mob = matchMedia('(max-width: 560px)').matches; } catch (e) {}
+        document.querySelectorAll('details.fold').forEach(d => { d.open = !mob; }); }
 
       // 手機：調整列收合／展開
       $('ctrlToggle').addEventListener('click', () => {

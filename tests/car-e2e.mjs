@@ -967,6 +967,66 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(!r.errs.length && !pr.errs.length, '第 2 批 B／C：沒有錯誤');
     await r.pg.context().close(); await pr.pg.context().close();
   }
+  { // 第 3 批：手機首屏（390 寬直接載入）：頂端收成一行、結論＋3 個數字在第一個畫面、卡片預設收起；桌機全部展開
+    const m = await page(b, { handler: ok(PROFILE), w: 390 });
+    await m.pg.setViewportSize({ width: 390, height: 844 }); await m.pg.waitForTimeout(300);
+    const vis = sel => m.pg.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, sel);
+    const first = await m.pg.evaluate(() => {
+      const inView = id => { const r = document.getElementById(id).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; };
+      const k = [...document.querySelectorAll('#cKpi .hkpi')];
+      return { pill: inView('cPill'), head: inView('cHead'), kpi: inView('cKpi') && k.length === 3, sum: document.getElementById('topSum').textContent,
+        folds: [...document.querySelectorAll('details.fold')].map(d => d.open), scroll: document.documentElement.scrollWidth };
+    });
+    const hiddenTop = !(await vis('#incBadge')) && !(await vis('#scnBar')) && !(await vis('#srcBar'));
+    expect(first.pill && first.head && first.kpi && first.scroll === 390, '手機首屏：燈號、一句話結論、3 個數字都在第一個畫面內，不橫向捲動');
+    expect(hiddenTop && /收入：保守/.test(first.sum) && /核對/.test(first.sum), '手機頂端：收入、核對、情境、資料來源收成一行摘要（寫出收入與核對結果）');
+    expect(first.folds.length === 5 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、資產累積、壓力表、怎麼省預設收起');
+    await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
+    const opened = (await vis('#incBadge')) && (await vis('#scnBar')) && (await vis('#srcBar')) && await m.pg.evaluate(() => document.getElementById('topToggle').getAttribute('aria-expanded') === 'true');
+    await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
+    const closed = !(await vis('#incBadge'));
+    expect(opened && closed, '手機頂端：點摘要展開收入、核對、情境、資料來源，再點收起');
+    // 資料讀取有問題時（warn／bad），收起狀態也要看得到資料來源列
+    const warnShown = await m.pg.evaluate(() => { const s = document.getElementById('srcBar'), old = s.className; s.classList.add('warn'); const r = s.getBoundingClientRect().height > 0; s.className = old; return r; });
+    expect(warnShown, '手機頂端：資料讀取有警告時，收起狀態照樣顯示資料來源列');
+    // 帳目核對不符時，摘要用紅字
+    const badSum = await m.pg.evaluate(() => { const v = document.getElementById('verifyBadge'), oc = v.className, ot = v.textContent; v.className = 'pill-btn bad'; v.textContent = '❌ 帳目核對 1 項不符'; renderTopSum();
+      const r = !!document.querySelector('#topSum .bad') && /1 項不符/.test(document.getElementById('topSum').textContent); v.className = oc; v.textContent = ot; renderTopSum(); return r; });
+    expect(badSum, '手機頂端：帳目核對有不符時，摘要用紅字寫出來');
+    // 點開卡片看得到內容
+    await m.pg.click('#foldCmp > summary'); await m.pg.waitForTimeout(100);
+    expect(await vis('#cCompare .cmp-col'), '手機：點「兩種花法的比較」展開兩欄');
+    // 3 個數字和橫幅走同一條路（照現在綠燈→照現在；要付頭期→調整後＋頭期；其他→調整後）
+    const kp = await m.pg.evaluate(() => {
+      const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), out = [], paths = new Set();
+      const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); showTab('buy'); render(); };
+      const ar = D.actualRegular, ai = D.actualIrregular, tw0 = D.tw, car0 = state.car, inc = document.getElementById('incMode'), inc0 = inc.value;
+      // 結論兩欄看的是「2026 實際」和「一鍵配預算」，跟滑桿無關：換車型、收入情境，並把「2026 實際花費」暫時調低，造出三條路
+      for (const [vs, act, car, im, twd] of [[[18000, 0, 0], null, 'CQ373', 'sheet'], [[22000, 4000, 0], null, 'CQ335', 's2'], [[30000, 4000, 4000], null, 'CQ373', 's2'], [[18000, 0, 0], [9000, 0], 'CQ335', 's2'], [[18000, 0, 0], null, 'YETI', 's2'], [[18000, 0, 0], null, 'CQ335', 's2', -12000], [[18000, 0, 0], null, 'CQ3C3', 's1', 30000]]) {
+        // 第 5 個值：暫時調整假資料的房貸預留，造出「調整後就能全額貸款」與「頭期再多也不夠」
+        D.tw = tw0 + (twd || 0);
+        D.actualRegular = act ? act[0] : ar; D.actualIrregular = act ? act[1] : ai; state.car = car; document.getElementById('car').value = car; inc.value = im;
+        setv(vs);
+        const { N, A, bp } = state.concl;
+        let h = A.h, down = A.down;
+        if (car === 'YETI') { paths.add('yeti'); out.push(document.getElementById('cKpi').textContent.includes('不用貸款')); continue; }
+        if (N.down === 0 && N.h.level === 'green') { h = N.h; down = 0; paths.add('now'); } else if (A.down > 0) { h = health(bp.plan, car, { loanOverride: A.need - A.down }); paths.add('down'); } else paths.add('adj');
+        const t = [...document.querySelectorAll('#cKpi .hkpi .v')].map(e => e.textContent);
+        out.push(t[0] === (h.spare >= 0 ? '' : '缺 ') + fmt(Math.abs(h.spare)) && t[2] === fmt(h.r.minBal) && t[1] === (down == null ? '再多也不夠' : down === 0 ? '不用' : wan(down))
+          && document.getElementById('cKpi').textContent.includes(`最差的 ${h.worstYear} 年`));
+      }
+      D.actualRegular = ar; D.actualIrregular = ai; D.tw = tw0; state.car = car0; document.getElementById('car').value = car0; inc.value = inc0; setv(old);
+      out.push(['now', 'down', 'adj', 'yeti'].every(k => paths.has(k)) || [...paths].join()); return out;
+    });
+    expect(kp.length === 8 && kp.every(x => x === true), '結論 3 個數字：每月剩（最差年度）、要付頭期、最吃緊時還剩，和橫幅用同一條路算');
+    await m.pg.screenshot({ path: join(tmpdir(), 'car-mobile-first.png') }); console.log('  截圖', join(tmpdir(), 'car-mobile-first.png'));
+    expect(!m.errs.length, '第 3 批（手機）：沒有錯誤');
+    await m.pg.context().close();
+    const d = await page(b, { handler: ok(PROFILE), w: 1300 });
+    const desk = await d.pg.evaluate(() => ({ folds: [...document.querySelectorAll('details.fold')].map(x => x.open), top: getComputedStyle(document.querySelector('.top-sum-wrap')).display, inc: document.getElementById('incBadge').getBoundingClientRect().height > 0 }));
+    expect(desk.folds.every(Boolean) && desk.top === 'none' && desk.inc, '桌機：卡片預設展開、頂端照舊全部顯示（沒有手機摘要列）');
+    await d.pg.context().close();
+  }
   { // 情境：一鍵儲存多組、切換套用、比較表、刪除（假後端把情境存在記憶體）
     let store = [], seq = 0;
     const handler = async body => {
