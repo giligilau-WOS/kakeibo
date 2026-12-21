@@ -1250,6 +1250,52 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(!r6.errs.length, '第 6 批第一輪：沒有錯誤');
     await pg.context().close();
   }
+  { // 第 6 批第二輪：工具列、SVG 圖示、字級 4 級、表格統一
+    const r7 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign(carData(PROFILE), { presets: [{ id: 'p1', name: '計畫甲', savedAt: 'now', s: {} }] }) } : { ok: true, data: { backend: 'x' } } });
+    const pg = r7.pg;
+    const scan = () => pg.evaluate(() => {
+      const EMO = /(?!\u2605)[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u,   // ★（最穩那列的記號）是一般文字符號，不算 emoji
+      vis = e => !!(e.offsetParent || e.getClientRects().length);
+      const txt = [...document.querySelectorAll('body *')].filter(e => vis(e) && !e.closest('svg') && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
+      const emoji = txt.filter(e => [...e.childNodes].some(n => n.nodeType === 3 && EMO.test(n.textContent))).map(e => e.textContent.trim().slice(0, 20));
+      const sizes = new Set(txt.map(e => parseFloat(getComputedStyle(e).fontSize)));
+      const small = [...sizes].filter(v => v < 12), odd = [...sizes].filter(v => v < 18 && ![12, 13.5, 15, 16].includes(v));
+      const uses = [...document.querySelectorAll('svg.ic use')].map(u => u.getAttribute('href')), missing = uses.filter(h => !document.querySelector(h));
+      return { emoji, small, odd, nIc: uses.length, missing };
+    });
+    const res = [];
+    for (const t of ['buy', 'cars', 'trend', 'ledger']) { await pg.click('#tabbtn-' + t); await pg.waitForTimeout(300); await pg.evaluate(() => document.querySelectorAll('details.fold').forEach(d => { d.open = true; })); await pg.waitForTimeout(300); res.push(await scan()); }
+    await pg.evaluate(() => { for (const s of ['verify', 'actual']) showLedgerSub(s); }); res.push(await scan());
+    const all = k => [...new Set(res.flatMap(x => x[k]))];
+    expect(!all('emoji').length && !all('missing').length && res[0].nIc > 5, '圖示：四個分頁畫面上沒有 emoji，每個線條圖示都找得到定義' + (all('emoji').length ? '（' + all('emoji').slice(0, 3).join('｜') + '）' : '') + (all('missing').length ? '（缺 ' + all('missing').join('、') + '）' : ''));
+    expect(!all('small').length && !all('odd').length, '字級：沒有小於 12px 的字，18px 以下只用 12／13.5／15／16 四級' + (all('odd').length ? '（多出 ' + all('odd').join('、') + '）' : '') + (all('small').length ? '（太小 ' + all('small').join('、') + '）' : ''));
+    // 燈號色點的顏色＝燈號色
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(200);
+    const dot = await pg.evaluate(() => { const b = document.getElementById('cPill'), lv = ['green', 'amber', 'red'].find(c => b.classList.contains(c)), probe = document.createElement('span');
+      probe.style.color = `var(--${lv})`; document.body.appendChild(probe); const want = getComputedStyle(probe).color; probe.remove();
+      return { got: getComputedStyle(b, '::before').backgroundColor, want, w: getComputedStyle(b, '::before').width }; });
+    expect(dot.got === dot.want && parseFloat(dot.w) > 4, `燈號：徽章前的色點是燈號色（${dot.got}）`);
+    // 工具列：情境與資料來源同一行；只看車型時右邊有設定摘要，可以跳去挑車頁
+    const bar = await pg.evaluate(() => { const a = document.getElementById('scnBar').getBoundingClientRect(), c = document.getElementById('srcBar').getBoundingClientRect(), pk = document.getElementById('ctrlPeek');
+      return { same: Math.abs((a.top + a.bottom) / 2 - (c.top + c.bottom) / 2) < 8 && a.right <= c.left + 1, peek: getComputedStyle(pk).display !== 'none', sum: document.getElementById('peekSum').textContent === document.getElementById('ctrlSum').textContent && /^生活費/.test(document.getElementById('peekSum').textContent) }; });
+    await pg.click('#peekGo'); await pg.waitForTimeout(200);
+    const onCars = await pg.evaluate(() => !document.getElementById('tab-cars').hidden && getComputedStyle(document.getElementById('ctrlPeek')).display === 'none');
+    expect(bar.same && bar.peek && bar.sum && onCars, '工具列（桌機）：情境和資料來源在同一行；只看車型時右邊顯示目前設定，按「調整」到挑車頁（那裡不再顯示）');
+    // 表格：壓力表第一欄不斷行、表格數字等寬
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(200);
+    const tb = await pg.evaluate(() => { const c = [...document.querySelectorAll('#cStress tr > :first-child')], lh = parseFloat(getComputedStyle(c[1]).lineHeight) || 20;
+      const lines = x => { const r = document.createRange(); r.selectNodeContents(x); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size; };   // 文字本身占幾行（整列高度會被別格撐高）
+      return { oneLine: c.slice(1).every(x => lines(x) === 1), tab: getComputedStyle(document.querySelector('#cStress td')).fontVariantNumeric.includes('tabular-nums') }; });
+    expect(tb.oneLine && tb.tab, '表格：壓力表第一欄不斷行、數字等寬');
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(200);
+    const mScan = []; for (const t of ['buy', 'cars', 'ledger']) { await pg.click('#tabbtn-' + t); await pg.waitForTimeout(250); mScan.push(await scan()); }
+    const mOdd = [...new Set(mScan.flatMap(x => [...x.odd, ...x.small]))], mEmo = [...new Set(mScan.flatMap(x => x.emoji))];
+    expect(!mOdd.length && !mEmo.length, '手機寬度：字級同樣只用四級、沒有 emoji' + (mOdd.length ? '（多出 ' + mOdd.join('、') + '）' : ''));
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(200);
+    const mob = await pg.evaluate(() => ({ peek: getComputedStyle(document.getElementById('ctrlPeek')).display, w: document.documentElement.scrollWidth }));
+    expect(mob.peek === 'none' && mob.w === 390 && !r7.errs.length, '手機：不顯示設定摘要格、不橫向捲動、沒有錯誤');
+    await pg.context().close();
+  }
   { // 第 5 批-A：總表第 5 列在該月記帳後變實支 → 計畫用後端 plan27（月表 H8），和試算表對帳仍用第 5 列
     const orig = B.budget27.slice();
     B.budget27[2] += 3000;   // 3 月已記帳：第 5 列變成實支（和 3 月分科預算不同）

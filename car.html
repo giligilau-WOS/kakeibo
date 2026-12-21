@@ -45,6 +45,8 @@
       --red-line: #FECACA;
       --glass: rgba(245, 247, 250, 0.92);
       --hair: rgba(15, 23, 42, 0.09);
+      /* 字級只用這 4 級（18px 以上的標題、大數字另計） */
+      --fs-xs: 12px; --fs-sm: 13.5px; --fs-md: 15px; --fs-lg: 16px;
       --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #8b5cf6;
       color-scheme: light;
       --f: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
@@ -131,28 +133,33 @@
     .cmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
     .cmp-col { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
     .cmp-col.now { border-style: dashed; }
-    .cmp-col h3 { margin: 0 0 2px; font-size: 14px; color: var(--sub); }
+    .cmp-col h3 { margin: 0 0 2px; font-size: var(--fs-sm); color: var(--sub); }
     .cmp-col .big { font-size: 28px; font-weight: 900; line-height: 1.25; }
-    .cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 13.5px; }
+    .cmp-col dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: var(--fs-sm); }
     .cmp-col dd.lv { white-space: nowrap; }   /* 燈號不折行 */
-    @media (max-width: 560px) { #accTable .acc-ef { display: none; } #accTable th, #accTable td { padding: 6px 4px; font-size: 12px; } }
+    @media (max-width: 560px) { #accTable .acc-ef { display: none; } #accTable th, #accTable td { padding: 6px 4px; font-size: var(--fs-xs); } }
     /* 手機：情境比較表只留重點欄位，「套用」不用橫向滑就按得到 */
     @media (max-width: 560px) {
       #scnTable tr > :nth-child(4), #scnTable tr > :nth-child(5), #scnTable tr > :nth-child(7), #scnTable tr > :nth-child(8), #scnTable tr > :nth-child(9) { display: none; }
-      #scnTable th, #scnTable td { padding: 6px 4px; font-size: 12px; }
-      #scnTable .status-badge { padding: 1px 6px !important; font-size: 11px !important; }
+      #scnTable th, #scnTable td { padding: 6px 4px; font-size: var(--fs-xs); }
+      #scnTable .status-badge { padding: 1px 6px !important; font-size: var(--fs-xs) !important; }
     }
     .cmp-col dt { color: var(--muted); }
     .cmp-col dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .control-grid.only-car { grid-template-columns: minmax(0, 460px); }
+    .control-grid.only-car { grid-template-columns: minmax(0, 460px) minmax(0, 1fr); }
+    .ctrl-peek { display: none !important; }
+    .control-grid.only-car .ctrl-peek { display: flex !important; }
+    .peek-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .peek-sum { font-size: var(--fs-sm); font-weight: 700; color: var(--sub); }
+    @media (max-width: 720px) { .control-grid.only-car .ctrl-peek { display: none !important; } }
     #cStress td, #cStress th, #cSave td, #cSave th { white-space: normal; }
     .t-green { color: var(--green); } .t-amber { color: var(--amber); } .t-red { color: var(--red); }
     #ngDlg { width: min(560px, 100vw); max-height: 100dvh; }
     .ng-lines { display: grid; gap: 10px; margin: 12px 0; }
-    .ng-warn { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-bg, #FEF2F2); color: var(--red); font-weight: 800; font-size: 14px; }
+    .ng-warn { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-bg, #FEF2F2); color: var(--red); font-weight: 800; font-size: var(--fs-sm); }
     .ng-line { display: flex; justify-content: space-between; align-items: baseline; border-radius: 12px; padding: 12px 16px; border: 1px solid var(--line); }
-    .ng-line .k { font-weight: 800; font-size: 14px; }
-    .ng-line .k small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+    .ng-line .k { font-weight: 800; font-size: var(--fs-sm); }
+    .ng-line .k small { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--muted); }
     .ng-line .v { font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; }
     .ng-line.g { background: var(--green-bg); border-color: var(--green-line); }
     .ng-line.a { background: var(--amber-bg); border-color: var(--amber-line); }
@@ -160,25 +167,25 @@
     @media (max-width: 720px) { .cmp-grid { grid-template-columns: 1fr; } }
     .ctrl-toggle { display: none; }
     #printArea { display: none; }
-    .print-help { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 70; max-width: 560px; margin: 0 auto; display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(15, 23, 42, .25); font-size: 14px; line-height: 1.6; }
+    .print-help { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 70; max-width: 560px; margin: 0 auto; display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(15, 23, 42, .25); font-size: var(--fs-sm); line-height: 1.6; }
     .print-help[hidden] { display: none; }
     .print-help kbd { font: inherit; font-weight: 800; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 5px; }
     .print-help .ph-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-    .pf-src { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-bg); border-radius: 6px; padding: 0 5px; }
+    .pf-src { font-size: var(--fs-xs); font-weight: 700; color: var(--amber-ink); background: var(--amber-bg); border-radius: 6px; padding: 0 5px; }
     .pf-src:empty { display: none; }
-    .pf-sub { margin: 12px 0 4px; font-size: 13.5px; font-weight: 900; }
-    .rp-net.menu .mnote { display: none; font-size: 11px; font-weight: 400; color: var(--muted); white-space: normal; }
+    .pf-sub { margin: 12px 0 4px; font-size: var(--fs-sm); font-weight: 900; }
+    .rp-net.menu .mnote { display: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); white-space: normal; }
     @media (max-width: 640px) { .rp-net.menu tr > :nth-child(3) { display: none; } .rp-net.menu .mnote { display: block; } .rp-net.menu .mhead th { display: table-cell; } }
-    .rp-net.menu .mhead th { text-align: left; font-size: 12.5px; font-weight: 900; color: var(--ink); background: var(--surface-alt); padding: 6px 8px; }
-    .acc-opts { display: grid; gap: 2px; margin: 6px 0; font-size: 13px; }
-    .car-cost { font-size: 12.5px; line-height: 1.6; background: var(--surface-alt); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 4px 0 6px; }
+    .rp-net.menu .mhead th { text-align: left; font-size: var(--fs-xs); font-weight: 900; color: var(--ink); background: var(--surface-alt); padding: 6px 8px; }
+    .acc-opts { display: grid; gap: 2px; margin: 6px 0; font-size: var(--fs-sm); }
+    .car-cost { font-size: var(--fs-xs); line-height: 1.6; background: var(--surface-alt); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 4px 0 6px; }
     .car-cost .warn { color: var(--amber-ink); font-weight: 700; }
     .lump-list { display: grid; gap: 6px; margin-bottom: 6px; }
     .lump-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 10px; }
     .lump-row [data-k="src"] { grid-column: span 2; }
-    .lump-row select, .lump-row input { font: inherit; font-size: 13px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-width: 0; }
+    .lump-row select, .lump-row input { font: inherit; font-size: var(--fs-sm); padding: 5px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-width: 0; }
     .subs-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 12px; margin: 4px 0; }
-    .subs-list label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+    .subs-list label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); }
     .subs-list label .amt { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
     @media print {
       /* 列印一律用淺色（不靠切換主題的時機：iPhone 的列印完成事件可能比實際列印早觸發） */
@@ -259,26 +266,28 @@
     }
     .gate { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: var(--bg); text-align: center; }
     .gate-t { font-size: 18px; font-weight: 800; }
-    .gate-s { font-size: 13px; color: var(--muted); margin-top: 6px; max-width: 520px; white-space: pre-line; }
+    .gate-s { font-size: var(--fs-sm); color: var(--muted); margin-top: 6px; max-width: 520px; white-space: pre-line; }
     .gate-b { display: flex; gap: 8px; justify-content: center; margin-top: 16px; }
-    .scn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; padding-top: 8px; padding-bottom: 4px; }
+    .tool-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding-top: 8px; padding-bottom: 10px; }
+    .scn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: var(--fs-sm); }
     .scn-bar[hidden] { display: none; }
     .scn-pick { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; min-width: 0; }
     .scn-pick select { font: inherit; font-weight: 700; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); max-width: 60vw; }
-    .scn-state { font-size: 12px; font-weight: 800; color: var(--amber-ink); }
+    .scn-state { font-size: var(--fs-xs); font-weight: 800; color: var(--amber-ink); }
     .scn-act { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-    .scn-msg { font-size: 12px; color: var(--muted); }
+    .scn-msg { font-size: var(--fs-xs); color: var(--muted); }
     #scnTable tr.cur td { background: var(--main-soft, #EFF6FF); font-weight: 800; }
-    .src-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: 12.5px; color: var(--sub); padding-top: 0; padding-bottom: 10px; }
+    .src-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; font-size: var(--fs-xs); color: var(--sub); flex: 1 1 360px; }
+    .src-bar #srcText { flex: 0 1 auto; min-width: 0; }
     .src-bar.warn #srcText { color: var(--amber-ink); }
     .src-bar.bad #srcText { color: var(--red-ink); }
-    .src-bar details { width: 100%; font-size: 12px; color: var(--muted); }
+    .src-bar details { width: 100%; font-size: var(--fs-xs); color: var(--muted); }
     .src-bar details ul { margin: 4px 0 0; padding-left: 18px; }
     @media (max-width: 720px) {
       .control-grid { grid-template-columns: 1fr !important; }
       .ctrl-toggle:not([hidden]) {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        width: 100%; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+        width: 100%; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
         padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line);
         background: var(--surface); color: var(--ink);
       }
@@ -291,12 +300,19 @@
       background: var(--bg);
       color: var(--ink);
       font-family: var(--f);
-      font-size: 15px;
+      font-size: var(--fs-md);
       line-height: 1.65;
       padding-bottom: 64px;
       -webkit-font-smoothing: antialiased;
     }
     .num { font-variant-numeric: tabular-nums; }
+    /* 線條圖示：跟文字同色同大小 */
+    .ic { width: 1.05em; height: 1.05em; vertical-align: -0.16em; margin-right: 0.3em; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    /* 燈號：文字前面一個色點（取代 🟢🟡🔴，深淺色、列印都一致） */
+    .status-badge::before, .lv-mark::before { content: ''; display: inline-block; width: 0.62em; height: 0.62em; border-radius: 50%; margin-right: 0.4em; vertical-align: 0.02em; background: currentColor; }
+    .status-badge.green::before, .lv-mark.green::before { background: var(--green); }
+    .status-badge.amber::before, .lv-mark.amber::before { background: var(--amber); }
+    .status-badge.red::before, .lv-mark.red::before { background: var(--red); }
     [hidden] { display: none !important; }
     .vh {
       position: absolute !important;
@@ -337,7 +353,7 @@
       background: linear-gradient(135deg, #1E3A8A, #1D4ED8);
       color: #fff;
       font-weight: 900;
-      font-size: 16px;
+      font-size: var(--fs-lg);
       display: grid;
       place-items: center;
       letter-spacing: 0.02em;
@@ -352,7 +368,7 @@
     }
     .brand .sub-meta {
       margin: 2px 0 0;
-      font-size: 12.5px;
+      font-size: var(--fs-xs);
       color: var(--muted);
     }
     .header-actions {
@@ -363,7 +379,7 @@
     }
     .pill-btn {
       font: inherit;
-      font-size: 13px;
+      font-size: var(--fs-sm);
       font-weight: 700;
       padding: 7px 14px;
       border-radius: 999px;
@@ -410,7 +426,7 @@
       box-shadow: var(--shadow-sm);
     }
     .ctrl-label {
-      font-size: 11.5px;
+      font-size: var(--fs-xs);
       font-weight: 700;
       color: var(--muted);
       display: flex;
@@ -421,7 +437,7 @@
     .ctrl-cell input[type="number"] {
       width: 100%;
       font: inherit;
-      font-size: 13px;
+      font-size: var(--fs-sm);
       font-weight: 700;
       padding: 5px 8px;
       border: 1px solid var(--line);
@@ -437,7 +453,7 @@
       white-space: nowrap;
       flex: 1 1 0;
       font: inherit;
-      font-size: 12px;
+      font-size: var(--fs-xs);
       font-weight: 700;
       padding: 5px 6px;
       border: 1px solid var(--line);
@@ -457,7 +473,7 @@
     }
     .seg-row button .btn-sub {
       display: block;
-      font-size: 10.5px;
+      font-size: var(--fs-xs);
       font-weight: 500;
       opacity: 0.92;
       margin-top: 1px;
@@ -473,7 +489,7 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 600;
       color: var(--sub);
       cursor: pointer;
@@ -492,7 +508,7 @@
     .main-tabs button {
       flex: 0 0 auto;
       font: inherit;
-      font-size: 15px;
+      font-size: var(--fs-md);
       font-weight: 700;
       padding: 10px 18px;
       border: 0;
@@ -531,7 +547,7 @@
     }
     .card .lead {
       margin: 0 0 18px;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
       color: var(--muted);
     }
 
@@ -560,7 +576,7 @@
       gap: 6px;
       padding: 5px 14px;
       border-radius: 999px;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
       font-weight: 800;
       width: fit-content;
       white-space: nowrap;   /* 燈號標籤不折行（手機上「負擔過 / 重」） */
@@ -577,10 +593,10 @@
       color: var(--ink);
     }
     /* 結論句拆兩段：上面一句結論，下面一行小字原因（日期、建議少花多少） */
-    .hero-why { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--sub); }
+    .hero-why { display: block; margin-top: 6px; font-size: var(--fs-md); font-weight: 500; line-height: 1.6; color: var(--sub); }
     @media (max-width: 560px) {
       .hero-headline { font-size: 19px; line-height: 1.45; }
-      .hero-why { font-size: 14px; }
+      .hero-why { font-size: var(--fs-sm); }
     }
 
     .hero-kpis {
@@ -600,15 +616,15 @@
     .hkpi:not(:last-child) {
       border-right: 1px solid var(--hair);
     }
-    .hkpi .k { font-size: 12.5px; font-weight: 700; color: var(--sub); }
+    .hkpi .k { font-size: var(--fs-xs); font-weight: 700; color: var(--sub); }
     .hkpi .v { font-size: 28px; font-weight: 900; line-height: 1.15; letter-spacing: -0.02em; }
-    .hkpi .s { font-size: 12px; color: var(--muted); }
+    .hkpi .s { font-size: var(--fs-xs); color: var(--muted); }
     /* 結論頁的 3 個數字：手機上也並排，第一個畫面就看得到 */
     #cKpi { margin-bottom: 14px; }
     /* 可收合的卡片：桌機預設展開、手機預設收起（init 依螢幕寬度設定） */
     details.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     details.fold > summary::-webkit-details-marker { display: none; }
-    details.fold > summary::after { content: '展開 ▾'; flex-shrink: 0; font-size: 12.5px; font-weight: 800; color: var(--main-ink); }
+    details.fold > summary::after { content: '展開 ▾'; flex-shrink: 0; font-size: var(--fs-xs); font-weight: 800; color: var(--main-ink); }
     details.fold[open] > summary::after { content: '收合 ▴'; }
     details.fold > summary h2 { margin: 0; }
     /* 手機：小按鈕、選單、收合標題至少 40～44px 高（手指好按） */
@@ -619,7 +635,7 @@
     }
     /* 收合時也看得到結果：標題下一行小字 */
     details.fold > summary .fs { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-    .fold-res { font-size: 13px; font-weight: 600; color: var(--sub); }
+    .fold-res { font-size: var(--fs-sm); font-weight: 600; color: var(--sub); }
     .fold-res:empty { display: none; }
     .fold-res.red { color: var(--red); } .fold-res.amber { color: var(--amber-ink); } .fold-res.green { color: var(--green-ink); }
     /* 燈號沒變的列只放小色點，避免整欄一樣的紅色徽章 */
@@ -630,28 +646,28 @@
     .tbl-more { margin-top: 8px; }
     details.fold[open] > summary { margin-bottom: 12px; }
     .fold-cmp { margin-top: 6px; }
-    .hero-pick { margin: 0 0 10px; font-size: 13.5px; color: var(--sub); }
+    .hero-pick { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--sub); }
     .hero-pick b { color: var(--ink); }
-    .hero-act { margin: 0 0 10px; font-size: 13.5px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-soft, transparent); }
+    .hero-act { margin: 0 0 10px; font-size: var(--fs-sm); padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-soft, transparent); }
     .hero-act.bad { color: var(--red); border-color: var(--red); }
     .hero-act button { margin-left: 6px; }
-    .act-sum { margin: 0 0 12px; font-size: 14px; }
+    .act-sum { margin: 0 0 12px; font-size: var(--fs-sm); }
     .act-sum.bad { color: var(--red); font-weight: 700; }
     .act-sum.ok { color: var(--green); }
     #monthTable tr.best td, #downTable tr.best td { background: var(--main-soft, #EFF6FF); font-weight: 800; }
-    .scn-diff { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; white-space: normal; }
+    .scn-diff { display: block; font-size: var(--fs-xs); color: var(--muted); font-weight: 400; white-space: normal; }
     @media (max-width: 560px) {
       #monthTable tr > :nth-child(3), #monthTable tr > :nth-child(4), #downTable tr > :nth-child(3), #downTable tr > :nth-child(5), #actTable tr > :nth-child(4), #actTable tr > :nth-child(8) { display: none; }
-      #monthTable th, #monthTable td, #downTable th, #downTable td, #actTable th, #actTable td { padding: 6px 4px; font-size: 12px; }
+      #monthTable th, #monthTable td, #downTable th, #downTable td, #actTable th, #actTable td { padding: 6px 4px; font-size: var(--fs-xs); }
     }
-    .fold-cmp > summary { font-size: 14px; font-weight: 800; color: var(--sub); padding: 8px 0; border-top: 1px solid var(--hair); }
+    .fold-cmp > summary { font-size: var(--fs-sm); font-weight: 800; color: var(--sub); padding: 8px 0; border-top: 1px solid var(--hair); }
     .fold-cmp:not([open]) { margin-bottom: 8px; }
     .top-sum-wrap { display: none; }
     @media (max-width: 560px) {
       .top-sum-wrap { display: block; padding-top: 0; padding-bottom: 8px; }
       .top-toggle {
         display: flex; align-items: center; justify-content: space-between; gap: 10px;
-        width: 100%; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+        width: 100%; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
         padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line);
         background: var(--surface); color: var(--ink);
       }
@@ -667,8 +683,8 @@
       #cKpi .hkpi { border-bottom: 0 !important; padding-bottom: 0 !important; padding-right: 6px; }
       #cKpi .hkpi:not(:last-child) { border-right: 1px solid var(--hair) !important; }
       #cKpi .hkpi .v { font-size: 18px; }
-      #cKpi .hkpi .k { font-size: 11.5px; }
-      #cKpi .hkpi .s { font-size: 11px; }
+      #cKpi .hkpi .k { font-size: var(--fs-xs); }
+      #cKpi .hkpi .s { font-size: var(--fs-xs); }
     }
     .v.pos { color: var(--green); }
     .v.neg { color: var(--red); }
@@ -682,7 +698,7 @@
     }
     .btn {
       font: inherit;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
       font-weight: 700;
       padding: 9px 18px;
       border-radius: 10px;
@@ -700,7 +716,7 @@
     .btn.primary:hover { filter: brightness(0.92); }
     .btn.emerald { background: var(--green); color: #fff; border-color: var(--green); }
     .btn.emerald:hover { filter: brightness(0.92); }
-    .btn.sm { font-size: 12.5px; padding: 6px 12px; border-radius: 8px; }
+    .btn.sm { font-size: var(--fs-xs); padding: 6px 12px; border-radius: 8px; }
     .btn[disabled] { border-color: var(--line); color: var(--muted); background: var(--surface-alt); cursor: default; }
 
     /* Horizontal Loan Gauge Ruler */
@@ -719,8 +735,8 @@
       gap: 8px;
       margin-bottom: 34px;
     }
-    .gauge-title { font-size: 15px; font-weight: 900; }
-    .gauge-sub { font-size: 12.5px; color: var(--muted); }
+    .gauge-title { font-size: var(--fs-md); font-weight: 900; }
+    .gauge-sub { font-size: var(--fs-xs); color: var(--muted); }
 
     .gauge-track-box {
       position: relative;
@@ -746,7 +762,7 @@
       transform: translateX(-50%);
       background: var(--ink);
       color: #fff;
-      font-size: 12px;
+      font-size: var(--fs-xs);
       font-weight: 800;
       padding: 3px 10px;
       border-radius: 999px;
@@ -789,16 +805,16 @@
       border-radius: 10px;
       padding: 10px 12px;
     }
-    .gtick .tk { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+    .gtick .tk { font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; gap: 5px; }
     .gtick .tv { font-size: 18px; font-weight: 900; margin: 2px 0; }
-    .gtick .ts { font-size: 11.5px; color: var(--muted); }
+    .gtick .ts { font-size: var(--fs-xs); color: var(--muted); }
     .dot-inline { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 
     /* Callouts */
     .callout {
       border-radius: 12px;
       padding: 14px 18px;
-      font-size: 14px;
+      font-size: var(--fs-sm);
       line-height: 1.65;
       border: 1px solid var(--line);
       background: var(--surface-alt);
@@ -827,14 +843,14 @@
       grid-template-columns: 46px 1fr 66px;
       gap: 10px;
       align-items: center;
-      font-size: 13px;
+      font-size: var(--fs-sm);
     }
     .bar .t { height: 10px; background: var(--chip); border-radius: 999px; overflow: hidden; }
     .bar .t i { display: block; height: 100%; background: var(--main); border-radius: 999px; }
 
     .stack { display: flex; height: 30px; border-radius: 8px; overflow: hidden; margin: 10px 0; }
     .stack span { display: block; height: 100%; min-width: 2px; }
-    .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; color: var(--sub); }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: var(--fs-xs); color: var(--sub); }
     .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 
     /* Car Decision Cards (Tab 2) */
@@ -866,10 +882,10 @@
       align-items: flex-start;
       gap: 8px;
     }
-    .cc-title { font-size: 16px; font-weight: 900; line-height: 1.3; }
+    .cc-title { font-size: var(--fs-lg); font-weight: 900; line-height: 1.3; }
     .cc-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
     .chip {
-      font-size: 11px;
+      font-size: var(--fs-xs);
       font-weight: 700;
       padding: 2px 8px;
       border-radius: 6px;
@@ -888,20 +904,20 @@
       background: var(--surface-alt);
       border: 1px solid var(--line);
     }
-    .cc-nums .nk { font-size: 11.5px; color: var(--muted); }
+    .cc-nums .nk { font-size: var(--fs-xs); color: var(--muted); }
     .cc-nums .nv { font-size: 18px; font-weight: 900; }
 
     .cc-meta {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      font-size: 12.5px;
+      font-size: var(--fs-xs);
       color: var(--sub);
     }
     .cc-meta div { display: flex; justify-content: space-between; }
 
     /* De-noised 2027 Calendar (Tab 3) */
-    .cal-yr { margin: 18px 0 8px; font-size: 15px; }
+    .cal-yr { margin: 18px 0 8px; font-size: var(--fs-md); }
     .cal-yr:first-child { margin-top: 4px; }
     .cal-grid {
       display: grid;
@@ -931,15 +947,15 @@
       justify-content: space-between;
       align-items: center;
     }
-    .mcell-mo { font-size: 15px; font-weight: 900; }
-    .mcell-st { font-size: 11.5px; font-weight: 700; }
+    .mcell-mo { font-size: var(--fs-md); font-weight: 900; }
+    .mcell-st { font-size: var(--fs-xs); font-weight: 700; }
     .mcell.green .mcell-st { color: var(--green); }
     .mcell.amber .mcell-st { color: var(--amber); }
     .mcell.red   .mcell-st { color: var(--red); }
     .mcell-bal { font-size: 20px; font-weight: 900; line-height: 1.25; }
     .mcell-event {
       margin-top: 4px;
-      font-size: 11.5px;
+      font-size: var(--fs-xs);
       font-weight: 700;
       padding: 3px 8px;
       border-radius: 6px;
@@ -961,7 +977,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px 20px;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
     }
 
     /* Sub-tabs for Tab 4 (信封與對帳) */
@@ -974,7 +990,7 @@
     }
     .sub-pills button {
       font: inherit;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
       font-weight: 700;
       padding: 7px 16px;
       border: 0;
@@ -991,18 +1007,23 @@
 
     /* Tables */
     .tbl { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line); }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); background: var(--surface); }
     th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-    th { font-size: 12px; color: var(--muted); font-weight: 700; background: var(--surface-alt); }
+    th { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; background: var(--surface-alt); }
     th:first-child, td:first-child, tbody th[scope="row"] { text-align: left; }
     tbody th[scope="row"] { font-weight: inherit; color: inherit; }
     tr.sel td, tr.sel th { background: var(--main-soft); }
     tr.tot td, tr.tot th { font-weight: 900; border-top: 2px solid var(--line); background: var(--surface-alt); }
     tr.muted-row td, tr.muted-row th { opacity: 0.55; }
     td.neg { color: var(--red); font-weight: 500; }
+    /* 表格統一：數字等寬、第一欄不要被擠到斷成好幾行、黏住的第一欄表頭跟其他表頭同底色 */
+    table { font-variant-numeric: tabular-nums; }
+    table.detail tr > th:first-child { background: var(--surface-alt); }
+    #cStress tr > :first-child, #cSave tr > :first-child { min-width: 8.5em; }
+    #cStress tr > :first-child { white-space: nowrap; }
     td.pos { color: var(--green); font-weight: 700; }
 
-    table.detail { font-size: 12.5px; }
+    table.detail { font-size: var(--fs-xs); }
     table.detail td, table.detail th { padding: 7px 9px; }
     table.detail td:first-child, table.detail th:first-child, table.detail tbody th {
       position: sticky;
@@ -1014,15 +1035,15 @@
       background: var(--chip);
       font-weight: 800;
       color: var(--sub);
-      font-size: 12px;
+      font-size: var(--fs-xs);
     }
-    .src { color: var(--muted); font-size: 11px; margin-left: 6px; font-weight: 400; }
+    .src { color: var(--muted); font-size: var(--fs-xs); margin-left: 6px; font-weight: 400; }
 
     /* Envelope Cards */
     .months-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
     .months-bar button {
       font: inherit;
-      font-size: 12.5px;
+      font-size: var(--fs-xs);
       font-weight: 700;
       padding: 6px 11px;
       border-radius: 8px;
@@ -1034,38 +1055,38 @@
     .months-bar button[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: #fff; }
     .sumgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .stile { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface-alt); }
-    .stile .k { font-size: 12px; color: var(--muted); font-weight: 700; }
+    .stile .k { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; }
     .stile .v { font-size: 20px; font-weight: 900; margin: 2px 0; }
-    .stile .s { font-size: 11.5px; color: var(--sub); }
+    .stile .s { font-size: var(--fs-xs); color: var(--sub); }
 
     .stackbar { display: flex; height: 24px; border-radius: 8px; overflow: hidden; background: var(--chip); margin-top: 12px; }
     .stackbar span { display: block; height: 100%; }
 
     .envgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 12px; }
-    .ehead { grid-column: 1 / -1; font-size: 13.5px; font-weight: 900; color: var(--sub); margin-top: 8px; }
+    .ehead { grid-column: 1 / -1; font-size: var(--fs-sm); font-weight: 900; color: var(--sub); margin-top: 8px; }
     .ecard { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
     .ecard .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-    .ecard .nm { font-weight: 800; font-size: 13.5px; }
+    .ecard .nm { font-weight: 800; font-size: var(--fs-sm); }
     .ecard .amt { font-size: 18px; font-weight: 900; }
     .ecard .amt.neg { color: var(--red); }
     .prog { height: 8px; border-radius: 999px; background: var(--chip); overflow: hidden; }
     .prog i { display: block; height: 100%; border-radius: 999px; background: var(--teal); }
     .prog i.full { background: var(--green); }
     .prog i.neg  { background: var(--red); }
-    .ecard .sm { font-size: 11.5px; color: var(--muted); }
+    .ecard .sm { font-size: var(--fs-xs); color: var(--muted); }
     .spark { display: block; width: 100%; height: 32px; }
 
     /* Charts & Lists */
     .chartbox { position: relative; height: 310px; }
     .musts { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
-    .irr { columns: 2; font-size: 13px; margin: 10px 0 0; padding-left: 18px; }
-    ul.notes { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; color: var(--sub); }
+    .irr { columns: 2; font-size: var(--fs-sm); margin: 10px 0 0; padding-left: 18px; }
+    ul.notes { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); color: var(--sub); }
 
     details.more { margin-top: 14px; }
     details.more > summary {
       cursor: pointer;
       font-weight: 700;
-      font-size: 13.5px;
+      font-size: var(--fs-sm);
       color: var(--main);
       padding: 4px 0;
     }
@@ -1108,14 +1129,14 @@
       flex-direction: column;
       gap: 10px;
     }
-    .adv-box h3 { margin: 0; font-size: 14px; font-weight: 900; color: var(--main-ink); }
-    .f-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--sub); }
+    .adv-box h3 { margin: 0; font-size: var(--fs-sm); font-weight: 900; color: var(--main-ink); }
+    .f-row { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--sub); }
     .f-row .top { display: flex; justify-content: space-between; }
     .f-row input[type="range"] { width: 100%; accent-color: var(--main); }
     .f-row input[type="number"], .f-row input[type="text"], .f-row select {
       width: 100%;
       font: inherit;
-      font-size: 13px;
+      font-size: var(--fs-sm);
       padding: 6px 8px;
       border: 1px solid var(--line);
       border-radius: 8px;
@@ -1124,54 +1145,54 @@
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
     /* Report Styling */
-    .report h3 { font-size: 15.5px; margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .report h3 { font-size: var(--fs-md); margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
     .report h3:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
-    .report .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 14px; }
+    .report .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: var(--fs-sm); }
     .report .kv dt { color: var(--muted); font-weight: 700; }
     .report .kv dd { margin: 0; }
     /* 報告版面：標籤、狀態橫幅、KPI 卡、迷你表（畫面與列印共用） */
     .rp-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
-    .rp-tag-h { font-size: 12px; font-weight: 800; color: var(--muted); margin-right: 2px; }
-    .rp-tag { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--surface-alt, #F1F5F9); border: 1px solid var(--line); white-space: nowrap; }
-    .rp-banner { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; border-radius: 12px; padding: 10px 14px; margin: 4px 0 10px; font-size: 14px; }
-    .rp-banner > b { font-size: 15px; }
+    .rp-tag-h { font-size: var(--fs-xs); font-weight: 800; color: var(--muted); margin-right: 2px; }
+    .rp-tag { font-size: var(--fs-xs); padding: 3px 10px; border-radius: 999px; background: var(--surface-alt, #F1F5F9); border: 1px solid var(--line); white-space: nowrap; }
+    .rp-banner { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; border-radius: 12px; padding: 10px 14px; margin: 4px 0 10px; font-size: var(--fs-sm); }
+    .rp-banner > b { font-size: var(--fs-md); }
     .rp-banner.green { background: var(--green-soft); color: var(--green-ink); }
     .rp-banner.amber { background: var(--amber-soft); color: var(--amber-ink); }
     .rp-banner.red { background: var(--red-soft); color: var(--red-ink); }
     .rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 6px; }
     .rp-kpis.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .rp-kpi { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; break-inside: avoid; }
-    .rp-kpi .k { font-size: 12px; font-weight: 800; color: var(--muted); }
+    .rp-kpi .k { font-size: var(--fs-xs); font-weight: 800; color: var(--muted); }
     .rp-kpi .v { font-size: 22px; font-weight: 900; line-height: 1.25; margin: 2px 0; }
-    .rp-kpi .s { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+    .rp-kpi .s { font-size: var(--fs-xs); color: var(--muted); line-height: 1.45; }
     .rp-kpi.bad .v { color: var(--red); }
     .rp-fit { font-weight: 800; }
     .rp-fit.ok { color: var(--green-ink); } .rp-fit.warn { color: var(--amber-ink); } .rp-fit.bad { color: var(--red); }
     .rp-keep { break-inside: avoid; page-break-inside: avoid; }
-    .rp-cap { font-size: 13px; font-weight: 800; margin: 12px 0 6px; }
-    .rp-line { font-size: 13.5px; margin: 8px 0; }
-    .rp-note { font-size: 11.5px; color: var(--muted); }
-    .rp-warn { color: var(--red); font-weight: 700; font-size: 13px; margin: 6px 0; }
+    .rp-cap { font-size: var(--fs-sm); font-weight: 800; margin: 12px 0 6px; }
+    .rp-line { font-size: var(--fs-sm); margin: 8px 0; }
+    .rp-note { font-size: var(--fs-xs); color: var(--muted); }
+    .rp-warn { color: var(--red); font-weight: 700; font-size: var(--fs-sm); margin: 6px 0; }
     .rp-tiers { width: 100%; border-collapse: separate; border-spacing: 6px 0; table-layout: fixed; }
     .rp-tiers td { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; text-align: center; vertical-align: top; }
     .rp-tiers td.hit { border: 2px solid var(--main); background: var(--main-soft, #EFF6FF); }
-    .rp-tiers .k { font-size: 12px; font-weight: 800; } .rp-tiers .v { font-size: 18px; font-weight: 900; } .rp-tiers .s { font-size: 11px; color: var(--muted); }
-    .rp-tiers .here { font-size: 11px; font-weight: 800; color: var(--main); margin-top: 2px; }
-    .rp-flow { list-style: none; padding: 0; margin: 0; font-size: 13.5px; }
+    .rp-tiers .k { font-size: var(--fs-xs); font-weight: 800; } .rp-tiers .v { font-size: 18px; font-weight: 900; } .rp-tiers .s { font-size: var(--fs-xs); color: var(--muted); }
+    .rp-tiers .here { font-size: var(--fs-xs); font-weight: 800; color: var(--main); margin-top: 2px; }
+    .rp-flow { list-style: none; padding: 0; margin: 0; font-size: var(--fs-sm); }
     .rp-flow li { display: flex; gap: 10px; padding: 3px 0; }
-    .rp-flow li > span { flex: 0 0 auto; font-size: 11.5px; font-weight: 800; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; height: fit-content; }
-    .rp-mini, .rp-net { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .rp-flow li > span { flex: 0 0 auto; font-size: var(--fs-xs); font-weight: 800; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; height: fit-content; }
+    .rp-mini, .rp-net { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
     .rp-mini th, .rp-mini td, .rp-net td, .rp-net th { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; }
-    .rp-mini th { font-size: 12px; color: var(--muted); }
+    .rp-mini th { font-size: var(--fs-xs); color: var(--muted); }
     .rp-mini td.num, .rp-net td.num { text-align: right; white-space: nowrap; }
     .rp-net tr > :first-child { font-weight: 700; white-space: nowrap; width: 1%; text-align: left; }
     .rp-net td.num { width: 1%; }
-    .rp-net tr.tot .rp-note { font-size: 11.5px; font-weight: 400; }
-    .rp-net tr.tot > * { border-top: 2px solid var(--ink); border-bottom: 0; font-size: 15px; }
-    .rp-steps { margin: 0; padding-left: 20px; font-size: 13.5px; }
+    .rp-net tr.tot .rp-note { font-size: var(--fs-xs); font-weight: 400; }
+    .rp-net tr.tot > * { border-top: 2px solid var(--ink); border-bottom: 0; font-size: var(--fs-md); }
+    .rp-steps { margin: 0; padding-left: 20px; font-size: var(--fs-sm); }
     .rp-steps li { margin: 3px 0; } .rp-steps li > b { display: inline-block; min-width: 64px; }
-    .rp-years td, .rp-years th { font-size: 12.5px; }
-    .rp-list { font-size: 13px; padding-left: 20px; }
+    .rp-years td, .rp-years th { font-size: var(--fs-xs); }
+    .rp-list { font-size: var(--fs-sm); padding-left: 20px; }
     @media (max-width: 640px) { .rp-mini td.num { white-space: normal; } .rp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rp-kpis.c3 { grid-template-columns: 1fr; } }
     .lines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 10px 0; }
     .line-box { border-radius: 12px; padding: 12px 14px; }
@@ -1179,7 +1200,7 @@
     .line-box.amber { background: var(--amber-soft); color: var(--amber-ink); }
     .line-box.red   { background: var(--red-soft); color: var(--red-ink); }
     .line-box .v { font-size: 22px; font-weight: 900; margin: 2px 0; }
-    .check label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin-bottom: 6px; cursor: pointer; }
+    .check label { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-sm); margin-bottom: 6px; cursor: pointer; }
     .check input { margin-top: 4px; accent-color: var(--main); }
 
     #vfTable td { white-space: normal; }
@@ -1208,6 +1229,34 @@
   <!-- Top Header -->
 </head>
 <body>
+  <!-- 圖示：同一套線條圖示（stroke 2），取代 emoji，在各種手機上顯示一致 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-brief" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17H3v-5l2.2-5.2A2 2 0 0 1 7 5.5h10a2 2 0 0 1 1.8 1.3L21 12v5h-2M9 17h6M3 12h18"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+      <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+      <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3v3a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></symbol>
+      <symbol id="i-talk" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-in" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v8M8.5 11.5 12 15l3.5-3.5"/></symbol>
+    </defs>
+  </svg>
   <header class="site-header">
     <div class="container header-row">
       <div class="brand">
@@ -1218,10 +1267,10 @@
         </div>
       </div>
       <div class="header-actions">
-        <button type="button" class="pill-btn" id="incBadge" title="點一下切換保守／樂觀收入情境">💼 收入：保守</button>
+        <button type="button" class="pill-btn" id="incBadge" title="點一下切換保守／樂觀收入情境"><svg class="ic" aria-hidden="true"><use href="#i-brief"/></svg>收入：保守</button>
         <button type="button" class="pill-btn" id="verifyBadge" title="點擊檢視自動帳目核對">帳目核對中…</button>
-        <button type="button" class="pill-btn gear" id="themeBtn" title="切換外觀：跟隨系統 → 淺色 → 深色">🌓 跟隨系統</button>
-        <button type="button" class="pill-btn gear" id="openAdvBtn">⚙️ 進階設定</button>
+        <button type="button" class="pill-btn gear" id="themeBtn" title="切換外觀：跟隨系統 → 淺色 → 深色"><svg class="ic" aria-hidden="true"><use href="#i-contrast"/></svg>跟隨系統</button>
+        <button type="button" class="pill-btn gear" id="openAdvBtn"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>進階設定</button>
       </div>
     </div>
   </header>
@@ -1231,24 +1280,27 @@
     <button type="button" class="top-toggle" id="topToggle" aria-expanded="false"><span class="t-sum" id="topSum"></span><span class="t-act" id="topAct">設定 ▾</span></button>
   </div>
 
-  <div class="container scn-bar" id="scnBar" hidden>
-    <label class="scn-pick"><span>📁 情境</span><select id="scnSel" aria-label="已儲存的情境"></select></label>
+  <!-- 工具列：左邊情境、右邊資料來源（手機上收在「設定」裡） -->
+  <div class="container tool-row">
+  <div class="scn-bar" id="scnBar" hidden>
+    <label class="scn-pick"><span><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>情境</span><select id="scnSel" aria-label="已儲存的情境"></select></label>
     <span id="scnState" class="scn-state"></span>
     <span class="scn-act">
-      <button type="button" class="btn sm primary" id="scnSave">💾 儲存目前設定</button>
+      <button type="button" class="btn sm primary" id="scnSave"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>儲存目前設定</button>
       <button type="button" class="btn sm" id="scnSaveAs" hidden>另存新組</button>
-      <button type="button" class="btn sm" id="scnActive" hidden>📌 設為執行中</button>
+      <button type="button" class="btn sm" id="scnActive" hidden><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>設為執行中</button>
       <button type="button" class="btn sm" id="scnDel" hidden>刪除</button>
     </span>
     <span id="scnMsg" class="scn-msg" role="status"></span>
   </div>
 
-  <div class="container src-bar" id="srcBar" role="status">
-    <span id="srcText">📄 正在連線…</span>
+  <div class="src-bar" id="srcBar" role="status">
+    <span id="srcText"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>正在連線…</span>
     <span class="src-act">
       <button type="button" class="btn sm" id="srcLoad">重新讀取</button>
       <button type="button" class="btn sm" id="srcCfg">連線設定</button>
     </span>
+  </div>
   </div>
 
   <!-- Sticky Top Scenario Control Bar -->
@@ -1256,8 +1308,14 @@
     <div class="container control-grid">
       <!-- 1. Car Selection -->
       <div class="ctrl-cell">
-        <span class="ctrl-label">🚗 想看哪台車</span>
+        <span class="ctrl-label"><span><svg class="ic" aria-hidden="true"><use href="#i-car"/></svg>想看哪台車</span></span>
         <select id="car" aria-label="選擇車型"></select>
+      </div>
+
+      <!-- 桌機、只顯示車型時：右邊放目前的試算設定，免得只剩左邊一小格 -->
+      <div class="ctrl-cell ctrl-peek" id="ctrlPeek">
+        <span class="ctrl-label"><span><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>目前的試算設定</span></span>
+        <span class="peek-row"><span id="peekSum" class="peek-sum"></span><button type="button" class="btn sm" id="peekGo">到「挑車與試算」調整</button></span>
       </div>
 
       <!-- 手機：其他調整收合成一行 -->
@@ -1268,7 +1326,7 @@
       <!-- 2. Living Expense 3-in-1 Pills with Live Status -->
       <div class="ctrl-cell ctrl-more">
         <span class="ctrl-label">
-          <span>💰 每月生活費怎麼抓</span>
+          <span><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>每月生活費怎麼抓</span>
           <span id="livNowBadge" class="num" style="color:var(--main-ink)"></span>
         </span>
         <div class="seg-row" id="livPreset" role="group" aria-label="生活費情境">
@@ -1289,7 +1347,7 @@
 
       <!-- 3. Old Car Yeti -->
       <div class="ctrl-cell ctrl-more">
-        <span class="ctrl-label">🔄 舊車大白處理（元）</span>
+        <span class="ctrl-label"><span><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>舊車大白處理（元）</span></span>
         <div class="inline-pair">
           <div class="seg-row" id="yetiMode" role="group" aria-label="大白處理方式">
             <button type="button" data-v="sell">賣車商</button>
@@ -1303,7 +1361,7 @@
       <!-- 4. Lump Sum Destination -->
       <div class="ctrl-cell ctrl-more">
         <span class="ctrl-label">
-          <span>🎯 退稅與賣車款去向</span>
+          <span><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>退稅與賣車款去向</span>
           <label class="mini-chk"><input id="fillEF" type="checkbox" checked />先補備用金15萬</label>
         </span>
         <div class="seg-row" id="dest" role="group" aria-label="退稅賣車款去向">
@@ -1337,14 +1395,14 @@
         <div class="hero-kpis" id="cKpi"></div>
         <p class="hero-pick" id="cPick"></p>
         <p class="hero-act" id="cAct" hidden></p>
-        <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden>⚠️ 大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
+        <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
         <details class="fold fold-cmp" id="foldCmp"><summary><span>兩種花法的比較（照現在／照調整後）</span></summary>
           <div class="cmp-grid" id="cCompare"></div>
         </details>
         <div class="hero-actions">
-          <button type="button" id="cReportBtn" class="btn primary">📄 產生決策報告</button>
-          <button type="button" id="cNegoBtn" class="btn emerald">🤝 談價小卡</button>
-          <span style="font-size:12.5px;color:var(--muted)">報告和談價小卡都用「調整後的花法」計算。</span>
+          <button type="button" id="cReportBtn" class="btn primary"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>產生決策報告</button>
+          <button type="button" id="cNegoBtn" class="btn emerald"><svg class="ic" aria-hidden="true"><use href="#i-talk"/></svg>談價小卡</button>
+          <span style="font-size:var(--fs-xs);color:var(--muted)">報告和談價小卡都用「調整後的花法」計算。</span>
         </div>
       </section>
 
@@ -1361,7 +1419,7 @@
         <details class="fold dec" id="foldMonth"><summary><span class="fs"><h2>幾月交車最穩？</h2><span class="fold-res" id="frMonth"></span></span></summary>
         <p class="lead">用目前設定（生活費、收入、退稅去向都照上面），1～6 月交車各算一次。訂作車 1 月交車要 12 月先下訂。</p>
         <div class="tbl"><table class="detail" id="monthTable"></table></div>
-        <p class="lead" id="monthNote" style="font-size:12.5px;margin:10px 0 0"></p>
+        <p class="lead" id="monthNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
         </details>
       </section>
       <section class="card" id="downCard">
@@ -1379,7 +1437,7 @@
         <p class="lead" id="accLead"></p>
         <div id="accNote"></div>
         <div class="tbl"><table class="detail" id="accTable"></table></div>
-        <p class="lead" style="margin:8px 0 0;font-size:12px">買入含 2027 年試算表原訂的元大存入與一次投入；年底市值是 009816（0050 另計）。</p>
+        <p class="lead" style="margin:8px 0 0;font-size:var(--fs-xs)">買入含 2027 年試算表原訂的元大存入與一次投入；年底市值是 009816（0050 另計）。</p>
         </details>
       </section>
 
@@ -1387,7 +1445,7 @@
         <details class="fold"><summary><span class="fs"><h2>如果情況變差，還撐得住嗎？</h2><span class="fold-res" id="frStress"></span></span></summary>
         <p class="lead">都用「調整後的花法」，每一欄只改一個條件。</p>
         <div class="tbl"><table class="detail" id="cStress"></table></div>
-        <p class="lead" id="cStressNote" style="font-size:12.5px;margin:10px 0 0"></p>
+        <p class="lead" id="cStressNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
         </details>
       </section>
 
@@ -1395,7 +1453,7 @@
         <details class="fold"><summary><span class="fs"><h2>生活費要怎麼省</h2><span class="fold-res" id="frSave"></span></span></summary>
         <p class="lead" id="cSaveLead"></p>
         <div class="tbl"><table class="detail" id="cSave"></table></div>
-        <p class="lead" id="cSaveNote" style="font-size:12.5px;margin:10px 0 0"></p>
+        <p class="lead" id="cSaveNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
         </details>
       </section>
     </div>
@@ -1409,7 +1467,7 @@
         <p class="lead" style="margin:0">這一頁用上方你自己調的生活費、大白處理方式與退稅用途試算。</p>
         <button type="button" class="btn sm" id="resetSet" title="生活費照 2027 預算、3 月交車、大白報廢、退稅先補備用金後留現金">↺ 恢復預設</button>
       </div>
-      <div class="callout red" id="yetiWarnCars" hidden>⚠️ 大白選「賣車商」但賣出價是 0，退稅與賣車款會少算。請在上方填賣出價，或改選「報廢」。</div>
+      <div class="callout red" id="yetiWarnCars" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>大白選「賣車商」但賣出價是 0，退稅與賣車款會少算。請在上方填賣出價，或改選「報廢」。</div>
       <section class="hero-banner" id="heroBanner" aria-label="依目前設定的試算">
         <div class="hero-top">
           <span id="vPill" class="status-badge">計算中…</span>
@@ -1425,7 +1483,7 @@
           <div class="hkpi">
             <span class="k">扣掉養車後，每月還剩下</span>
             <span id="t3" class="v num">—</span>
-            <span class="s">每月留 1,000 元是最低安全線（🟡）；2,000 以上且永豐達成率 ≥ 30% 才是 🟢 寬裕</span>
+            <span class="s">每月留 1,000 元是最低安全線（<span class="lv-mark amber">偏緊繃</span>）；2,000 以上且永豐達成率 ≥ 30% 才是 <span class="lv-mark green">寬裕</span></span>
             <span class="s" id="t3m"></span>
           </div>
           <div class="hkpi">
@@ -1436,9 +1494,9 @@
         </div>
 
         <div class="hero-actions">
-          <button type="button" id="recBtn" class="btn primary">✨ 幫我配出最穩的預算</button>
-          <button type="button" id="reportBtn" class="btn emerald">📄 用目前設定產生報告</button>
-          <span style="font-size:12.5px;color:var(--muted)">一鍵自動調配 2027 分科預算，讓每月至少留 1,000 元（最低安全線）</span>
+          <button type="button" id="recBtn" class="btn primary"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>幫我配出最穩的預算</button>
+          <button type="button" id="reportBtn" class="btn emerald"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>用目前設定產生報告</button>
+          <span style="font-size:var(--fs-xs);color:var(--muted)">一鍵自動調配 2027 分科預算，讓每月至少留 1,000 元（最低安全線）</span>
         </div>
 
         <!-- One-Click Budget Plan Result Card -->
@@ -1447,7 +1505,7 @@
 
       <section class="card" id="menuCard">
         <h2>目前菜單：<span id="menuCar"></span></h2>
-        <p class="lead">這台車目前談到的每一項，依誰付錢分區；勾選與金額在「⚙️ 進階設定 → 車價與稅險」改。</p>
+        <p class="lead">這台車目前談到的每一項，依誰付錢分區；勾選與金額在「進階設定 → 車價與稅險」改。</p>
         <div id="menuBox"></div>
       </section>
 
@@ -1473,12 +1531,12 @@
           </div>
 
           <div class="gauge-ticks" id="loanTiles"></div>
-          <p class="lead" style="margin:10px 0 0;font-size:12.5px">刻度條顏色和燈號一致：綠色＝寬裕金額以內（每月剩 2,000 以上），黃色＝建議金額以內（每月剩 1,000～2,000，最低安全線），紅色＝超過建議（緩衝不到 1,000 或入不敷出）。</p>
-          <p class="lead" id="loanHint" style="margin:6px 0 0;font-size:12.5px"></p>
+          <p class="lead" style="margin:10px 0 0;font-size:var(--fs-xs)">刻度條顏色和燈號一致：綠色＝寬裕金額以內（每月剩 2,000 以上），黃色＝建議金額以內（每月剩 1,000～2,000，最低安全線），紅色＝超過建議（緩衝不到 1,000 或入不敷出）。</p>
+          <p class="lead" id="loanHint" style="margin:6px 0 0;font-size:var(--fs-xs)"></p>
         </div>
 
-        <h3 style="margin:22px 0 6px;font-size:15px">生活費花多少，就能貸多少</h3>
-        <p class="lead" style="margin:0 0 8px;font-size:12.5px">每月生活費每多花 1,000 元，能貸的金額就少約 8 萬（7 年分期的月付）。下表用「每月還剩 1,000 元」（最低安全線，🟡）當標準。</p>
+        <h3 style="margin:22px 0 6px;font-size:var(--fs-md)">生活費花多少，就能貸多少</h3>
+        <p class="lead" style="margin:0 0 8px;font-size:var(--fs-xs)">每月生活費每多花 1,000 元，能貸的金額就少約 8 萬（7 年分期的月付）。下表用「每月還剩 1,000 元」（最低安全線，<span class="lv-mark amber">偏緊繃</span>）當標準。</p>
         <div class="tbl"><table class="detail" id="loanLiv"></table></div>
       </section>
 
@@ -1491,21 +1549,21 @@
           <div style="display:flex;flex-direction:column;gap:14px">
             <div class="grid-2" style="gap:12px">
               <div class="stat-block">
-                <div style="font-size:12px;color:var(--muted);font-weight:700">目前設定的一般月份生活費</div>
+                <div style="font-size:var(--fs-xs);color:var(--muted);font-weight:700">目前設定的一般月份生活費</div>
                 <div class="big num" id="lNow"></div>
-                <div style="font-size:12px;color:var(--sub)" id="lNowDay"></div>
+                <div style="font-size:var(--fs-xs);color:var(--sub)" id="lNowDay"></div>
               </div>
               <div class="stat-block">
-                <div style="font-size:12px;color:var(--muted);font-weight:700" id="lMaxLabel">這台車允許的最高生活費</div>
+                <div style="font-size:var(--fs-xs);color:var(--muted);font-weight:700" id="lMaxLabel">這台車允許的最高生活費</div>
                 <div class="big num" id="lMax"></div>
-                <div style="font-size:12px;color:var(--sub)" id="lMaxDay"></div>
+                <div style="font-size:var(--fs-xs);color:var(--sub)" id="lMaxDay"></div>
               </div>
             </div>
             <div id="lGap" class="callout"></div>
           </div>
 
           <div>
-            <div style="font-size:13px;font-weight:700;color:var(--sub);margin-bottom:10px">
+            <div style="font-size:var(--fs-sm);font-weight:700;color:var(--sub);margin-bottom:10px">
               參考基準：2026 年 <span class="actLbl">—</span>實際每月花費（固定吃喝日用）
             </div>
             <div class="bars" id="catBars"></div>
@@ -1518,7 +1576,7 @@
 
         <details class="more" style="margin-top:18px;padding-top:12px;border-top:1px solid var(--line)">
           <summary>展開看：2028 年一整年的收入怎麼分配？</summary>
-          <p style="font-size:13px;color:var(--muted);margin:8px 0">
+          <p style="font-size:var(--fs-sm);color:var(--muted);margin:8px 0">
             最右邊紅色那段就是扣掉房貸、稅保、訂閱、優存、0050 與生活費後，每月可以撥給車子的上限（<b id="t2" class="num"></b> 元／月）。
           </p>
           <div class="stack" id="stack"></div>
@@ -1553,17 +1611,17 @@
     <!-- TAB 3: 壓力與 8 年走勢                                     -->
     <!-- ========================================================= -->
     <div id="tab-trend" class="panel" role="tabpanel" aria-labelledby="tabbtn-trend" hidden>
-      <div style="display:flex;justify-content:flex-end"><button type="button" class="btn sm" id="trPrint">🖨️ 列印／存成 PDF</button></div>
+      <div style="display:flex;justify-content:flex-end"><button type="button" class="btn sm" id="trPrint"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg>列印／存成 PDF</button></div>
       <section class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
           <h2 id="calTitle" style="margin:0">2027 年每個月的現金壓力（點擊月份看明細）</h2>
           <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700">年度
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-sm);font-weight:700">年度
               <select id="calYear" style="font:inherit;padding:5px 10px;border-radius:8px;border:1px solid var(--line)">
                 <option>2027</option><option>2028</option><option>2029</option><option>2030</option><option>2031</option><option>2032</option><option>2033</option><option>2034</option>
               </select>
             </label>
-            <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="calAll" /> 全部年度</label>
+            <label class="mini-chk" style="font-size:var(--fs-xs)"><input type="checkbox" id="calAll" /> 全部年度</label>
           </span>
         </div>
         <p class="lead">大字為當月月底日常平衡金。日常不夠時先動用永豐緊急備用金（隔年年終補回），永豐用完（做法 B 時再用郵局優存超過目標的部分；做法 A 郵局是定海神針、只進不出），還不夠才會借用稅保專款（紅字）；「含郵局」是廣義安全墊。</p>
@@ -1575,8 +1633,8 @@
         <h2>到車貸還完（2027～2034）撐得住嗎？</h2>
         <p class="lead">線是每個月月底<b>可動用的錢</b>（日常平衡金＋緊急預備金；稅保信封是已分配的錢，不算）。每年年終入帳後衝高、之後慢慢往下，<b>圓點是每年的最低點</b>，只要不跌破紅色 0 元虛線就不會見底。</p>
         <div class="chartbox"><canvas id="chart" role="img" aria-label="2027 到 2034 年每月可用總現金走勢圖，含每年最低點"></canvas></div>
-        <h3 style="margin:22px 0 4px;font-size:15px">每年年底，錢放在哪裡？</h3>
-        <p class="lead" style="margin:0 0 8px;font-size:12.5px">日常平衡金低於 0 代表暫借了信封的錢。</p>
+        <h3 style="margin:22px 0 4px;font-size:var(--fs-md)">每年年底，錢放在哪裡？</h3>
+        <p class="lead" style="margin:0 0 8px;font-size:var(--fs-xs)">日常平衡金低於 0 代表暫借了信封的錢。</p>
         <div class="chartbox" style="height:260px"><canvas id="chart2" role="img" aria-label="2027 到 2034 年每年年底資金組成堆疊長條圖"></canvas></div>
         <div id="absorb" class="callout" style="margin-top:16px"></div>
         <div class="tbl" style="margin-top:16px"><table id="yearTable"></table></div>
@@ -1589,9 +1647,9 @@
     <div id="tab-ledger" class="panel" role="tabpanel" aria-labelledby="tabbtn-ledger" hidden>
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
         <div class="sub-pills" id="ledgerSubTabs" role="group" aria-label="細節子分頁">
-          <button type="button" data-sub="monthly" aria-pressed="true">📊 逐月明細表</button>
-          <button type="button" data-sub="verify" aria-pressed="false">✅ 帳目核對與備註</button>
-          <button type="button" data-sub="actual" aria-pressed="false">🎯 實際 vs 計畫</button>
+          <button type="button" data-sub="monthly" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg>逐月明細表</button>
+          <button type="button" data-sub="verify" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>帳目核對與備註</button>
+          <button type="button" data-sub="actual" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg>實際 vs 計畫</button>
         </div>
         <button type="button" class="btn sm" id="asSheet">套用 2027 原試算表基準（試算表原收入、不換車）</button>
       </div>
@@ -1604,15 +1662,15 @@
               <h2 style="margin:0">逐月收支與水位明細表</h2>
               <p class="lead" style="margin:2px 0 0">含「平衡金回補當月赤字」明細，可與 2027 家計簿試算表「總表」逐格對照。</p>
             </div>
-            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-sm);font-weight:700">
               年度
               <select id="detailYear" style="font:inherit;padding:5px 10px;border-radius:8px;border:1px solid var(--line)">
                 <option>2027</option><option>2028</option><option>2029</option><option>2030</option><option>2031</option><option>2032</option><option>2033</option><option>2034</option>
               </select>
             </label>
             <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="dtAll" /> 全部年度</label>
-              <button type="button" class="btn sm" id="dtPrint">🖨️ 列印／存成 PDF（A4 橫式）</button>
+              <label class="mini-chk" style="font-size:var(--fs-xs)"><input type="checkbox" id="dtAll" /> 全部年度</label>
+              <button type="button" class="btn sm" id="dtPrint"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg>列印／存成 PDF（A4 橫式）</button>
             </span>
           </div>
           <div class="tbl"><table id="detailTable" class="detail"></table></div>
@@ -1667,8 +1725,8 @@
   <dialog id="advDlg" aria-labelledby="advTitle">
     <div class="dlg-head">
       <div>
-        <h2 id="advTitle">⚙️ 進階財務與貸款參數設定</h2>
-        <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted)">調整後所有圖表、車型卡片與帳目核對會立即同步更新</p>
+        <h2 id="advTitle"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg>進階財務與貸款參數設定</h2>
+        <p style="margin:2px 0 0;font-size:var(--fs-xs);color:var(--muted)">調整後所有圖表、車型卡片與帳目核對會立即同步更新</p>
       </div>
       <button type="button" class="btn primary sm" id="closeAdvBtn">完成並套用</button>
     </div>
@@ -1678,7 +1736,7 @@
         <label class="f-row"><span class="top"><span>每月固定吃喝日用</span><b id="regularV" class="num"></b></span><input id="regular" type="range" min="18000" max="40000" step="1" value="28100" /></label>
         <label class="f-row"><span class="top"><span>預留突發雜支（醫療修繕）</span><b id="lifeEnvV" class="num"></b></span><input id="lifeEnv" type="range" min="0" max="8000" step="1" value="4000" /></label>
         <label class="f-row"><span class="top"><span>偶爾的大筆消費</span><b id="optIrrV" class="num"></b></span><input id="optIrr" type="range" min="0" max="8000" step="1" value="0" /></label>
-        <span style="font-size:11.5px;color:var(--muted)" id="actNote"></span>
+        <span style="font-size:var(--fs-xs);color:var(--muted)" id="actNote"></span>
       </div>
 
       <div class="adv-box">
@@ -1702,12 +1760,12 @@
             <select id="lumpMonth"><option value="4">4 月</option><option value="5">5 月</option><option value="6" selected>6 月</option><option value="7">7 月</option><option value="8">8 月</option></select>
           </label>
         </div>
-        <label class="mini-chk" style="font-size:13px"><input id="vanTradeIn" type="checkbox" checked /> 客貨車也能領舊換新退稅（待確認）</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm)"><input id="vanTradeIn" type="checkbox" checked /> 客貨車也能領舊換新退稅（待確認）</label>
       </div>
 
       <div class="adv-box">
         <h3 id="incHead">收入（116 年軍公教調薪，法規若變動請在這裡改）</h3>
-        <p id="incNeed" class="callout amber" style="margin:0 0 10px;font-size:12.5px" hidden>要看「樂觀」情境，請填第二階段（4%）的應發與實發，按最下面的「💾 儲存到後端」。保守情境直接用試算表收入表，不用填。</p>
+        <p id="incNeed" class="callout amber" style="margin:0 0 10px;font-size:var(--fs-xs)" hidden>要看「樂觀」情境，請填第二階段（4%）的應發與實發，按最下面的「儲存到後端」。保守情境直接用試算表收入表，不用填。</p>
         <label class="f-row">收入情境
           <select id="incMode">
             <option value="s1" selected>保守：試算表收入表（已含第一階段加給）</option>
@@ -1725,10 +1783,10 @@
           <label class="f-row">4% 開始入帳的月份（當月補發 1 月起差額）
             <select id="s2Month"><option value="2">2 月</option><option value="3" selected>3 月</option><option value="4">4 月</option><option value="5">5 月</option><option value="6">6 月</option></select>
           </label>
-          <label class="mini-chk" style="font-size:12.5px;grid-column:1/-1"><input id="meritRetro" type="checkbox" /> 4% 補發也含 115 年度考績獎金差額（考績依 116/1/1 待遇；沒有明文，預設不含）</label>
+          <label class="mini-chk" style="font-size:var(--fs-xs);grid-column:1/-1"><input id="meritRetro" type="checkbox" /> 4% 補發也含 115 年度考績獎金差額（考績依 116/1/1 待遇；沒有明文，預設不含）</label>
           <label class="f-row">補發留到 2027 的金額（當 1 月期初）<input id="backpay" type="number" step="100" value="0" /></label>
         </div>
-        <label class="mini-chk" style="font-size:13px;margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 多的錢盡快買 009816：每年 2 月（2027 起）先補緊急備用金到目標，剩下的買 009816，只留到下次年終前要用的錢（日常平衡金不低於下面的安全墊）。之後不夠時先動用備用金，再不夠才賣 009816</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm);margin-top:6px"><input id="etfYearly" type="checkbox" checked /> 多的錢盡快買 009816：每年 2 月（2027 起）先補緊急備用金到目標，剩下的買 009816，只留到下次年終前要用的錢（日常平衡金不低於下面的安全墊）。之後不夠時先動用備用金，再不夠才賣 009816</label>
         <label class="f-row" style="max-width:260px">日常平衡金安全墊<input id="etfBuffer" type="number" step="1000" value="0" /></label>
         <div class="two-col" style="margin-top:6px">
           <label class="f-row">緊急備用金目標 <small class="pf-src" data-for="pfEfTarget"></small><input id="pfEfTarget" type="number" step="10000" value="0" /></label>
@@ -1759,11 +1817,11 @@
         <div class="f-row" style="margin-top:6px">
           <span>必要時可以停掉的訂閱（一鍵配預算不夠時才會停；金額＝2027 年 12 個月平均）</span>
           <div id="pfSubsList" class="subs-list"></div>
-          <span id="pfSubsSum" style="font-size:12px;color:var(--muted)"></span>
+          <span id="pfSubsSum" style="font-size:var(--fs-xs);color:var(--muted)"></span>
         </div>
-        <p id="s2Hint" style="font-size:12px;color:var(--muted);margin:4px 0 0" hidden></p>
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 4px"><button type="button" class="btn primary sm" id="pfSave">💾 儲存到後端（家人的手機也會用這組）</button><span id="pfMsg" style="font-size:12px;color:var(--muted)"></span></div>
-        <p class="sm" style="margin:4px 0 10px;color:var(--muted);font-size:12px">保守：薪資、年終、考績都照試算表收入表（試算表以甲等 2 個月計，選乙等時考績等比例換算）。樂觀：4% 從上面選的月份起入帳，當月補發 1 月起的差額與 115 年度考績差額（考績依 116/1/1 待遇）；2028 年起年終、考績都用第二階段應發 ×（月數）×（1－預扣）。年終和考績的月份照試算表（2 月）。超出試算表收入的部分抽 10% 奉獻（取百元）；試算表預算已含試算表收入的奉獻。</p>
+        <p id="s2Hint" style="font-size:var(--fs-xs);color:var(--muted);margin:4px 0 0" hidden></p>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 4px"><button type="button" class="btn primary sm" id="pfSave"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>儲存到後端（家人的手機也會用這組）</button><span id="pfMsg" style="font-size:var(--fs-xs);color:var(--muted)"></span></div>
+        <p class="sm" style="margin:4px 0 10px;color:var(--muted);font-size:var(--fs-xs)">保守：薪資、年終、考績都照試算表收入表（試算表以甲等 2 個月計，選乙等時考績等比例換算）。樂觀：4% 從上面選的月份起入帳，當月補發 1 月起的差額與 115 年度考績差額（考績依 116/1/1 待遇）；2028 年起年終、考績都用第二階段應發 ×（月數）×（1－預扣）。年終和考績的月份照試算表（2 月）。超出試算表收入的部分抽 10% 奉獻（取百元）；試算表預算已含試算表收入的奉獻。</p>
       </div>
 
       <div class="adv-box">
@@ -1778,18 +1836,18 @@
         </div>
         <label class="f-row"><span class="top"><span>未來學費等每月增加</span><b id="eduV" class="num"></b></span><input id="edu" type="range" min="0" max="10000" step="500" value="0" /></label>
         <label class="f-row"><span class="top"><span>固定訂閱每月刪減</span><b id="subsCutV" class="num"></b></span><input id="subsCut" type="range" min="0" max="2000" step="1" value="0" /></label>
-        <label class="mini-chk" style="font-size:13px"><input id="lockEF" type="checkbox" checked /> 每年年終入帳時存緊急預備金（補到目標）</label>
-        <label class="mini-chk" style="font-size:13px"><input id="efMerge" type="checkbox" /> 做法 B：緊急備用金目標合併計算郵局公教優存（永豐＋郵局滿目標即停補，退稅多的照「退稅與賣車款去向」）</label>
-        <label class="mini-chk" style="font-size:13px"><input id="postToEtf" type="checkbox" checked /> 做法 B 時，永豐＋郵局合計超過目標，郵局優存多的整千轉 009816（會缺錢的年度整年不轉；做法 A 郵局只進不出，這格不作用）</label>
-        <label class="mini-chk" style="font-size:13px"><input id="dca" type="checkbox" checked /> 0050 每月 3,000 不停扣</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm)"><input id="lockEF" type="checkbox" checked /> 每年年終入帳時存緊急預備金（補到目標）</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm)"><input id="efMerge" type="checkbox" /> 做法 B：緊急備用金目標合併計算郵局公教優存（永豐＋郵局滿目標即停補，退稅多的照「退稅與賣車款去向」）</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm)"><input id="postToEtf" type="checkbox" checked /> 做法 B 時，永豐＋郵局合計超過目標，郵局優存多的整千轉 009816（會缺錢的年度整年不轉；做法 A 郵局只進不出，這格不作用）</label>
+        <label class="mini-chk" style="font-size:var(--fs-sm)"><input id="dca" type="checkbox" checked /> 0050 每月 3,000 不停扣</label>
       </div>
 
       <div class="adv-box">
         <h3>一次投入 009816（這台裝置）</h3>
-        <p class="sm" style="margin:0 0 6px;color:var(--muted);font-size:12px">來源選「日常平衡金」會從永豐日常平衡金拿錢（影響之後的周轉）；選「看板外的存款」只把市值算進總資產。</p>
+        <p class="sm" style="margin:0 0 6px;color:var(--muted);font-size:var(--fs-xs)">來源選「日常平衡金」會從永豐日常平衡金拿錢（影響之後的周轉）；選「看板外的存款」只把市值算進總資產。</p>
         <div id="etfLumpList" class="lump-list"></div>
         <button type="button" class="btn sm" id="etfLumpAdd">＋ 新增一筆</button>
-        <div id="etfLumpHint" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
+        <div id="etfLumpHint" style="font-size:var(--fs-xs);color:var(--muted);margin-top:8px"></div>
       </div>
     </div>
   </dialog>
@@ -1803,10 +1861,10 @@
   <dialog id="cfgDlg" aria-labelledby="cfgTitle">
     <form id="cfgForm" style="padding:22px;display:grid;gap:12px;min-width:min(420px,90vw)">
       <h2 id="cfgTitle" style="margin:0;font-size:18px">連線到家計簿後端</h2>
-      <p style="margin:0;font-size:13px;color:var(--muted)">和家計簿 App 用同一組網址和密碼。這支手機已經設定過 App 的話會自動帶入。</p>
+      <p style="margin:0;font-size:var(--fs-sm);color:var(--muted)">和家計簿 App 用同一組網址和密碼。這支手機已經設定過 App 的話會自動帶入。</p>
       <label class="f-row">Apps Script 網址（…/exec）<input id="cfgUrl" type="url" required autocomplete="off" /></label>
       <label class="f-row">密碼<input id="cfgKey" type="password" autocomplete="off" placeholder="網址裡已有 ?k= 就不用填" /></label>
-      <p id="cfgErr" style="margin:0;font-size:12.5px;color:var(--red-ink)" role="alert"></p>
+      <p id="cfgErr" style="margin:0;font-size:var(--fs-xs);color:var(--red-ink)" role="alert"></p>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn sm" id="cfgCancel">取消</button><button type="submit" class="btn primary sm" id="cfgSave">連線並儲存</button></div>
     </form>
   </dialog>
@@ -1818,7 +1876,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
         <div>
           <h2 id="ngTitle" style="margin:0;font-size:20px">談價小卡</h2>
-          <p id="ngMeta" style="margin:2px 0 0;font-size:12px;color:var(--muted)"></p>
+          <p id="ngMeta" style="margin:2px 0 0;font-size:var(--fs-xs);color:var(--muted)"></p>
         </div>
         <button type="button" class="btn sm" id="ngClose" style="white-space:nowrap;flex-shrink:0">關閉</button>
       </div>
@@ -1833,11 +1891,11 @@
     <div class="dlg-head">
       <div>
         <h2 id="rpTitle">購車方案報告</h2>
-        <p style="margin:2px 0 0;font-size:12px;color:var(--muted)" id="rpMeta"></p>
+        <p style="margin:2px 0 0;font-size:var(--fs-xs);color:var(--muted)" id="rpMeta"></p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <label class="mini-chk" style="font-size:12.5px"><input type="checkbox" id="rpWithNego" /> 含談價攻略</label>
-        <button type="button" class="btn primary sm" id="rpPrint">🖨️ 列印／存成 PDF</button>
+        <label class="mini-chk" style="font-size:var(--fs-xs)"><input type="checkbox" id="rpWithNego" /> 含談價攻略</label>
+        <button type="button" class="btn primary sm" id="rpPrint"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg>列印／存成 PDF</button>
         <button type="button" class="btn sm" id="rpCopy">複製報告</button>
         <button type="button" class="btn sm" id="ngCopy">複製談價攻略</button>
         <button type="button" class="btn sm" id="rpClose">關閉</button>
@@ -2278,8 +2336,9 @@
     const layerTxt = x => `第一層（日常平衡金＋永豐，不含稅保信封）${fmt(x.bal + x.ef)}，永豐 ${fmt(x.ef)}（達成率 ${efPct(x.ef)}）｜含郵局優存的廣義安全墊 ${fmt(x.bal + x.efWide)}，` + (mergeOn() ? `永豐＋郵局 ${fmt(x.efWide)}（廣義達成率 ${efPct(x.efWide)}）` : `郵局定海神針 ${fmt(x.postBal)}`);
     const wan = n => ((Math.round(n / 1000) / 10) || 0).toFixed(1) + ' 萬';
     const ym = r => r ? `${r.y} 年 ${r.m} 月` : '';
-    const LV = { green: '🟢 可以買，生活寬裕', amber: '🟡 可以買，但偏緊繃（須嚴控預算）', red: '🔴 負擔過重，建議調整預算或車型' };
-    const LVS = { green: '🟢 寬裕', amber: '🟡 偏緊繃', red: '🔴 負擔過重' };
+    const LV = { green: '可以買，生活寬裕', amber: '可以買，但偏緊繃（須嚴控預算）', red: '負擔過重，建議調整預算或車型' };   // 燈號顏色用 CSS 色點（.status-badge::before／.lv-mark）
+    const LVS = { green: '寬裕', amber: '偏緊繃', red: '負擔過重' };
+    const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
     // 黃燈的原因（報告橫幅補一句）
     const amberWhy = h => [h.spare < 2000 ? `最差的一年（${h.worstYear} 年）每月只剩 ${fmt(h.spare)}（建議格，寬裕要 2,000 以上）` : '', h.efRate < 0.3 ? `最吃緊時永豐備用金達成率只有 ${Math.floor(h.efRate * 100)}%（寬裕要 30% 以上）` : ''].filter(Boolean).join('；');
     const state = { car: 'CQ373', yetiMode: 'sell', dest: 'cash', selectedCalMonth: 0, ledgerSub: 'monthly' };
@@ -2383,18 +2442,18 @@
     }
     // 手機頂端的一行摘要：收入｜核對｜情境（帳目核對有不符時用紅字）
     function renderTopSum() {
-      const inc = $('incBadge').textContent.replace(/^💼\s*/, ''), vf = $('verifyBadge'), bad = vf.classList.contains('bad');
+      const inc = $('incBadge').textContent.trim(), vf = $('verifyBadge'), bad = vf.classList.contains('bad');
       const sel = $('scnSel'), scn = sel && sel.value ? sel.options[sel.selectedIndex].textContent : '';
-      $('topSum').innerHTML = `${esc(inc)}｜<span class="${bad ? 'bad' : ''}">${esc(vf.textContent.replace(/^[✅❌]\s*帳目/, ''))}</span>${scn ? '｜📁 ' + esc(scn) + ($('scnState').textContent ? '（已修改）' : '') : ''}`;
+      $('topSum').innerHTML = `${esc(inc)}｜<span class="${bad ? 'bad' : ''}">${esc(vf.textContent.trim().replace(/^(?:[✅❌]\s*)?帳目/, ''))}</span>${scn ? '｜' + ic('folder') + esc(scn) + ($('scnState').textContent ? '（已修改）' : '') : ''}`;
     }
     function renderScnBar() {
       $('scnBar').hidden = false;
       const cur = scnCur(), dirty = !!cur && JSON.stringify(captureScenario()) !== scnBase;
       $('scnSel').innerHTML = `<option value="">${presets.length ? '（目前設定，未存）' : '還沒有儲存的情境'}</option>` + presets.map(x => `<option value="${esc(x.id)}" ${x.id === scnId ? 'selected' : ''}>${esc(x.name)}${x.id === scnActive ? '（執行中）' : ''}</option>`).join('');
-      $('scnActive').hidden = !cur; $('scnActive').textContent = cur && cur.id === scnActive ? '取消執行中' : '📌 設為執行中';
+      $('scnActive').hidden = !cur; $('scnActive').innerHTML = cur && cur.id === scnActive ? '取消執行中' : ic('pin') + '設為執行中';
       $('scnState').textContent = dirty ? '已修改' : '';
       if (dirty && /^已(存|套用)/.test($('scnMsg').textContent)) $('scnMsg').textContent = '';   // 改了設定就不再顯示「已存／已套用」
-      $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
+      $('scnSave').innerHTML = ic('save') + (cur ? (dirty ? '覆蓋這組' : '已存') : '儲存目前設定');
       $('scnSave').disabled = !!cur && !dirty;
       $('scnSaveAs').hidden = !cur; $('scnDel').hidden = !cur;
       { const act = presets.find(x => x.id === scnActive); $('frScn').className = 'fold-res';
@@ -2407,7 +2466,7 @@
       $('scnTable').innerHTML = '<tr><th>情境</th><th>車型</th><th>結果</th><th>實貸</th><th>每月養車</th><th>最差年度月剩</th><th>最吃緊可動用</th><th>含郵局</th><th>' + YLAST + ' 淨值</th><th></th></tr>' +
         presets.map(x => { const o = scnResult(x.s), df = scnDiff(x.s, captureScenario());
           const dTxt = !df.length ? '和目前設定相同' : df.slice(0, 4).join('、') + (df.length > 4 ? ` 等 ${df.length} 項` : '');
-          return `<tr class="${x.id === scnId ? 'cur' : ''}" data-scn="${esc(x.id)}"><td style="text-align:left">${esc(x.name)}<span class="scn-diff">${esc(dTxt)}</span></td><td>${esc(o.car)}</td><td><span class="status-badge ${o.level}" style="font-size:11px;padding:1px 8px">${LVS[o.level]}</span></td>` +
+          return `<tr class="${x.id === scnId ? 'cur' : ''}" data-scn="${esc(x.id)}"><td style="text-align:left">${esc(x.name)}<span class="scn-diff">${esc(dTxt)}</span></td><td>${esc(o.car)}</td><td><span class="status-badge ${o.level}" style="font-size:var(--fs-xs);padding:1px 8px">${LVS[o.level]}</span></td>` +
             `<td class="num">${o.car === 'YETI' ? '—' : wan(o.principal)}</td><td class="num">${fmt(o.monthly)}</td><td class="num${o.spare < 0 ? ' neg' : ''}">${fmt(o.spare)}</td><td class="num${o.minBal < 0 ? ' neg' : ''}">${fmt(o.minBal)}</td><td class="num">${fmt(o.wide)}</td><td class="num">${fmt(o.net)}</td>` +
             `<td><button type="button" class="btn sm" data-scn-apply="${esc(x.id)}">套用</button></td></tr>`; }).join('');
     }
@@ -2488,11 +2547,11 @@
       $('actTable').parentNode.hidden = v.state !== 'ok';   // 沒有比較資料時不留空表格框
       const sum = $('actSum');
       sum.className = 'act-sum';
-      if (v.state === 'noPlan') { sum.textContent = presets.length ? '還沒有「執行中的計畫」：在上方情境選一組，按「📌 設為執行中」。' : '先把打算照做的設定存成情境，再按「📌 設為執行中」。'; return; }
+      if (v.state === 'noPlan') { sum.textContent = presets.length ? '還沒有「執行中的計畫」：在上方情境選一組，按「設為執行中」。' : '先把打算照做的設定存成情境，再按「設為執行中」。'; return; }
       if (v.state === 'noData') { sum.textContent = `執行中的計畫：「${v.P.name}」。2027 年還沒有過完的月份，1 月過完後這裡會開始比。`; return; }
       const bad = v.overBad || v.efBad;
       sum.classList.add(bad ? 'bad' : 'ok');
-      sum.textContent = `執行中的計畫：「${v.P.name}」。` + (bad ? '⚠️ ' + actHeadline(v) : `✅ 跟得上計畫（生活費累計${v.cum > 0 ? '多花 ' + fmt(v.cum) : '省下 ' + fmt(-v.cum)}）${v.hit >= 0 ? '；但' + actHeadline(v).split('；').pop() : ''}`);
+      sum.innerHTML = esc(`執行中的計畫：「${v.P.name}」。`) + (bad ? ic('alert') + esc(actHeadline(v)) : ic('check') + esc(`跟得上計畫（生活費累計${v.cum > 0 ? '多花 ' + fmt(v.cum) : '省下 ' + fmt(-v.cum)}）${v.hit >= 0 ? '；但' + actHeadline(v).split('；').pop() : ''}`));
       $('actTable').innerHTML = '<tr><th>月份</th><th>計畫生活費</th><th>實際花費</th><th>差</th><th>累計差</th><th>計畫備用金</th><th>實際備用金</th><th>差</th></tr>' +
         v.rows.map(r => `<tr><td>2027/${r.m}</td><td class="num">${fmt(r.plan)}</td><td class="num">${fmt(r.spent)}</td><td class="num${r.diff > 0 ? ' neg' : ''}">${r.diff > 0 ? '+' : ''}${fmt(r.diff)}</td><td class="num${r.cum > 0 ? ' neg' : ''}">${r.cum > 0 ? '+' : ''}${fmt(r.cum)}</td>` +
           `<td class="num">${fmt(r.efPlan)}</td><td class="num">${fmt(r.ef)}</td><td class="num${r.efDiff < 0 ? ' neg' : ''}">${r.efDiff > 0 ? '+' : ''}${fmt(r.efDiff)}</td></tr>`).join('');
@@ -2508,7 +2567,7 @@
       const v = actualVsPlan(), el = $('cAct');
       const bad = v.state === 'ok' && (v.overBad || v.efBad);
       el.hidden = !bad;
-      if (bad) { el.className = 'hero-act bad'; el.innerHTML = `⚠️ 執行中的計畫「${esc(v.P.name)}」落後：${esc(actHeadline(v))}<button type="button" class="btn sm" id="cActGo">看實際 vs 計畫</button>`; }
+      if (bad) { el.className = 'hero-act bad'; el.innerHTML = `${ic('alert')}執行中的計畫「${esc(v.P.name)}」落後：${esc(actHeadline(v))}<button type="button" class="btn sm" id="cActGo">看實際 vs 計畫</button>`; }
     }
     function deletePreset() {
       const cur = scnCur(), cfg = cfgOf(); if (!cur || !cfg) return;
@@ -2528,7 +2587,7 @@
         <select data-k="y" aria-label="年">${yOpt(L.y)}</select><select data-k="m" aria-label="月">${mOpt(L.m)}</select>
         <input data-k="amt" type="number" step="1000" min="0" value="${L.amt || 0}" aria-label="金額" />
         <select data-k="src" aria-label="來源"><option value="bal" ${L.src !== 'ext' ? 'selected' : ''}>日常平衡金</option><option value="ext" ${L.src === 'ext' ? 'selected' : ''}>看板外的存款</option></select>
-        <button type="button" class="btn sm" data-del="${i}" aria-label="刪除這筆">刪除</button></div>`).join('') || '<span style="font-size:12px;color:var(--muted)">還沒有一次投入。</span>';
+        <button type="button" class="btn sm" data-del="${i}" aria-label="刪除這筆">刪除</button></div>`).join('') || '<span style="font-size:var(--fs-xs);color:var(--muted)">還沒有一次投入。</span>';
     }
     // 建議：每年年終入帳月，從日常平衡金再拿多少不會讓之後的日常平衡金變負（＝不會提早動用備用金）
     function lumpAdvice(p, carId) {
@@ -2643,9 +2702,9 @@
         if (el) el.textContent = `${LVS[x.level]} · ${x.spare >= 0 ? '剩 ' + fmt(x.spare) : '缺 ' + fmt(-x.spare)}`;
       });
       $('livNowBadge').textContent = `目前 ${fmt(nowLiv)}／月`;
-      $('ctrlSum').textContent = `生活費 ${fmt(nowLiv)}｜大白${p.yetiMode === 'sell' ? '賣 ' + wan(p.yetiSale) : '報廢'}｜${({ cash: '留現金', paydown: '提前還本', etf: '買 009816' })[p.dest]}`;
+      $('ctrlSum').textContent = $('peekSum').textContent = `生活費 ${fmt(nowLiv)}｜大白${p.yetiMode === 'sell' ? '賣 ' + wan(p.yetiSale) : '報廢'}｜${({ cash: '留現金', paydown: '提前還本', etf: '買 009816' })[p.dest]}`;
       const noS2 = !(p.net2 > 0 && p.gross2 > 0);   // 沒填第二階段：樂觀會退回保守（incomeOf 的 s2 判斷）
-      $('incBadge').textContent = '💼 收入：' + (p.incMode === 's2' ? (noS2 ? '樂觀（未填）' : '樂觀 +4%') : ({ s1: '保守', sheet: '試算表原值' })[p.incMode]);
+      $('incBadge').innerHTML = ic('brief') + '收入：' + (p.incMode === 's2' ? (noS2 ? '樂觀（未填）' : '樂觀 +4%') : ({ s1: '保守', sheet: '試算表原值' })[p.incMode]);
       $('incBadge').className = 'pill-btn' + (p.incMode === 's2' && noS2 ? ' warn' : '');
       $('incNeed').hidden = !noS2;
 
@@ -2713,16 +2772,16 @@
         const pLeft = Math.max(6, Math.min(94, pct(curLoan)));
         pinEl.style.left = pLeft.toFixed(1) + '%';
         pinLine.style.left = pct(curLoan).toFixed(1) + '%';
-        pinEl.textContent = `📍 ${car.id} 要貸 ${wan(curLoan)}`;
+        pinEl.innerHTML = ic('pin') + esc(`${car.id} 要貸 ${wan(curLoan)}`);
         $('gaugeCarLabel').textContent = `${car.id} 貸款位置檢核`;
         const fitLabel = tiers.comfort != null && curLoan <= tiers.comfort
-          ? '🟢 在寬裕金額內'
+          ? ['green', '在寬裕金額內']
           : tiers.opt != null && curLoan <= tiers.opt
-            ? '🟡 在建議金額內（每月只留 1,000～2,000）'
+            ? ['amber', '在建議金額內（每月只留 1,000～2,000）']
             : tiers.max != null && curLoan <= tiers.max
-              ? '🔴 超過建議，每月緩衝不到 1,000'
-              : '🔴 超過照目前生活費能負擔的金額';
-        $('gaugeFitText').textContent = fitLabel;
+              ? ['red', '超過建議，每月緩衝不到 1,000']
+              : ['red', '超過照目前生活費能負擔的金額'];
+        $('gaugeFitText').innerHTML = `<span class="lv-mark ${fitLabel[0]}">${fitLabel[1]}</span>`;
       }
 
       const mon = L => {
@@ -2756,14 +2815,14 @@
         V.innerHTML = `續開大白不用貸款。下面的數字以 CQ333 當參考：照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多貸 <b>${tiers.opt == null ? '0' : wan(tiers.opt)}</b>。`;
       } else if (tiers.opt != null && curLoan <= tiers.opt) {
         V.className = 'callout ' + (tiers.comfort != null && curLoan <= tiers.comfort ? 'green' : 'amber');
-        V.innerHTML = `✅ <b>${car.id} 要貸 ${wan(curLoan)}</b>（辦到好總價，不付頭期）。照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多可貸 <b>${wan(tiers.opt)}</b>，還有 ${wan(tiers.opt - curLoan)} 的空間，<b>可以全額貸款</b>。`;
+        V.innerHTML = `${ic('check')}<b>${car.id} 要貸 ${wan(curLoan)}</b>（辦到好總價，不付頭期）。照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多可貸 <b>${wan(tiers.opt)}</b>，還有 ${wan(tiers.opt - curLoan)} 的空間，<b>可以全額貸款</b>。`;
       } else if (tiers.opt != null) {
         const gap = Math.ceil((curLoan - tiers.opt) / 10000) * 10000;
         V.className = 'callout amber';
-        V.innerHTML = `⚠️ <b>${car.id} 要貸 ${wan(curLoan)}</b>，但照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多只能貸 <b>${wan(tiers.opt)}</b>，超出約 ${wan(gap)}。兩個辦法擇一：<br>① 每月生活費降到 <b>${needLiv == null ? '—' : fmt(needLiv)}</b> 元以下（可按上方「幫我配出最穩的預算」）；② 準備頭期款約 <b>${wan(gap)}</b>，只貸 ${wan(curLoan - gap)}。`;
+        V.innerHTML = `${ic('alert')}<b>${car.id} 要貸 ${wan(curLoan)}</b>，但照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，建議最多只能貸 <b>${wan(tiers.opt)}</b>，超出約 ${wan(gap)}。兩個辦法擇一：<br>① 每月生活費降到 <b>${needLiv == null ? '—' : fmt(needLiv)}</b> 元以下（可按上方「幫我配出最穩的預算」）；② 準備頭期款約 <b>${wan(gap)}</b>，只貸 ${wan(curLoan - gap)}。`;
       } else {
         V.className = 'callout red';
-        V.innerHTML = `🔴 <b>${car.id} 要貸 ${wan(curLoan)}</b>，但照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，扣掉房貸、稅保等固定支出後已經剩不到 1,000 元，<b>貸多少都不安全</b>，所以下面三格顯示「—」。` +
+        V.innerHTML = `${ic('x')}<b>${car.id} 要貸 ${wan(curLoan)}</b>，但照目前每月生活費 <b>${fmt(nowLiv)}</b> 元，扣掉房貸、稅保等固定支出後已經剩不到 1,000 元，<b>貸多少都不安全</b>，所以下面三格顯示「—」。` +
           (needLiv == null ? '生活費怎麼降都不夠，建議改選較便宜的車型或準備頭期款。' : `要全額貸款，每月生活費要降到 <b>${fmt(needLiv)}</b> 元以下（比現在少 ${fmt(nowLiv - needLiv)}），可按上方「幫我配出最穩的預算」。`);
       }
 
@@ -2774,7 +2833,7 @@
           const t = maxWhere(0, 1500000, L => { const h = health(p, tiers.ref, { regular: R, irregular: I, loanOverride: L }); return h.r.firstBreak === null && h.spare >= 1000; }, 1000);
           const need = yeti ? simulate(p, tiers.ref).principal0 : curLoan;
           const now = R + I === nowLiv ? ' style="background:var(--main-soft, #EFF6FF)"' : '';
-          const res = t == null ? '<span class="neg">貸不了</span>' : t >= need ? '<span style="color:var(--green-ink)">✅ 可全額貸</span>' : `<span style="color:var(--amber-ink)">頭期約 ${wan(Math.ceil((need - t) / 10000) * 10000)}</span>`;
+          const res = t == null ? '<span class="neg">貸不了</span>' : t >= need ? `<span style="color:var(--green-ink)">${ic('check')}可全額貸</span>` : `<span style="color:var(--amber-ink)">頭期約 ${wan(Math.ceil((need - t) / 10000) * 10000)}</span>`;
           return `<tr${now}><td>${n}${now ? '（目前）' : ''}</td><td class="num">${fmt(R + I)}</td><td class="num"><b>${t == null ? '0' : wan(t)}</b></td><td>${res}</td></tr>`;
         }).join('') +
         (needLiv == null ? '' : `<tr class="tot"><td>剛好能全額貸</td><td class="num"><b>${fmt(needLiv)}</b></td><td class="num">${yeti ? '—' : wan(curLoan)}</td><td>生活費在這以下就不用頭期</td></tr>`);
@@ -2795,11 +2854,11 @@
         g.textContent = '這台車的月付已經超過每月養車預算上限，生活費再低也撐不住。';
       } else if (gap >= 0) {
         g.className = 'callout ' + (h.level === 'green' ? 'green' : 'amber');
-        g.innerHTML = h.level === 'green' ? `✅ <b>目前的生活費很寬裕</b>，守住最低安全線之外，每月還有 <b>${fmt(gap)} 元</b>的彈性空間。`
-          : `🟡 <b>目前的生活費守得住最低安全線</b>（每月留 1,000），還有 <b>${fmt(gap)} 元</b>的彈性；要到 🟢 寬裕，月剩要 2,000 以上且永豐達成率 ≥ 30%。`;
+        g.innerHTML = h.level === 'green' ? `${ic('check')}<b>目前的生活費很寬裕</b>，守住最低安全線之外，每月還有 <b>${fmt(gap)} 元</b>的彈性空間。`
+          : `<span class="lv-mark amber"></span><b>目前的生活費守得住最低安全線</b>（每月留 1,000），還有 <b>${fmt(gap)} 元</b>的彈性；要到<span class="lv-mark green">寬裕</span>，月剩要 2,000 以上且永豐達成率 ≥ 30%。`;
       } else {
         g.className = 'callout ' + (gap > -3000 ? 'amber' : 'red');
-        g.innerHTML = `💡 每月要少花 <b>${fmt(-gap)} 元</b>，相當於<b>每天少花 ${fmt(-gap / 30)} 元（約${dayHint(-gap / 30)}）</b>。跟 2026 年 ${D.actualLabel}實際平均 ${fmt(D.actualRegular + D.actualIrregular)} 元比，需減少 ${fmt(D.actualRegular + D.actualIrregular - mxLiv)} 元。`;
+        g.innerHTML = `${ic('bulb')}每月要少花 <b>${fmt(-gap)} 元</b>，相當於<b>每天少花 ${fmt(-gap / 30)} 元（約${dayHint(-gap / 30)}）</b>。跟 2026 年 ${D.actualLabel}實際平均 ${fmt(D.actualRegular + D.actualIrregular)} 元比，需減少 ${fmt(D.actualRegular + D.actualIrregular - mxLiv)} 元。`;
       }
 
       const maxCat = Math.max(...Object.values(D.actual));
@@ -2841,9 +2900,9 @@
                     ${c.price ? `<span class="chip">定價 ${wan(c.price)}</span>` : ''}
                   </div>
                 </div>
-                <span class="status-badge ${x.level}" style="font-size:12px;padding:4px 10px">${LVS[x.level]}</span>
+                <span class="status-badge ${x.level}" style="font-size:var(--fs-xs);padding:4px 10px">${LVS[x.level]}</span>
               </div>
-              <p style="font-size:12px;color:var(--muted);margin:8px 0 12px">${c.note}</p>
+              <p style="font-size:var(--fs-xs);color:var(--muted);margin:8px 0 12px">${c.note}</p>
               <div class="cc-nums">
                 <div>
                   <div class="nk">${isY ? '預估維修攤提' : '實貸本金'}</div>
@@ -2861,7 +2920,7 @@
               </div>
             </div>
             <button type="button" class="btn ${isSel ? 'primary' : ''}" data-car="${c.id}" ${isSel ? 'disabled' : ''} style="width:100%;justify-content:center">
-              ${isSel ? '✓ 目前正在試算這台' : '選這台試算'}
+              ${isSel ? ic('check') + '目前正在試算這台' : '選這台試算'}
             </button>
           </div>
         `;
@@ -2882,7 +2941,7 @@
             const pay = (k === 'paydown' ? x.paymentNow : x.payment0) + p.taxIns;
             return `<tr class="${k === state.dest ? 'sel' : ''}"><td><b>${n}</b></td><td class="num">${fmt(u.toEF)}</td><td class="num">${fmt(pay)}</td><td class="num">${fmt(x.minBal)}</td><td style="text-align:left">${x.firstBreak !== null ? ym(x.rows[x.firstBreak]) : `到 ${YLAST} 年不會`}</td><td class="num"><b>${fmt(x.netEnd)}</b></td></tr>`;
           }).join('') +
-          '<tr><td colspan="6" style="text-align:left;font-size:12px;color:var(--muted);white-space:normal">註：' + YLAST + ' 年底淨值＝日常平衡金＋預備金＋009816 與 0050 市值＋車子殘值－車貸餘額（0050 三種做法相同，差別只在 009816）。</td></tr>';
+          '<tr><td colspan="6" style="text-align:left;font-size:var(--fs-xs);color:var(--muted);white-space:normal">註：' + YLAST + ' 年底淨值＝日常平衡金＋預備金＋009816 與 0050 市值＋車子殘值－車貸餘額（0050 三種做法相同，差別只在 009816）。</td></tr>';
       }
 
       // ---- Tab 3: De-noised 2027 Calendar ----
@@ -2900,10 +2959,10 @@
         let keyEv = '';
         let evCls = '';
         if (gi === 0 && row.bal < 0 && !row.bonus) { keyEv = '年終前先暫借稅保'; evCls = 'warn'; }
-        else if (row.bonus > 0) { keyEv = '💰 年終＋考績入帳'; }
-        else if (row.ev.includes('交車起貸')) { keyEv = `🚗 交車起貸 ${fmt(r.payment0)}`; }
-        else if (row.ev.includes('退稅／賣車款入帳')) { keyEv = `🎉 入帳 ${wan(r.lump.total)}`; }
-        else if (isBorrow) { keyEv = `⚠️ 借用專款 ${fmt(-row.bal)}`; evCls = 'bad'; }
+        else if (row.bonus > 0) { keyEv = ic('wallet') + '年終＋考績入帳'; }
+        else if (row.ev.includes('交車起貸')) { keyEv = `${ic('car')}交車起貸 ${fmt(r.payment0)}`; }
+        else if (row.ev.includes('退稅／賣車款入帳')) { keyEv = `${ic('in')}入帳 ${wan(r.lump.total)}`; }
+        else if (isBorrow) { keyEv = `${ic('alert')}借用專款 ${fmt(-row.bal)}`; evCls = 'bad'; }
         else if (drew) { keyEv = `動用預備金 ${fmt(row.draw)}`; evCls = 'warn'; }
         else if (i === 6 && D.travel) { keyEv = `國旅卡 ${fmt(D.travel)} 入帳`; }
 
@@ -2915,7 +2974,7 @@
               <span class="mcell-st">${stTxt}</span>
             </div>
             <div class="mcell-bal num">${fmt(row.bal)}</div>
-            <div style="font-size:11.5px;color:var(--muted)">永豐 ${fmt(row.ef)}｜含郵局 ${fmt(row.efWide)}</div>
+            <div style="font-size:var(--fs-xs);color:var(--muted)">永豐 ${fmt(row.ef)}｜含郵局 ${fmt(row.efWide)}</div>
             ${keyEv ? `<div class="mcell-event ${evCls}">${keyEv}</div>` : ''}
           </div>
         `;
@@ -2935,10 +2994,10 @@
         abEl.textContent = '照目前的設定已經撐不住，沒有空間再吸收 2028 年後新增的學費支出。';
       } else if (ab < 2000) {
         abEl.className = 'callout amber';
-        abEl.innerHTML = `🟡 <b>2028 年起新支出彈性較小</b>：每月最多只能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如孩子學費增加），${abTail || '超過就會開始動用緊急預備金'}。`;
+        abEl.innerHTML = `<span class="lv-mark amber"></span><b>2028 年起新支出彈性較小</b>：每月最多只能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如孩子學費增加），${abTail || '超過就會開始動用緊急預備金'}。`;
       } else {
         abEl.className = 'callout green';
-        abEl.innerHTML = `🟢 <b>2028 年起仍有緩衝空間</b>：每月還能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如學費增加），${abTail || '完全不會動到緊急預備金'}。`;
+        abEl.innerHTML = `<span class="lv-mark green"></span><b>2028 年起仍有緩衝空間</b>：每月還能再多吸收 <b>${fmt(ab)} 元</b>的新支出（例如學費增加），${abTail || '完全不會動到緊急預備金'}。`;
       }
 
       const ys = YRS.map(y => r.rows[y * 12 + 11]);
@@ -2970,10 +3029,10 @@
       const days = new Date(row.y, row.m, 0).getDate(), mi = idx % 12;
       $('monthInspector').innerHTML = `
         <div>
-          <b style="font-size:15px">📅 ${row.y} 年 ${row.m} 月明細</b>
-          <span style="color:var(--muted);font-size:12.5px;margin-left:8px">日常預算每天約 ${fmt(row.living / days)} 元</span>
+          <b style="font-size:var(--fs-md)">${ic('cal')}${row.y} 年 ${row.m} 月明細</b>
+          <span style="color:var(--muted);font-size:var(--fs-xs);margin-left:8px">日常預算每天約 ${fmt(row.living / days)} 元</span>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px" class="num">
+        <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:var(--fs-sm)" class="num">
           <span>月底平衡金：<b>${fmt(row.bal)}</b></span>
           <span>信封專款：<b>${fmt(row.float)}</b></span>
           <span>永豐活存合計：<b>${fmt(row.total)}</b></span>
@@ -3011,14 +3070,14 @@
         : bp.short
           ? `<b>${state.car}：預算降到下限後，每月仍差 ${fmt(bp.short)} 元。</b>建議準備頭期款約 <b>${wan(bp.downPay)}</b>，或改選較親民車型。`
           : bp.steps.length
-            ? `<b>✨ 已為您配出 ${state.car} 最穩預算：</b>一般月份從 ${fmt(orig)}${lifeS ? `（含生活備用 ${fmt(lifeS)}）` : ''} 調整為 <b>${fmt(bp.total)} 元</b>，每月穩留 <b>${fmt(bp.h.spare)} 元</b>緩衝，到 ${YLAST} 年不會見底。`
-            : `<b>✨ ${state.car} 不用砍預算就撐得住！</b>照 2027 原預算每月還能留 <b>${fmt(bp.h.spare)} 元</b>緩衝。`;
+            ? `<b>${ic('spark')}已為您配出 ${state.car} 最穩預算：</b>一般月份從 ${fmt(orig)}${lifeS ? `（含生活備用 ${fmt(lifeS)}）` : ''} 調整為 <b>${fmt(bp.total)} 元</b>，每月穩留 <b>${fmt(bp.h.spare)} 元</b>緩衝，到 ${YLAST} 年不會見底。`
+            : `<b>${ic('spark')}${state.car} 不用砍預算就撐得住！</b>照 2027 原預算每月還能留 <b>${fmt(bp.h.spare)} 元</b>緩衝。`;
 
       el.className = 'callout ' + (bp.impossible || bp.short ? 'red' : bp.h.level);
       el.innerHTML = `
         <div style="margin-bottom:10px">${head}</div>
         <div class="tbl" style="margin-bottom:10px"><table>${rowsHtml}</table></div>
-        <ul style="margin:0;padding-left:18px;font-size:13px">
+        <ul style="margin:0;padding-left:18px;font-size:var(--fs-sm)">
           <li>退稅與賣車款：先補緊急預備金，剩下<b>${destTxt[bp.dest]}</b>${pd ? `（${p.lumpMonth} 月提前還本 ${wan(x.lumpUse.toLoan)}）` : ''}。</li>
           ${bp.subsCut ? `<li>固定訂閱每月精簡 <b>${fmt(bp.subsCut)} 元</b>（${SUBS_CUT.text}）。</li>` : ''}
           <li>以上數字已直接套用到全站畫面；想恢復原本設定，點上方「照 2026 實際」或「照 2027 預算」即可。</li>
@@ -3238,12 +3297,12 @@
     }
 
     // 外觀：跟隨系統／淺色／深色（記在這台裝置）
-    const THEMES = { auto: '🌓 跟隨系統', light: '☀️ 淺色', dark: '🌙 深色' };
+    const THEMES = { auto: ['contrast', '跟隨系統'], light: ['sun', '淺色'], dark: ['moon', '深色'] };
     function applyTheme(t) {
       if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
       else { t = 'auto'; document.documentElement.removeAttribute('data-theme'); }
       const b = $('themeBtn');
-      if (b) { b.textContent = THEMES[t]; b.dataset.t = t; b.setAttribute('aria-label', '外觀：' + THEMES[t].slice(2) + '，點一下切換'); }
+      if (b) { b.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${THEMES[t][0]}"/></svg>` + THEMES[t][1]; b.dataset.t = t; b.setAttribute('aria-label', '外觀：' + THEMES[t][1] + '，點一下切換'); }
     }
     let savedTheme = 'auto';
     try { savedTheme = localStorage.getItem('jspaceTheme') || 'auto'; } catch (e) {}
@@ -3280,7 +3339,7 @@
       const tight = r.rows[r.minBalIdx], mf = monthFlow(r, h.spare), last = r.rows.at(-1);
       // 目前設定：一個參數一顆標籤
       b += `<div class="rp-tags" aria-label="目前設定"><span class="rp-tag-h">目前設定</span>${settingsList(p).map(t => `<span class="rp-tag">${esc(t)}</span>`).join('')}</div>` +
-        (yetiUnset(p) ? `<p class="rp-warn">⚠️ 大白選「賣車商」但賣出價是 0，退稅與賣車款會少算；請在挑車頁上方填金額。</p>` : '');
+        (yetiUnset(p) ? `<p class="rp-warn">${ic('alert')}大白選「賣車商」但賣出價是 0，退稅與賣車款會少算；請在挑車頁上方填金額。</p>` : '');
 
       // 一、結論：狀態橫幅＋4 格 KPI
       b += `<h3>一、結論</h3><div class="rp-banner ${h.level}"><b>${LV[h.level]}</b><span>${lead} <b>${car.id}</b>。${h.level === 'amber' ? amberWhy(h) + '。' : ''}` +
@@ -3418,11 +3477,11 @@
     function renderNego() {
       const S = state.report; if (!S) return;
       const { p, car } = S, L = negoLines(S), per1 = S.per1;
-      let b = `${L.overWalk ? `<p class="ng-warn">⚠️ 目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<h3>一、我的三條線（辦到好總價）</h3>
+      let b = `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<h3>一、我的三條線（辦到好總價）</h3>
       <div class="lines">
-        <div class="line-box green"><div style="font-size:12px;font-weight:700">開口目標</div><div class="v num">${wan(L.goal)}</div><div style="font-size:12px">${L.fit ? `比目前報價 ${wan(L.list)} 少 2 萬` : `比可以成交的價格再少 2 萬（目前報價 ${wan(L.list)} 已超過可負擔）`}，要求從空車價或配件讓出來</div></div>
-        <div class="line-box amber"><div style="font-size:12px;font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:12px">不超過建議金額，每月還能留 1,000（最低安全線）</div></div>
-        <div class="line-box red"><div style="font-size:12px;font-weight:700">放棄線</div><div class="v num">${wan(L.walk)}</div><div style="font-size:12px">連臨時加購配件算進去也不能超過；超過就不簽，回去重算</div></div>
+        <div class="line-box green"><div style="font-size:var(--fs-xs);font-weight:700">開口目標</div><div class="v num">${wan(L.goal)}</div><div style="font-size:var(--fs-xs)">${L.fit ? `比目前報價 ${wan(L.list)} 少 2 萬` : `比可以成交的價格再少 2 萬（目前報價 ${wan(L.list)} 已超過可負擔）`}，要求從空車價或配件讓出來</div></div>
+        <div class="line-box amber"><div style="font-size:var(--fs-xs);font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:var(--fs-xs)">不超過建議金額，每月還能留 1,000（最低安全線）</div></div>
+        <div class="line-box red"><div style="font-size:var(--fs-xs);font-weight:700">放棄線</div><div class="v num">${wan(L.walk)}</div><div style="font-size:var(--fs-xs)">連臨時加購配件算進去也不能超過；超過就不簽，回去重算</div></div>
       </div>
       <p>每少 1 萬元：月付少約 <b>${fmt(per1)}</b>，7 年少付約 <b>${fmt(per1 * 84)}</b>（含利息 ${fmt(per1 * 84 - 10000)}）。少 3 萬＝每月多 ${fmt(per1 * 3)} 緩衝。</p>`;
 
@@ -3446,9 +3505,9 @@
       { const sc = [['最理想', true, true], ['中性', true, false], ['偏保守', false, true], ['最保守', false, false]].map(([n, pj, fk]) => {
           const q = Object.assign({}, p, { proj9: pj, fskFree: fk }), loan = car.price + carCost(q).addon;
           const tag = loan <= L.goal ? ['green', '達開口目標'] : loan <= L.ok ? ['green', '可成交'] : loan <= L.walk ? ['amber', '超過可成交、在放棄線內'] : ['red', '超過放棄線'];
-          return `<tr><td>${n}</td><td>${pj ? '有' : '沒有（改外廠 10 吋）'}</td><td>${fk ? '照送' : '自付'}</td><td class="num">${fmt(accOf(q))}</td><td class="num"><b>${fmt(loan)}</b></td><td><span class="status-badge ${tag[0]}" style="font-size:11px;padding:1px 8px">${tag[1]}</span></td></tr>`; });
+          return `<tr><td>${n}</td><td>${pj ? '有' : '沒有（改外廠 10 吋）'}</td><td>${fk ? '照送' : '自付'}</td><td class="num">${fmt(accOf(q))}</td><td class="num"><b>${fmt(loan)}</b></td><td><span class="status-badge ${tag[0]}" style="font-size:var(--fs-xs);padding:1px 8px">${tag[1]}</span></td></tr>`; });
         b += `<h3>四、配件情境對照（實貸）</h3><div class="tbl"><table class="detail" id="ngScen"><tr><th>情境</th><th>9 吋專案</th><th>隔熱紙</th><th>老公端選配</th><th>實貸</th><th>落在</th></tr>${sc.join('')}</table></div>
-          <p style="font-size:12.5px;color:var(--muted)">空車折讓、領牌稅費、首年保費、大白過渡金都照目前設定；選配含晴雨窗、輪拱墊${p.keyless ? '、Keyless' : ''}。</p>`; }
+          <p style="font-size:var(--fs-xs);color:var(--muted)">空車折讓、領牌稅費、首年保費、大白過渡金都照目前設定；選配含晴雨窗、輪拱墊${p.keyless ? '、Keyless' : ''}。</p>`; }
       b += `<h3>五、要問業代的事</h3><div class="check">` + negoQs(S).map((q, i) => `<label><input type="checkbox" data-ck="${i}"> <span>${q}</span></label>`).join('') + '</div>';
 
       b += `<h3>六、不要做的事</h3><ul>
@@ -3617,12 +3676,12 @@
       const bg = $('verifyBadge');
       bg.className = 'pill-btn ' + (bad ? 'bad' : warn ? 'warn' : 'ok');
       queueMicrotask(renderTopSum);
-      bg.textContent = bad ? `❌ 帳目核對 ${bad} 項不符` : `✅ 帳目核對 ${out.length - bad - warn}/${out.length} 通過` + (warn ? `（${warn} 提醒）` : '');
+      bg.innerHTML = bad ? `${ic('x')}帳目核對 ${bad} 項不符` : `${ic('check')}帳目核對 ${out.length - bad - warn}/${out.length} 通過` + (warn ? `（${warn} 提醒）` : '');
 
-      $('vfSum').innerHTML = `<span class="status-badge ${bad ? 'red' : warn ? 'amber' : 'green'}" style="font-size:12.5px;padding:4px 12px">${bad ? `${bad} 項不符` : warn ? `${warn} 項提醒` : '全部通過'}</span> <span style="font-size:12px;color:var(--muted);margin-left:8px">${out.length - bad - warn}／${out.length} 項通過｜${new Date().toLocaleString('zh-TW', { hour12: false })}</span>`;
-      const icon = { ok: '✅ 通過', bad: '❌ 不符', warn: '⚠️ 提醒' };
+      $('vfSum').innerHTML = `<span class="status-badge ${bad ? 'red' : warn ? 'amber' : 'green'}" style="font-size:var(--fs-xs);padding:4px 12px">${bad ? `${bad} 項不符` : warn ? `${warn} 項提醒` : '全部通過'}</span> <span style="font-size:var(--fs-xs);color:var(--muted);margin-left:8px">${out.length - bad - warn}／${out.length} 項通過｜${new Date().toLocaleString('zh-TW', { hour12: false })}</span>`;
+      const icon = { ok: ic('check') + '通過', bad: ic('x') + '不符', warn: ic('alert') + '提醒' };
       $('vfTable').innerHTML = '<tr><th>類別</th><th style="text-align:left">檢查項目</th><th>結果</th><th style="text-align:left">算式與數字</th></tr>' +
-        out.map(x => `<tr><td>${x.group}</td><td style="text-align:left">${x.name}</td><td class="res ${x.level}">${icon[x.level]}</td><td style="text-align:left;color:var(--muted);font-size:12px">${x.how}</td></tr>`).join('');
+        out.map(x => `<tr><td>${x.group}</td><td style="text-align:left">${x.name}</td><td class="res ${x.level}">${icon[x.level]}</td><td style="text-align:left;color:var(--muted);font-size:var(--fs-xs)">${x.how}</td></tr>`).join('');
       a11yTables();
       return out;
     }
@@ -3714,8 +3773,8 @@
       else if (!a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">年終入帳後，到下次年終前都不夠用，<b>沒有多的錢可以買 009816</b>；要先調降生活費。${a.sells.length ? `而且${cyc.sell.text}。` : ''}${less}</div>`);
       else if (a.dNet < -0.5) notes.push(`<div class="callout amber">${sum}<br>${moreBorrow ? less : `這個情境<b>勾了反而少 ${fmt(-a.dNet)}</b>：多買的錢讓後面的年度提早缺錢（那幾年郵局優存不轉 009816${a.sells.length ? '、還要賣 009816' : ''}），而且不勾也不會多借稅保信封。建議不勾，或先調降生活費。`}</div>`);
       else notes.push(`<div class="callout green">${sum}</div>`);
-      if (p.etfYearly && a.sells.length && a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">⚠️ ${cyc.sell.text}。股市大跌時賣可能要認賠。</div>`);
-      if (p.etfYearly && a.churn) notes.push(`<div class="callout amber">⚠️ ${a.churn.text}。</div>`);
+      if (p.etfYearly && a.sells.length && a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">${ic('alert')}${cyc.sell.text}。股市大跌時賣可能要認賠。</div>`);
+      if (p.etfYearly && a.churn) notes.push(`<div class="callout amber">${ic('alert')}${a.churn.text}。</div>`);
       $('accNote').innerHTML = notes.join('');
       $('frAcc').className = 'fold-res' + (!p.etfYearly ? '' : a.dNet < -0.5 ? ' amber' : ' green');
       $('frAcc').textContent = !p.etfYearly ? `沒有勾；勾了 ${YLAST} 年底淨值${sgn(a.dNet)}` : !a.yrs.some(x => x.auto > 0.5) ? '年終後沒有多的錢可買' : `${YLAST} 年底 009816 ${fmt(a.on.rows.at(-1).etf)}（淨值${sgn(a.dNet)}）`;
@@ -3756,15 +3815,15 @@
       return { need, rows, ext: { amber: firstAt('ext', 'amber'), green: firstAt('ext', 'green'), best: bestOf('ext') }, cash: { amber: firstAt('cash', 'amber'), green: firstAt('cash', 'green'), best: bestOf('cash') } };
     }
     // 燈號欄：和上一列不同才放完整徽章，相同就放小色點（避免整欄一樣的紅色徽章）
-    const lvCell = (lv, prev) => lv === prev ? `<span class="lv-dot ${lv}" role="img" aria-label="${LVS[lv]}" title="${LVS[lv]}"></span>` : `<span class="status-badge ${lv}" style="font-size:11px;padding:1px 8px">${LVS[lv]}</span>`;
+    const lvCell = (lv, prev) => lv === prev ? `<span class="lv-dot ${lv}" role="img" aria-label="${LVS[lv]}" title="${LVS[lv]}"></span>` : `<span class="status-badge ${lv}" style="font-size:var(--fs-xs);padding:1px 8px">${LVS[lv]}</span>`;
     function renderDecide() {
       if ($('tab-buy').hidden || !D.baseMonth) return;
       const p = read(), carId = state.car, yeti = carId === 'YETI';
       const cp = carPick(p), sp = v => v >= 0 ? `每月剩 ${fmt(v)}` : `每月缺 ${fmt(-v)}`;
       const yt = `對照：續開大白是${LVS[cp.yeti.level].replace(/^\S+ /, '')}，${sp(cp.yeti.spare)}。`;
       $('cPick').innerHTML = cp.allRed
-        ? `🚗 照目前設定（生活費 ${fmt(p.regular + p.irregular)}）<b>沒有一台 J Space 買得起</b>，差最少的是 <b>${cp.stable.id}</b>（${sp(cp.stable.spare)}）。${yt}`
-        : `🚗 照目前設定（生活費 ${fmt(p.regular + p.irregular)}）：最划算 <b>${cp.best.id}</b>（${YLAST} 年底淨值 ${fmt(cp.best.net)}）${cp.stable.id !== cp.best.id ? `，最穩 <b>${cp.stable.id}</b>（${sp(cp.stable.spare)}）` : '，也是最穩的'}。${yt}`;
+        ? `${ic('car')}照目前設定（生活費 ${fmt(p.regular + p.irregular)}）<b>沒有一台 J Space 買得起</b>，差最少的是 <b>${cp.stable.id}</b>（${sp(cp.stable.spare)}）。${yt}`
+        : `${ic('car')}照目前設定（生活費 ${fmt(p.regular + p.irregular)}）：最划算 <b>${cp.best.id}</b>（${YLAST} 年底淨值 ${fmt(cp.best.net)}）${cp.stable.id !== cp.best.id ? `，最穩 <b>${cp.stable.id}</b>（${sp(cp.stable.spare)}）` : '，也是最穩的'}。${yt}`;
       $('monthCard').hidden = $('downCard').hidden = yeti;
       if (yeti) return;
       // 收合時也顯示結果（兩個試算都很快，各幾毫秒）
@@ -3842,9 +3901,9 @@
       setHead('cHead', head, why);
 
       const col = (c, title, sub, k) => `<div class="cmp-col ${k}">
-        <h3>${title}</h3><div style="font-size:12px;color:var(--muted)">${sub}</div>
-        <div class="big num">${fmt(c.living)}<span style="font-size:14px;font-weight:700"> 元／月</span></div>
-        <div style="font-size:12px;color:var(--muted)">一般月份生活費，每天約 ${fmt(c.living / 30)} 元</div>
+        <h3>${title}</h3><div style="font-size:var(--fs-xs);color:var(--muted)">${sub}</div>
+        <div class="big num">${fmt(c.living)}<span style="font-size:var(--fs-sm);font-weight:700"> 元／月</span></div>
+        <div style="font-size:var(--fs-xs);color:var(--muted)">一般月份生活費，每天約 ${fmt(c.living / 30)} 元</div>
         <dl>
           <dt>${yeti ? '結果' : '全額貸款時'}</dt><dd class="lv ${lvCls(c.h.level)}">${LVS[c.h.level]}</dd>
           <dt>平常月份（薪水－當月支出）</dt><dd class="${monthFlow(c.r).net < 0 ? 't-amber' : ''}">${monthFlow(c.r).net >= 0 ? '剩 ' : '差 '}${fmt(Math.abs(monthFlow(c.r).net))}</dd>
@@ -3871,7 +3930,7 @@
       if (p.incMode === 's2') sc.splice(1, 0, ['4% 沒通過', { incMode: 's1' }, '只有第一階段（試算表收入）']);
       const cols = sc.map(([n, o]) => colOf(Object.assign({}, base, o), carId));
       const row = (k, f) => `<tr><td>${k}</td>${cols.map(f).join('')}</tr>`;
-      $('cStress').innerHTML = `<tr><th>情況</th>${sc.map(([n, , d]) => `<th>${n}<div style="font-weight:400;font-size:11.5px;color:var(--muted)">${d}</div></th>`).join('')}</tr>` +
+      $('cStress').innerHTML = `<tr><th>情況</th>${sc.map(([n, , d]) => `<th>${n}<div style="font-weight:400;font-size:var(--fs-xs);color:var(--muted)">${d}</div></th>`).join('')}</tr>` +
         row('結果', c => `<td class="${lvCls(c.h.level)}"><b>${LVS[c.h.level]}</b></td>`) +
         row('扣掉養車每月剩', c => `<td class="num ${c.h.spare < 0 ? 't-red' : ''}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</td>`) +
         row('要準備頭期款', c => `<td>${downTxt(c)}</td>`) +
@@ -3891,7 +3950,7 @@
       $('cSaveLead').textContent = yeti ? '照 2027 試算表預算，和 2026 年實際花費比較。' : `為了讓 ${car.id} 每月至少留 1,000 元（最低安全線），各科目和 2026 年實際花費比較：`;
       $('cSave').innerHTML = '<tr><th>科目</th><th>2026 實際（' + D.actualLabel + '平均）</th><th>' + (yeti ? '2027 預算' : '調整後') + '</th><th>每月差多少</th></tr>' +
         keys.map(k => { const d = bp.cats[k] - D.actual[k]; return `<tr><td>${k}</td><td class="num">${fmt(D.actual[k])}</td><td class="num"><b>${fmt(bp.cats[k])}</b></td><td class="num ${d < 0 ? 't-red' : ''}">${Math.abs(d) < 50 ? '—' : (d > 0 ? '+' : '') + fmt(d)}</td></tr>`; }).join('') +
-        `<tr><td>不規則支出（醫療、修繕、紅包、大筆消費）</td><td class="num">${fmt(actIrr)}</td><td class="num"><b>${fmt(bp.life)}</b><div style="font-size:11.5px;color:var(--muted)">存進生活備用信封</div></td><td class="num t-red">${fmt(bp.life - actIrr)}</td></tr>` +
+        `<tr><td>不規則支出（醫療、修繕、紅包、大筆消費）</td><td class="num">${fmt(actIrr)}</td><td class="num"><b>${fmt(bp.life)}</b><div style="font-size:var(--fs-xs);color:var(--muted)">存進生活備用信封</div></td><td class="num t-red">${fmt(bp.life - actIrr)}</td></tr>` +
         `<tr class="tot"><td>一般月份合計</td><td class="num">${fmt(actSum)}</td><td class="num"><b>${fmt(A.living)}</b></td><td class="num t-red">${fmt(A.living - actSum)}</td></tr>`;
       const notes = [];
       if (bp.subsCut) notes.push(`另外固定訂閱每月少 ${fmt(bp.subsCut)}（${SUBS_CUT.text}）。`);
@@ -3928,14 +3987,14 @@
       const S = state.report = planSnapshot(), L = negoLines(S), per1 = S.per1;
       $('ngTitle').textContent = `談價小卡｜${S.car.id}`;
       $('ngMeta').textContent = `${S.car.name}｜辦到好總價（車價＋配件、保險、規費，扣折讓）`;
-      $('ngCard').innerHTML = `${L.overWalk ? `<p class="ng-warn">⚠️ 目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
+      $('ngCard').innerHTML = `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
           <div class="ng-line g"><span class="k">開口目標<small>${L.fit ? `比報價 ${wan(L.list)} 少 2 萬` : `比可以成交再少 2 萬（報價 ${wan(L.list)} 已超過）`}</small></span><span class="v">${wan(L.goal)}</span></div>
           <div class="ng-line a"><span class="k">可以成交<small>每月還留 1,000（最低安全線）</small></span><span class="v">${wan(L.ok)}</span></div>
           <div class="ng-line r"><span class="k">放棄線<small>超過就不簽，回家重算</small></span><span class="v">${wan(L.walk)}</span></div>
         </div>
-        <p style="margin:0 0 12px;font-size:14px">每少 1 萬：月付少 <b>${fmt(per1)}</b>，7 年少付 <b>${fmt(per1 * 84)}</b>。</p>
-        <p style="margin:0 0 6px;font-size:13px;font-weight:800">先談空車價，不講月付和預算；舊車最後分開談；不當場簽。</p>
-        <h3 style="font-size:14px;margin:14px 0 6px">要問業代的事</h3>
+        <p style="margin:0 0 12px;font-size:var(--fs-sm)">每少 1 萬：月付少 <b>${fmt(per1)}</b>，7 年少付 <b>${fmt(per1 * 84)}</b>。</p>
+        <p style="margin:0 0 6px;font-size:var(--fs-sm);font-weight:800">先談空車價，不講月付和預算；舊車最後分開談；不當場簽。</p>
+        <h3 style="font-size:var(--fs-sm);margin:14px 0 6px">要問業代的事</h3>
         <div class="check">${negoQs(S).map((q, i) => `<label><input type="checkbox" data-ck="${i}"> <span>${q}</span></label>`).join('')}</div>`;
       bindChecks('#ngCard', S.car.id);
       const d = $('ngDlg');
@@ -4094,12 +4153,12 @@
       const bar = $('srcBar'), t = $('srcText');
       const stamp = src.at ? new Date(src.at).toLocaleString('zh-TW', { hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
       let h = '', cls = src.level || '';
-      if (src.mode === 'loading') h = '📄 正在讀取試算表…';
-      else if (src.mode === 'live') h = `📄 資料：家計簿試算表（${stamp} 讀取）｜2026 實際花費用 ${esc(D.actualLabel)}`;
-      else if (src.mode === 'cache') h = `📄 資料：這支手機上次讀到的（${stamp}）`;
+      if (src.mode === 'loading') h = ic('file') + '正在讀取試算表…';
+      else if (src.mode === 'live') h = `${ic('file')}資料：家計簿試算表（${stamp} 讀取）｜2026 實際花費用 ${esc(D.actualLabel)}`;
+      else if (src.mode === 'cache') h = `${ic('file')}資料：這支手機上次讀到的（${stamp}）`;
       if (src.note) h += `｜${esc(src.note)}`;
       if (src.detail) h += `<details><summary>原始訊息</summary><ul><li>${esc(src.detail)}</li></ul></details>`;
-      bar.className = 'container src-bar ' + cls;
+      bar.className = 'src-bar ' + cls;
       t.innerHTML = h;
       $('srcLoad').disabled = src.mode === 'loading';
       document.querySelectorAll('.actLbl').forEach(e => { e.textContent = D.actualLabel; });
@@ -4171,7 +4230,7 @@
     }
     function renderSubsList() {
       const picked = subsPicked || (profile && profile.subsCutText ? profile.subsCutText.split('、').map(x => x.trim()) : []);
-      $('pfSubsList').innerHTML = subsInfo.list.length ? subsInfo.list.map((x, i) => `<label><input type="checkbox" data-sub="${i}" ${picked.includes(x.name) ? 'checked' : ''} /> ${esc(x.name)}<span class="amt">${fmt(x.avg)}</span></label>`).join('') : '<span style="font-size:12px;color:var(--muted)">卡費表沒有讀到訂閱項目</span>';
+      $('pfSubsList').innerHTML = subsInfo.list.length ? subsInfo.list.map((x, i) => `<label><input type="checkbox" data-sub="${i}" ${picked.includes(x.name) ? 'checked' : ''} /> ${esc(x.name)}<span class="amt">${fmt(x.avg)}</span></label>`).join('') : '<span style="font-size:var(--fs-xs);color:var(--muted)">卡費表沒有讀到訂閱項目</span>';
     }
     function pickedSubs() { return [...document.querySelectorAll('#pfSubsList [data-sub]')].filter(c => c.checked).map(c => subsInfo.list[+c.dataset.sub]); }
     // 把欄位上的值套到計算（不必先存）
@@ -4288,7 +4347,7 @@
           `<div class="tbl"><table>${$('yearTable').innerHTML}</table></div></div>`;
       }
       const lvP = state.lastR ? livingOf(state.lastR, 2028) : null, liv = lvP ? lvP.normal : p.regular + p.irregular;
-      const head = kind === 'report' ? `<div class="pa-head"><b>J Space 購車方案報告｜${esc(car.id)}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}</b></div>` : `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}${lvP && lvP.tithe ? `（含加薪奉獻 ${fmt(lvP.tithe)}）` : ''}｜${esc(settingsTxt(p))}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].replace('📄 ', ''))}</span></div>`;
+      const head = kind === 'report' ? `<div class="pa-head"><b>J Space 購車方案報告｜${esc(car.id)}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}</b></div>` : `<div class="pa-head"><b>J Space 購車評估｜${title}</b><span>${esc(car.id + ' ' + car.name)}｜${esc(incTxt(p))}｜一般月份生活費 ${fmt(liv)}${lvP && lvP.tithe ? `（含加薪奉獻 ${fmt(lvP.tithe)}）` : ''}｜${esc(settingsTxt(p))}｜${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 產出｜${esc($('srcText').innerText.split('｜')[0].trim())}</span></div>`;
       const area = $('printArea');
       area.className = landscape ? 'landscape' : '';
       area.innerHTML = head + body;
@@ -4570,6 +4629,7 @@
       $('scnSaveAs').addEventListener('click', () => savePreset(true));
       $('scnDel').addEventListener('click', deletePreset);
       $('scnActive').addEventListener('click', setActivePreset);
+      $('peekGo').addEventListener('click', () => showTab('cars'));
       $('downAll').addEventListener('click', () => { state.downAll = !state.downAll; renderDecide(); });
       $('cAct').addEventListener('click', e => { if (e.target.id === 'cActGo') { showTab('ledger'); showLedgerSub('actual'); $('s-actual').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       $('scnTable').addEventListener('click', e => { const b = e.target.closest('[data-scn-apply]'); if (b) loadScenario(b.dataset.scnApply); });
