@@ -81,6 +81,55 @@ test('情境：可以存通膨 inflate；一次投入可以填到 2034 年（模
   assert.throws(() => g.call('saveCarPreset_', { name: 'x', s: Object.assign({}, S0, { etfLumps: [{ y: 2035, m: 2, amt: 1, src: 'bal' }] }) }), /一次投入/);
 });
 
+test('實際 vs 試算：carData 帶回 2027 年已過完月份的預算、實際花費、各科目、永豐備用金；2026 年是空的；只讀', () => {
+  const { g: g0 } = fresh(7700, '2026-12-21T09:00:00+08:00');
+  assert.equal(g0.call('getCarData_').actual27.length, 0, '2026 年還沒有 2027 的實際資料');
+  for (const [now, n] of [['2027-04-10T09:00:00+08:00', 3], ['2027-01-15T09:00:00+08:00', 0], ['2028-02-01T09:00:00+08:00', 12]]) {
+    const { g, wb, w26 } = fresh(7710 + n, now);
+    for (let m = 1; m <= 12; m++) { const sh = wb.month(m); [1200, 3400, 0, 800, 500, 2100].forEach((v, k) => sh.set(11, 2 + k, v * m)); sh.set(11, 8, 8000 * m); sh.set(13, 13, 999); }
+    const s27 = snap(wb.book), s26 = snap(w26.book);
+    const a = g.call('getCarData_').actual27;
+    assert.equal(a.length, n);
+    a.forEach(x => {
+      const top = g.call('readTop_', 2027, x.m);
+      assert.equal(x.spent, 8000 * x.m, '實際花費＝月表第 11 列合計（不含國旅）');
+      assert.equal(x.budget, top.budget - top.borrowedExtra, '預算＝月表第 8 列，不含調用加額');
+      assert.equal(x.cats['食物'], 3400 * x.m);
+      assert.ok(!('國旅' in x.cats));
+      assert.equal(x.ef, g.call('efCurrent_', 2027, x.m));
+    });
+    assert.equal(snap(wb.book), s27, '只讀：2027 試算表一格不動');
+    assert.equal(snap(w26.book), s26);
+  }
+});
+
+test('計畫預算：carData 帶回 2027 每月月表 H8（分科預算），不受總表第 5 列記帳後變實支影響；缺月表就回 null', () => {
+  const { g, wb } = fresh(7750, '2027-04-10T09:00:00+08:00');
+  for (let m = 1; m <= 12; m++) wb.month(m).set(8, 8, 20000 + m * 100);
+  const p = g.call('getCarData_').plan27;
+  assert.equal(p.length, 12);
+  for (let m = 1; m <= 12; m++) assert.equal(p[m - 1], 20000 + m * 100);
+  wb.book.sheets.delete('2027年7月');
+  assert.equal(g.call('getCarData_').plan27, null, '少一個月表就不給，前端退回總表第 5 列');
+});
+
+test('執行中的計畫：設定、取消、找不到的拒絕；刪掉那組情境就一起取消；carData 帶回', () => {
+  const { g } = fresh(7800, '2026-12-21T09:00:00+08:00');
+  const a = g.call('saveCarPreset_', { name: '計畫甲', s: S0 }), id = a.presets[0].id;
+  const b = g.call('saveCarPreset_', { name: '計畫乙', s: S0 }), id2 = b.presets[1].id;
+  assert.equal(g.call('getCarData_').presetActive, '');
+  assert.equal(g.call('setCarPresetActive_', { id }).presetActive, id);
+  assert.equal(g.call('getCarData_').presetActive, id);
+  assert.throws(() => g.call('setCarPresetActive_', { id: 'nope' }), /找不到/);
+  assert.equal(g.call('getCarData_').presetActive, id, '失敗時不改');
+  assert.equal(g.call('deleteCarPreset_', { id: id2 }).presetActive, id, '刪別組不影響');
+  assert.equal(g.call('deleteCarPreset_', { id }).presetActive, '', '刪掉執行中的那組就取消');
+  g.call('saveCarPreset_', { name: '計畫丙', s: S0 });
+  const id3 = g.call('getCarData_').presets[0].id;
+  g.call('setCarPresetActive_', { id: id3 });
+  assert.equal(g.call('setCarPresetActive_', { id: '' }).presetActive, '', '空字串＝取消');
+});
+
 test('api 路由：carData 要密碼', () => {
   const { g } = fresh(7600, '2026-12-03T09:00:00+08:00');
   assert.throws(() => g.call('api', 'wrong', 'carData', {}), /密碼/);

@@ -609,11 +609,17 @@
     .fold-cmp { margin-top: 6px; }
     .hero-pick { margin: 0 0 10px; font-size: 13.5px; color: var(--sub); }
     .hero-pick b { color: var(--ink); }
+    .hero-act { margin: 0 0 10px; font-size: 13.5px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-soft, transparent); }
+    .hero-act.bad { color: var(--red); border-color: var(--red); }
+    .hero-act button { margin-left: 6px; }
+    .act-sum { margin: 0 0 12px; font-size: 14px; }
+    .act-sum.bad { color: var(--red); font-weight: 700; }
+    .act-sum.ok { color: var(--green); }
     #monthTable tr.best td, #downTable tr.best td { background: var(--main-soft, #EFF6FF); font-weight: 800; }
     .scn-diff { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; white-space: normal; }
     @media (max-width: 560px) {
-      #monthTable tr > :nth-child(3), #monthTable tr > :nth-child(4), #downTable tr > :nth-child(3), #downTable tr > :nth-child(5) { display: none; }
-      #monthTable th, #monthTable td, #downTable th, #downTable td { padding: 6px 4px; font-size: 12px; }
+      #monthTable tr > :nth-child(3), #monthTable tr > :nth-child(4), #downTable tr > :nth-child(3), #downTable tr > :nth-child(5), #actTable tr > :nth-child(4), #actTable tr > :nth-child(8) { display: none; }
+      #monthTable th, #monthTable td, #downTable th, #downTable td, #actTable th, #actTable td { padding: 6px 4px; font-size: 12px; }
     }
     .fold-cmp > summary { font-size: 14px; font-weight: 800; color: var(--sub); padding: 8px 0; border-top: 1px solid var(--hair); }
     .fold-cmp:not([open]) { margin-bottom: 8px; }
@@ -1208,6 +1214,7 @@
     <span class="scn-act">
       <button type="button" class="btn sm primary" id="scnSave">💾 儲存目前設定</button>
       <button type="button" class="btn sm" id="scnSaveAs" hidden>另存新組</button>
+      <button type="button" class="btn sm" id="scnActive" hidden>📌 設為執行中</button>
       <button type="button" class="btn sm" id="scnDel" hidden>刪除</button>
     </span>
     <span id="scnMsg" class="scn-msg" role="status"></span>
@@ -1306,6 +1313,7 @@
         </div>
         <div class="hero-kpis" id="cKpi"></div>
         <p class="hero-pick" id="cPick"></p>
+        <p class="hero-act" id="cAct" hidden></p>
         <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden>⚠️ 大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
         <details class="fold fold-cmp" id="foldCmp"><summary><span>兩種花法的比較（照現在／照調整後）</span></summary>
           <div class="cmp-grid" id="cCompare"></div>
@@ -1559,6 +1567,7 @@
         <div class="sub-pills" id="ledgerSubTabs" role="group" aria-label="細節子分頁">
           <button type="button" data-sub="monthly" aria-pressed="true">📊 逐月明細表</button>
           <button type="button" data-sub="verify" aria-pressed="false">✅ 帳目核對與備註</button>
+          <button type="button" data-sub="actual" aria-pressed="false">🎯 實際 vs 計畫</button>
         </div>
         <button type="button" class="btn sm" id="asSheet">套用 2027 原試算表基準（試算表原收入、不換車）</button>
       </div>
@@ -1584,6 +1593,17 @@
           </div>
           <div class="tbl"><table id="detailTable" class="detail"></table></div>
           <ul class="notes" id="detailNotes"></ul>
+        </section>
+      </div>
+
+      <!-- Sub-view D: 實際 vs 計畫（執行中的情境）-->
+      <div id="sub-actual" class="panel" hidden>
+        <section class="card" id="s-actual">
+          <h2 style="margin:0">實際 vs 計畫</h2>
+          <p class="lead" style="margin:2px 0 10px" id="actLead">拿 2027 年已過完的月份，和標成「執行中」的那組情境比：生活費（月表實支）與永豐緊急備用金水位（總表第 18 列）。</p>
+          <p class="act-sum" id="actSum" role="status"></p>
+          <div class="tbl"><table id="actTable"></table></div>
+          <ul class="notes" id="actNotes"></ul>
         </section>
       </div>
 
@@ -1821,7 +1841,7 @@
     // 模擬年度：2027 年起到 2034 年底（交車月 1～6 月的 84 期車貸都在 2034 年內還完）
     const Y0 = 2027, NY = 8, MONTHS = NY * 12, YLAST = Y0 + NY - 1, YRS = Array.from({ length: NY }, (_, k) => k);
     const D = {
-      pay: 0, bonus: 0, travel: 0, init: 0, budget27: Z12(), baseMonth: 0, tw: 0, tax: Z12(), subs27: Z12(),
+      pay: 0, bonus: 0, travel: 0, init: 0, budget27: Z12(), budget27Sheet: Z12(), actual27: [], baseMonth: 0, tw: 0, tax: Z12(), subs27: Z12(),
       pchome: 0, gemini: 0, post: 0, dca: 0, efLock: 0, efLock27: 0, efTarget: 0, postOpen: 0, postEnd27: Z12(), yetiTax: 0, whiteTax: 0, carInsAll: 0, travelAdj: Z12(), float27: Z12(), bills: Z12(), billNote: Array(12).fill(''),
       actual: { 奉獻: 0, 食物: 0, 教育: 0, 油料: 0, 娛樂: 0, 其他: 0 }, actualRegular: 0, actualIrregular: 0, irregularItems: [],
       bonusM: 0, lifeAlloc: Z12(), lifeReady: false, actualLabel: '—', envJan: { open: 0, alloc: 0, pay: 0 }, sheetStatus: '',
@@ -2000,7 +2020,7 @@
         const lifePaid = lifeFromEnv(p, m, fy);   // 試算表已建立生活備用信封：這部分由信封付（存入已在第 7 列），不再算進日常
         const lifeEnv = lifeAll - lifePaid;
         const optIrr = (p.irregular - Math.min(p.irregular, p.lifeEnv || 0)) * fy;
-        const daily = (p.regular + (D.budget27[m] - D.baseMonth)) * fy + titheX;
+        const daily = (p.regular + ((p.sheetTiming ? D.budget27Sheet : D.budget27)[m] - D.baseMonth)) * fy + titheX;   // 總表第 5 列記帳後變實支：只有和試算表對帳時用它
         const extra = (yeti ? p.yetiRepair / 12 : 0) + edu;
         const living = daily + lifeEnv + optIrr + extra;
         const subs = Math.max(0, D.subs27[m] - (y > 0 && m < 3 ? D.pchome : 0) - (y === 0 && m < 11 ? D.gemini : 0) - (p.subsCut || 0));
@@ -2282,7 +2302,7 @@
     const SCN_NUM = ['startMonth', 'lumpMonth', 'regular', 'lifeEnv', 'optIrr', 'edu', 'eduYear', 'subsCut', 'yetiRepair', 'rate', 'loanFee', 'prepayPct', 'inflate',
       'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund'];
     const SCN_BOOL = ['meritRetro', 'dca', 'lockEF', 'fillEF', 'efMerge', 'postToEtf', 'etfYearly', 'vanTradeIn', 'proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep'];
-    let presets = [], scnId = '', scnBase = '';
+    let presets = [], scnId = '', scnBase = '', scnActive = '';   // scnActive：標成「執行中的計畫」那組（後端 CAR_PRESET_ACTIVE）
     function captureScenario() {
       const s = { car: state.car, dest: state.dest, yetiMode: state.yetiMode, incMode: $('incMode').value,
         etfLumps: (state.etfLumps || []).map(L => ({ y: +L.y, m: +L.m, amt: Math.round(+L.amt || 0), src: L.src === 'ext' ? 'ext' : 'bal' })) };
@@ -2346,7 +2366,8 @@
     function renderScnBar() {
       $('scnBar').hidden = false;
       const cur = scnCur(), dirty = !!cur && JSON.stringify(captureScenario()) !== scnBase;
-      $('scnSel').innerHTML = `<option value="">${presets.length ? '（目前設定，未存）' : '還沒有儲存的情境'}</option>` + presets.map(x => `<option value="${esc(x.id)}" ${x.id === scnId ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+      $('scnSel').innerHTML = `<option value="">${presets.length ? '（目前設定，未存）' : '還沒有儲存的情境'}</option>` + presets.map(x => `<option value="${esc(x.id)}" ${x.id === scnId ? 'selected' : ''}>${esc(x.name)}${x.id === scnActive ? '（執行中）' : ''}</option>`).join('');
+      $('scnActive').hidden = !cur; $('scnActive').textContent = cur && cur.id === scnActive ? '取消執行中' : '📌 設為執行中';
       $('scnState').textContent = dirty ? '已修改' : '';
       if (dirty && /^已(存|套用)/.test($('scnMsg').textContent)) $('scnMsg').textContent = '';   // 改了設定就不再顯示「已存／已套用」
       $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
@@ -2386,11 +2407,88 @@
         .then(r => { presets = r.presets || []; scnId = r.id; scnBase = JSON.stringify(s); $('scnMsg').textContent = `已存「${name}」，所有裝置都看得到`; render(); })
         .catch(e => { $('scnMsg').textContent = '儲存失敗：' + (e && e.message ? e.message : e); renderScnBar(); });
     }
+    function setActivePreset() {
+      const cur = scnCur(), cfg = cfgOf(); if (!cur || !cfg) return;
+      const id = cur.id === scnActive ? '' : cur.id;
+      $('scnMsg').textContent = '儲存中…';
+      callApi(cfg, 'carPresetActive', { id })
+        .then(r => { scnActive = r.presetActive || ''; state.actPlan = null; $('scnMsg').textContent = id ? `「${cur.name}」是執行中的計畫，細節頁「實際 vs 計畫」會拿它來比` : '已取消執行中的計畫'; render(); })
+        .catch(e => { $('scnMsg').textContent = '設定失敗：' + (e && e.message ? e.message : e); });
+    }
+    // ===== 實際 vs 計畫：2027 已過完的月份 vs 執行中那組情境 =====
+    // 計畫只跟那組情境與試算表資料有關（和目前滑桿無關），讀資料或改標記才重算
+    function activePlan() {
+      const x = presets.find(q => q.id === scnActive);
+      if (!x) return null;
+      if (state.actPlan && state.actPlan.id === x.id) return state.actPlan;
+      const cur = captureScenario();
+      try {
+        applyScenarioDom(x.s);
+        const p = read(), car = state.car, h = health(p, car);
+        state.actPlan = { id: x.id, name: x.name, rows: h.r.rows, spare: h.spare };
+      } finally { applyScenarioDom(cur); }
+      return state.actPlan;
+    }
+    function actualVsPlan() {
+      const P = activePlan();
+      if (!P) return { state: 'noPlan' };
+      const A = D.actual27.slice().sort((a, b) => a.m - b.m);
+      if (!A.length) return { state: 'noData', P };
+      let cum = 0;
+      const rows = A.map(a => { const r = P.rows[a.m - 1], plan = r.living + r.lifePaid; cum += a.spent - plan;
+        return { m: a.m, plan, spent: a.spent, diff: a.spent - plan, cum, efPlan: r.ef, ef: a.ef, efDiff: a.ef - r.ef }; });
+      const last = rows[rows.length - 1], lim = Math.max(P.spare, 1000);
+      const overBad = cum > lim, efBad = last.ef < last.efPlan - 0.1 * D.efTarget;
+      // 照這個速度：之後每月都多花「平均超支」，日常平衡金第一次不夠（要動用備用金）的月份
+      const avg = cum / rows.length;
+      let hit = -1;
+      const pre = r => r.bal - r.draw - r.postDraw - r.etfSell;   // 動用備用金／郵局／賣 009816 補之前的日常平衡金
+      if (avg > 0) for (let k = last.m; k < MONTHS; k++) { if (pre(P.rows[k]) - cum - avg * (k - last.m + 1) < -0.5) { hit = k; break; } }
+      const planHit = P.rows.findIndex((r, k) => k >= last.m && pre(r) < -0.5);
+      if (planHit >= 0 && hit >= planHit) hit = -1;   // 計畫本來就在那時動用：不是超支造成的，不提醒
+      return { state: 'ok', P, rows, cum, lim, overBad, efBad, avg, hit, planHit };
+    }
+    function actHeadline(v) {
+      if (v.state !== 'ok') return '';
+      const bits = [];
+      if (v.overBad) bits.push(`生活費累計比計畫多花 ${fmt(v.cum)}，超過一個月的月剩（${fmt(v.lim)}）`);
+      if (v.efBad) { const l = v.rows[v.rows.length - 1]; bits.push(`永豐備用金 ${fmt(l.ef)}，比計畫低 ${fmt(l.efPlan - l.ef)}（超過目標的一成）`); }
+      if (v.hit >= 0) bits.push(`照這個速度，${ym(v.P.rows[v.hit])}（${v.hit - v.rows[v.rows.length - 1].m + 1} 個月後）就要動用備用金${v.planHit >= 0 ? `，比計畫早 ${v.planHit - v.hit} 個月` : '，計畫裡不用'}`);
+      return bits.join('；');
+    }
+    function renderActual() {
+      const v = actualVsPlan();
+      $('actTable').innerHTML = ''; $('actNotes').innerHTML = '';
+      $('actTable').parentNode.hidden = v.state !== 'ok';   // 沒有比較資料時不留空表格框
+      const sum = $('actSum');
+      sum.className = 'act-sum';
+      if (v.state === 'noPlan') { sum.textContent = presets.length ? '還沒有「執行中的計畫」：在上方情境選一組，按「📌 設為執行中」。' : '先把打算照做的設定存成情境，再按「📌 設為執行中」。'; return; }
+      if (v.state === 'noData') { sum.textContent = `執行中的計畫：「${v.P.name}」。2027 年還沒有過完的月份，1 月過完後這裡會開始比。`; return; }
+      const bad = v.overBad || v.efBad;
+      sum.classList.add(bad ? 'bad' : 'ok');
+      sum.textContent = `執行中的計畫：「${v.P.name}」。` + (bad ? '⚠️ ' + actHeadline(v) : `✅ 跟得上計畫（生活費累計${v.cum > 0 ? '多花 ' + fmt(v.cum) : '省下 ' + fmt(-v.cum)}）${v.hit >= 0 ? '；但' + actHeadline(v).split('；').pop() : ''}`);
+      $('actTable').innerHTML = '<tr><th>月份</th><th>計畫生活費</th><th>實際花費</th><th>差</th><th>累計差</th><th>計畫備用金</th><th>實際備用金</th><th>差</th></tr>' +
+        v.rows.map(r => `<tr><td>2027/${r.m}</td><td class="num">${fmt(r.plan)}</td><td class="num">${fmt(r.spent)}</td><td class="num${r.diff > 0 ? ' neg' : ''}">${r.diff > 0 ? '+' : ''}${fmt(r.diff)}</td><td class="num${r.cum > 0 ? ' neg' : ''}">${r.cum > 0 ? '+' : ''}${fmt(r.cum)}</td>` +
+          `<td class="num">${fmt(r.efPlan)}</td><td class="num">${fmt(r.ef)}</td><td class="num${r.efDiff < 0 ? ' neg' : ''}">${r.efDiff > 0 ? '+' : ''}${fmt(r.efDiff)}</td></tr>`).join('');
+      $('actNotes').innerHTML = [
+        '計畫生活費＝那組情境的日常（分科預算加減生活費設定）＋生活備用＋偶爾消費＋學費等；實際＝月表第 11 列（現金＋刷卡，不含國旅）。',
+        `累計多花超過一個月的月剩（計畫最差年度月剩，至少 1,000）就提醒；目前門檻 ${fmt(v.lim)}。`,
+        `永豐備用金比計畫低超過目標（${fmt(D.efTarget)}）的一成就提醒。`,
+        v.avg > 0 ? `「照這個速度」＝之後每個月都多花平均 ${fmt(Math.round(v.avg))}，看日常平衡金哪個月不夠。` + (v.hit < 0 ? `照這樣到 ${YLAST} 年底都不用動用備用金。` : '') : ''
+      ].filter(Boolean).map(t => `<li>${esc(t)}</li>`).join('');
+    }
+    // 結論頁：落後計畫時提醒一行
+    function renderActWarn() {
+      const v = actualVsPlan(), el = $('cAct');
+      const bad = v.state === 'ok' && (v.overBad || v.efBad);
+      el.hidden = !bad;
+      if (bad) { el.className = 'hero-act bad'; el.innerHTML = `⚠️ 執行中的計畫「${esc(v.P.name)}」落後：${esc(actHeadline(v))}<button type="button" class="btn sm" id="cActGo">看實際 vs 計畫</button>`; }
+    }
     function deletePreset() {
       const cur = scnCur(), cfg = cfgOf(); if (!cur || !cfg) return;
       if (!window.confirm(`刪除情境「${cur.name}」？（目前畫面上的設定不會變）`)) return;
       callApi(cfg, 'carPresetDelete', { id: cur.id })
-        .then(r => { presets = r.presets || []; scnId = ''; scnBase = ''; $('scnMsg').textContent = `已刪除「${cur.name}」`; render(); })
+        .then(r => { presets = r.presets || []; scnId = ''; scnBase = ''; scnActive = r.presetActive != null ? r.presetActive : (scnActive === cur.id ? '' : scnActive); state.actPlan = null; $('scnMsg').textContent = `已刪除「${cur.name}」`; render(); })
         .catch(e => { $('scnMsg').textContent = '刪除失敗：' + (e && e.message ? e.message : e); });
     }
 
@@ -2488,7 +2586,7 @@
     function render() {
       const p = read();
       renderCarCost();
-      if (D.baseMonth) { renderScnBar(); clearTimeout(state.scnT); if (!$('tab-buy').hidden) state.scnT = setTimeout(renderScnCompare, 250); }   // 拖滑桿時不要每動一下就重算每一組
+      if (D.baseMonth) { renderScnBar(); renderActWarn(); if (state.ledgerSub === 'actual') renderActual(); clearTimeout(state.scnT); if (!$('tab-buy').hidden) state.scnT = setTimeout(renderScnCompare, 250); }   // 拖滑桿時不要每動一下就重算每一組
       { const car = CARS.find(c => c.id === state.car); $('menuCard').hidden = !car || car.id === 'YETI' || p.loanOverride != null;
         if (car && car.id !== 'YETI') { $('menuCar').textContent = `${car.id} ${car.name}${car.cert === '客貨車' ? '（稅費照小客車估）' : ''}`; $('menuBox').innerHTML = menuHtml(p, car, 'menuTbl'); } }
       $('regularV').textContent = fmt(p.regular);
@@ -3798,7 +3896,7 @@
     // ===== 從家計簿後端讀試算表（只讀；後端 carData 回傳原始範圍，這裡解析與核對） =====
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '' };
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
-    const NEED_BACKEND = '2026.12.18-1500';
+    const NEED_BACKEND = '2026.12.21-1200';
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -3824,7 +3922,10 @@
       const T = R.total, I = R.income, Y = R.yongfeng, M3 = R.march;
       const t = p => m12(rowOf(T, 1, p, '總表'), 2), ic = p => m12(rowOf(I, 0, p, '收入表'), 1), y = p => m12(rowOf(Y, 0, p, '永豐表'), 1);
       const nd = {};
-      nd.budget27 = t('每月日常支出');
+      // 總表第 5 列：該月有記帳就變成實支。看板的計畫用月表 H8 分科預算（後端 plan27），和試算表逐格對帳才用第 5 列
+      nd.budget27Sheet = t('每月日常支出');
+      nd.budget27 = Array.isArray(R.plan27) && R.plan27.length === 12 ? R.plan27.map(cellNum) : nd.budget27Sheet.slice();
+      nd.actual27 = Array.isArray(R.actual27) ? R.actual27.filter(x => x && x.m >= 1 && x.m <= 12) : [];
       nd.tw = t('【剛性預留】台銀')[0];
       nd.tax = t('【平滑中心】永豐');
       nd.subs27net = t('聯邦卡費');
@@ -3880,7 +3981,7 @@
       });
       nd.baseMonth = sum(Object.values(cats));
       if (nd.baseMonth !== nd.budget27[2]) throw new Error(`2027年3月分科預算合計 ${fmt(nd.baseMonth)} 和總表 3 月日常預算 ${fmt(nd.budget27[2])} 不同`);
-      const sh = { pool, refill, reserved, tax: sum(nd.tax), daily: sum(nd.budget27), income: incTotal - incRefill, inc: { total: incTotal, refill: incRefill } };
+      const sh = { pool, refill, reserved, tax: sum(nd.tax), daily: sum(nd.budget27Sheet), income: incTotal - incRefill, inc: { total: incTotal, refill: incRefill } };
       Object.assign(nd, parseActual(R.months));
       return { nd, sh, cats };
     }
@@ -4060,12 +4161,13 @@
       applyProfile(data.profile);
       presets = Array.isArray(data.presets) ? data.presets : [];
       if (scnId && !presets.some(x => x.id === scnId)) { scnId = ''; scnBase = ''; }
+      scnActive = presets.some(x => x.id === data.presetActive) ? data.presetActive : ''; state.actPlan = null;
       subsInfo = parseSubs(data.subs);
       D.gemini = profile && profile.gemini > 0 ? profile.gemini : subsInfo.gemini;   // 解析訂閱列要用
       const months = (data.months || []).filter(x => x.values.some(r => r && r[0]));
       if (!months.length) throw new Error('2026 年 7 月以後的月表沒有記帳資料');
       if (!data.post) throw new Error('後端沒有回傳郵局優存帳戶（後端需要更新到 ' + NEED_BACKEND + '）');
-      const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, post: data.post, months });
+      const parsed = parseSheets({ total: data.total, income: data.income, yongfeng: data.yongfeng, march: data.march, post: data.post, months, plan27: data.plan27, actual27: data.actual27 });
       setData(parsed.nd, parsed.sh, parsed.cats);
       fillProfileInputs();
       if (!state.livInit) {   // 第一次拿到資料：生活費預設「照 2026 實際」
@@ -4191,13 +4293,14 @@
 
     function showLedgerSub(sub) {
       state.ledgerSub = sub;
-      ['monthly', 'verify'].forEach(s => {
+      ['monthly', 'verify', 'actual'].forEach(s => {
         $('sub-' + s).hidden = s !== sub;
       });
       document.querySelectorAll('#ledgerSubTabs button').forEach(b => {
         b.setAttribute('aria-pressed', String(b.dataset.sub === sub));
       });
       if (sub === 'verify') renderVerify();
+      if (sub === 'actual') renderActual();
       a11yTables();
     }
 
@@ -4416,6 +4519,8 @@
       $('scnSave').addEventListener('click', () => savePreset(false));
       $('scnSaveAs').addEventListener('click', () => savePreset(true));
       $('scnDel').addEventListener('click', deletePreset);
+      $('scnActive').addEventListener('click', setActivePreset);
+      $('cAct').addEventListener('click', e => { if (e.target.id === 'cActGo') { showTab('ledger'); showLedgerSub('actual'); $('s-actual').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       $('scnTable').addEventListener('click', e => { const b = e.target.closest('[data-scn-apply]'); if (b) loadScenario(b.dataset.scnApply); });
       $('printHelpOpen').href = location.href.split('#')[0];
       $('printHelpClose').addEventListener('click', () => { $('printHelp').hidden = true; });

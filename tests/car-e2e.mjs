@@ -169,7 +169,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         cyc: efCycle(x), draws: x.rows.filter(z => z.draw > 0.5).length };
     });
     { // 試算表自己年底變負：核對項目要指出月份與金額、用警告（事故：只寫 1 月的最低點，看不出 12 月出問題）
-      const v = await r.pg.evaluate(() => { const old = D.budget27[11]; D.budget27[11] += 60000; const it = runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金'); const ok0 = (D.budget27[11] = old, runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金')); return [it.level, it.how, ok0.level, ok0.how]; });
+      const v = await r.pg.evaluate(() => { const old = D.budget27Sheet[11]; D.budget27Sheet[11] += 60000; const it = runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金'); const ok0 = (D.budget27Sheet[11] = old, runVerify().find(x => x.name === '原試算表設定下不會動用緊急備用金')); return [it.level, it.how, ok0.level, ok0.how]; });
       expect(v[0] === 'warn' && /12 月日常平衡金 -/.test(v[1]) && /動用緊急備用金共/.test(v[1]) && v[2] === 'ok' && /年終入帳前最低/.test(v[3]), '核對：試算表年終後日常平衡金變負時，警告寫出月份與要動用的金額');
     }
     expect(d.minOk && d.retroOk && d.floatOk, '指標：最低水位只算日常平衡金＋備用金、考績差額預設不補發、稅保信封跨年承接');
@@ -1191,6 +1191,108 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '情境：手機寬度不橫向捲動、沒有錯誤');
     await r.pg.screenshot({ path: join(tmpdir(), 'car-scn.png') }); console.log('  截圖', join(tmpdir(), 'car-scn.png'));
     await r.pg.context().close();
+  }
+  { // 第 5 批-A：總表第 5 列在該月記帳後變實支 → 計畫用後端 plan27（月表 H8），和試算表對帳仍用第 5 列
+    const orig = B.budget27.slice();
+    B.budget27[2] += 3000;   // 3 月已記帳：第 5 列變成實支（和 3 月分科預算不同）
+    const dActual = carData(PROFILE);
+    B.budget27 = orig;
+    const plan27 = orig.slice(); plan27[0] += 4000;   // 1 月計畫和第 5 列不同，用來確認模擬吃的是 plan27
+    let r1 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: dActual } : { ok: true, data: { backend: 'x' } } });
+    const g1 = await st(r1.pg);
+    await r1.pg.context().close();
+    let r2 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign({}, dActual, { plan27 }) } : { ok: true, data: { backend: 'x' } } });
+    const g2 = await st(r2.pg), v2 = await r2.pg.evaluate(p27 => {
+      const p = read(), x = simulate(p, 'YETI').rows[0], bad = runVerify().filter(q => q.group === '試算表' && q.level === 'bad');
+      return { b0: D.budget27[0] === p27[0], s2: D.budget27Sheet[2] === p27[2] + 3000, daily: x.daily === p.regular + p27[0] - D.baseMonth + x.titheX, bad: bad.map(q => q.name).join('、') };
+    }, plan27);
+    expect(/分科預算合計/.test(g1.gate), '沒有 plan27 時：3 月記帳後第 5 列和分科預算不同 → 擋下（舊行為，證明假資料真的模擬到記帳後）');
+    expect(!g2.gate && v2.b0 && v2.s2 && v2.daily && !v2.bad && !r2.errs.length, '有 plan27：計畫用月表分科預算，3 月記帳後也不擋；和試算表逐格對帳仍用第 5 列、全部對上' + (v2.bad ? '（' + v2.bad + '）' : ''));
+    await r2.pg.context().close();
+  }
+  { // 第 5 批-B：執行中的計畫 vs 2027 已過完月份的實際
+    let store = [{ id: 'p1', name: '計畫甲', savedAt: 'now', s: { regular: 24000 } }, { id: 'p2', name: '計畫乙', savedAt: 'now', s: { regular: 26000 } }], active = '', actual27 = [];
+    const handler = async body => {
+      if (body.method === 'carData') return { ok: true, data: Object.assign(carData(PROFILE), { presets: store, presetActive: active, actual27 }) };
+      if (body.method === 'carPresetActive') { active = body.args.id || ''; return { ok: true, data: { presetActive: active } }; }
+      if (body.method === 'carPresetDelete') { store = store.filter(x => x.id !== body.args.id); if (active === body.args.id) active = ''; return { ok: true, data: { presets: store, presetActive: active } }; }
+      return { ok: true, data: { backend: 'x' } };
+    };
+    const { pg, errs, calls } = await page(b, { handler });
+    pg.on('dialog', d => d.accept());
+    const sub = async () => { await pg.click('#tabbtn-ledger'); await pg.click('#ledgerSubTabs [data-sub="actual"]'); await pg.waitForTimeout(150);
+      return pg.evaluate(() => ({ sum: document.getElementById('actSum').textContent, cls: document.getElementById('actSum').className, rows: [...document.querySelectorAll('#actTable tr')].slice(1).map(tr => [...tr.cells].map(c => c.textContent.trim())),
+        warn: document.getElementById('cAct').hidden ? '' : document.getElementById('cAct').textContent })); };
+    const reload = async () => { await pg.click('#srcLoad'); await pg.waitForTimeout(900); };
+    const s0 = await sub();
+    await pg.selectOption('#scnSel', 'p1'); await pg.waitForTimeout(200);
+    await pg.click('#scnActive'); await pg.waitForFunction(() => /執行中的計畫/.test(document.getElementById('scnMsg').textContent));
+    const mk = await pg.evaluate(() => ({ opt: document.querySelector('#scnSel option[value="p1"]').textContent, btn: document.getElementById('scnActive').textContent, other: document.querySelector('#scnSel option[value="p2"]').textContent }));
+    const s1 = await sub();
+    // 照計畫甲直接算一次，當標準答案
+    const plan = await pg.evaluate(() => { const cur = captureScenario(); try { applyScenarioDom({ regular: 24000 }); const p = read(), h = health(p, state.car);
+      return { rows: h.r.rows.map(r => ({ plan: r.living + r.lifePaid, ef: r.ef, pre: r.bal - r.draw - r.postDraw - r.etfSell })), spare: h.spare, efT: D.efTarget }; } finally { applyScenarioDom(cur); } });
+    const n = v => Number(String(v).replace(/[+,]/g, ''));
+    // 小幅超支（每月 +300，累計低於門檻 1,000）、備用金照計畫 → 跟得上
+    actual27 = [1, 2, 3].map(m => ({ m, budget: 0, spent: Math.round(plan.rows[m - 1].plan) + 300, cats: {}, ef: Math.round(plan.rows[m - 1].ef) }));
+    await reload(); const s2 = await sub();
+    const okRows = s2.rows.length === 3 && s2.rows.every((c, i) => c[0] === `2027/${i + 1}` && n(c[1]) === Math.round(plan.rows[i].plan) && n(c[2]) === actual27[i].spent && n(c[4]) === 300 * (i + 1) && n(c[3]) === 300);
+    // 大幅超支、備用金低於計畫兩成 → 紅字、結論頁提醒、估算動用月份
+    const over = 9000;
+    actual27 = [1, 2, 3].map(m => ({ m, budget: 0, spent: Math.round(plan.rows[m - 1].plan) + over, cats: {}, ef: Math.round(plan.rows[m - 1].ef - plan.efT * 0.2) }));
+    await reload(); await pg.click('#tabbtn-buy'); await pg.waitForTimeout(200);
+    const warnBuy = await pg.evaluate(() => document.getElementById('cAct').hidden ? '' : document.getElementById('cAct').textContent);
+    const s3 = await sub();
+    const cum = actual27.reduce((t, a, i) => t + a.spent - plan.rows[i].plan, 0), avg = cum / 3;
+    let hit = -1; for (let k = 3; k < plan.rows.length; k++) if (plan.rows[k].pre - cum - avg * (k - 2) < -0.5) { hit = k; break; }
+    const planHit = plan.rows.findIndex((r, k) => k >= 3 && r.pre < -0.5);
+    const hitTxt = hit >= 0 ? `${2027 + Math.floor(hit / 12)} 年 ${hit % 12 + 1} 月（${hit - 2} 個月後）就要動用備用金` + (planHit >= 0 ? `，比計畫早 ${planHit - hit} 個月` : '，計畫裡不用') : '';
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(200);
+    const mobW = await pg.evaluate(() => document.documentElement.scrollWidth);
+    await pg.screenshot({ path: join(tmpdir(), 'car-actual.png'), fullPage: true }); console.log('  截圖', join(tmpdir(), 'car-actual.png'));
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(200);
+    await pg.screenshot({ path: join(tmpdir(), 'car-actual-warn.png') }); console.log('  截圖', join(tmpdir(), 'car-actual-warn.png'));
+    await pg.setViewportSize({ width: 1300, height: 900 });
+    expect(mobW === 390, '實際 vs 計畫（手機）：不橫向捲動');
+    // 按結論頁提醒的按鈕 → 跳到實際 vs 計畫
+    await pg.click('#tabbtn-buy'); await pg.waitForTimeout(150); await pg.click('#cActGo'); await pg.waitForTimeout(300);
+    const jumped = await pg.evaluate(() => !document.getElementById('tab-ledger').hidden && !document.getElementById('sub-actual').hidden);
+    // 合成計畫：補之前的日常平衡金每月 1,000、累計多花 300（平均 100）→ 第 k 個月 1,000−300−100×(k−2) < 0 的第一個 k＝10（2027 年 11 月）
+    const syn = await pg.evaluate(() => {
+      const keep = [D.actual27, state.actPlan], row = { bal: 1000, draw: 0, postDraw: 0, etfSell: 0, living: 1000, lifePaid: 0, ef: 0 };
+      try {
+        D.actual27 = [1, 2, 3].map(m => ({ m, spent: 1100, ef: 0 }));
+        state.actPlan = { id: scnActive, name: '合成', rows: Array.from({ length: MONTHS }, () => Object.assign({}, row)), spare: 0 };
+        const v = actualVsPlan(); return { hit: v.hit, planHit: v.planHit, cum: v.cum };
+      } finally { D.actual27 = keep[0]; state.actPlan = keep[1]; }
+    });
+    // 試算表已建立生活備用信封：計畫生活費要含信封付的那部分（lifePaid）
+    const life = await pg.evaluate(() => {
+      const keep = [D.lifeAlloc, D.lifeReady, state.actPlan];
+      try {
+        D.lifeAlloc = Array(12).fill(3000); D.lifeReady = true; state.actPlan = null;
+        const v = actualVsPlan(), cur = captureScenario(); applyScenarioDom({ regular: 24000 }); const rows = health(read(), state.car).r.rows; applyScenarioDom(cur);
+        return { paid: rows[0].lifePaid, ok: v.rows.every((r, i) => r.plan === rows[i].living + rows[i].lifePaid) };
+      } finally { D.lifeAlloc = keep[0]; D.lifeReady = keep[1]; state.actPlan = keep[2]; }
+    });
+    expect(syn.hit === 10 && syn.planHit === -1 && syn.cum === 300, `照這個速度：合成資料第 10 個索引（2027 年 11 月）第一次不夠（得到 ${syn.hit}）`);
+    expect(life.paid > 0 && life.ok, '生活備用信封已建立時：計畫生活費含信封付的部分');
+    // 取消執行中；刪掉執行中的那組也一起取消
+    await pg.click('#scnActive'); await pg.waitForFunction(() => /已取消/.test(document.getElementById('scnMsg').textContent));
+    const unmark = calls.filter(c => c.method === 'carPresetActive').map(c => c.args.id).join(','), s4 = await sub();
+    await pg.click('#scnActive'); await pg.waitForFunction(() => /執行中的計畫/.test(document.getElementById('scnMsg').textContent));
+    await pg.click('#scnDel'); await pg.waitForFunction(() => /已刪除/.test(document.getElementById('scnMsg').textContent));
+    const s5 = await sub(), act5 = await pg.evaluate(() => scnActive);
+    expect(/還沒有「執行中的計畫」/.test(s0.sum) && !s0.rows.length && !s0.warn, '實際 vs 計畫：沒有執行中的計畫時提示怎麼設定，沒有表格、結論頁不提醒');
+    expect(mk.opt === '計畫甲（執行中）' && mk.other === '計畫乙' && mk.btn === '取消執行中', '設為執行中：選單標「（執行中）」，按鈕變「取消執行中」');
+    expect(/「計畫甲」。2027 年還沒有過完的月份/.test(s1.sum), '實際 vs 計畫：2027 年還沒有已過完的月份時說明');
+    expect(okRows && /ok/.test(s2.cls) && /跟得上計畫（生活費累計多花 900）/.test(s2.sum) && !/照這個速度/.test(s2.sum) && !s2.warn, '小幅超支：逐月計畫＝那組情境直接試算、累計差正確、顯示跟得上、結論頁不提醒；計畫本來就會動用的月份不算成超支造成的');
+    expect(/bad/.test(s3.cls) && s3.sum.includes(`多花 ${Math.round(cum).toLocaleString('en-US')}`) && /比計畫低/.test(s3.sum) && hit >= 0 && (planHit < 0 || hit < planHit) && s3.sum.includes(hitTxt),
+      `大幅超支：紅字、累計多花與備用金落後都寫出來、估算動用月份（${hitTxt}）＝獨立重算`);
+    expect(/落後/.test(warnBuy) && jumped, '結論頁：落後時提醒一行，按鈕跳到實際 vs 計畫');
+    expect(unmark === 'p1,' && /還沒有「執行中的計畫」/.test(s4.sum), '取消執行中：送出空 id、比較頁回到提示');
+    expect(act5 === '' && /還沒有「執行中的計畫」/.test(s5.sum) && !errs.length, '刪掉執行中的那組：一起取消、沒有錯誤');
+    await pg.context().close();
   }
   r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
   expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');

@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.18-1500';
+const BACKEND_VERSION = '2026.12.21-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -267,6 +267,7 @@ function route_(method, args) {
     case 'carProfile': return saveCarProfile_(args);
     case 'carPresetSave': return saveCarPreset_(args);
     case 'carPresetDelete': return deleteCarPreset_(args);
+    case 'carPresetActive': return setCarPresetActive_(args);
     default: throw new Error('未知的功能：' + method);
   }
 }
@@ -2513,7 +2514,7 @@ function getCarData_() {
     if (!sh) throw new Error('找不到工作表「' + name + '」');
     return carTrim_(sh.getRange(a1).getDisplayValues());
   };
-  const out = { backend: BACKEND_VERSION, at: new Date().toISOString(), profile: carProfile_(), presets: carPresets_(), months: [] };
+  const out = { backend: BACKEND_VERSION, at: new Date().toISOString(), profile: carProfile_(), presets: carPresets_(), presetActive: carPresetActive_(), months: [], actual27: carActual27_(), plan27: carPlan27_() };
   Object.keys(CAR_RANGES_2027).forEach(function (k) { out[k] = read(b27, CAR_RANGES_2027[k][0], CAR_RANGES_2027[k][1]); });
   const t = parseDate_(todayStr_()), lastM = t.y > 2026 ? 12 : t.m - 1;   // 只算完整的月份
   for (let m = 7; m <= lastM; m++) {
@@ -2569,8 +2570,45 @@ function saveCarPreset_(a) {
 function deleteCarPreset_(a) {
   const list = carPresets_(), id = String(a.id || ''), rest = list.filter(function (x) { return x.id !== id; });
   if (rest.length === list.length) throw new Error('找不到這組情境');
-  PropertiesService.getScriptProperties().setProperty('CAR_PRESETS', JSON.stringify(rest));
-  return { presets: rest };
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('CAR_PRESETS', JSON.stringify(rest));
+  if (carPresetActive_() === id) props.deleteProperty('CAR_PRESET_ACTIVE');   // 刪掉的是執行中的計畫：一起取消標記
+  return { presets: rest, presetActive: carPresetActive_() };
+}
+// 執行中的計畫：實際 vs 試算拿這組情境當基準（只存情境 id，在 Script Property「CAR_PRESET_ACTIVE」）
+function carPresetActive_() { return PropertiesService.getScriptProperties().getProperty('CAR_PRESET_ACTIVE') || ''; }
+function setCarPresetActive_(a) {
+  const id = String(a.id || ''), props = PropertiesService.getScriptProperties();
+  if (!id) { props.deleteProperty('CAR_PRESET_ACTIVE'); return { presetActive: '' }; }
+  if (!carPresets_().some(function (x) { return x.id === id; })) throw new Error('找不到這組情境');
+  props.setProperty('CAR_PRESET_ACTIVE', id);
+  return { presetActive: id };
+}
+// 實際 vs 試算：2027 年已經過完的月份（只讀）。每月：月表的預算（第 8 列，不含調用加額）、實際花費（第 11 列，六個科目，不含國旅）、
+// 各科目實際、總表的永豐緊急備用金水位。今天還在 2026 年就是空陣列
+function carActual27_() {
+  const t = parseDate_(todayStr_()), last = t.y > 2027 ? 12 : t.y === 2027 ? t.m - 1 : 0, out = [];
+  if (!ss_(2027)) return out;
+  for (let m = 1; m <= last; m++) {
+    const r = safe_(function () {
+      const top = readTop_(2027, m), cats = {};
+      top.cats.forEach(function (c) { if (!c.travel) cats[c.name] = c.total; });
+      return { m: m, budget: top.budget - top.borrowedExtra, spent: top.spent, cats: cats, ef: efCurrent_(2027, m) };
+    });
+    if (r) out.push(r);
+  }
+  return out;
+}
+// 2027 每月的分科預算（月表 H8）。總表第 5 列在該月有記帳後就變成實支，看板的計畫要用這個
+function carPlan27_() {
+  if (!ss_(2027)) return null;
+  const out = [];
+  for (let m = 1; m <= 12; m++) {
+    const v = safe_(function () { return num_(monthSheet_(2027, m).getRange(8, 8).getValue()); });
+    if (v == null) return null;
+    out.push(v);
+  }
+  return out;
 }
 function carProfile_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('CAR_PROFILE') || 'null'); } catch (e) { return null; }
