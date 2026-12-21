@@ -70,9 +70,13 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
 // 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
 //     用到它的邊框全部消失（事故：淺色模式下所有按鈕、輸入框的外框都不見）
 {
-  const selfRef = [...html.matchAll(/--([\w-]+)\s*:\s*var\(\s*--\1\s*[,)]/g)].map(m => '--' + m[1]);
-  if (selfRef.length) { failed++; console.log('✘ CSS 變數引用自己：' + [...new Set(selfRef)].join('、')); }
-  else console.log('✔ CSS 變數沒有引用自己');
+  // index.html 與 car.html 都要查（事故：car.html 的 --hair 自我引用，淺色模式的分隔線全部消失，這項只查 index.html 沒擋到）
+  for (const f of ['index.html', 'car.html']) {
+    const src = readFileSync(join(root, f), 'utf8');
+    const selfRef = [...src.matchAll(/--([\w-]+)\s*:\s*var\(\s*--\1\s*[,)]/g)].map(m => '--' + m[1]);
+    if (selfRef.length) { failed++; console.log(`✘ ${f} CSS 變數引用自己：` + [...new Set(selfRef)].join('、')); }
+    else console.log(`✔ ${f} CSS 變數沒有引用自己`);
+  }
 }
 
 // 3. 機密外洩掃描（kid-demo.html 屬另一專案「學習面板」，不在家計簿的檢查範圍）

@@ -1192,6 +1192,64 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await r.pg.screenshot({ path: join(tmpdir(), 'car-scn.png') }); console.log('  截圖', join(tmpdir(), 'car-scn.png'));
     await r.pg.context().close();
   }
+  { // 第 6 批第一輪：淺色分隔線、結論句拆段、收合摘要、燈號色點與重點列、手機觸控
+    const r6 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign(carData(PROFILE), { presets: [{ id: 'p1', name: '計畫甲', savedAt: 'now', s: {} }], presetActive: 'p1' }) } : { ok: true, data: { backend: 'x' } } });
+    const pg = r6.pg;
+    const hair = await pg.evaluate(() => { const k = document.querySelector('#cKpi .hkpi'); const cs = getComputedStyle(k), kp = getComputedStyle(document.getElementById('cKpi'));
+      return { style: cs.borderRightStyle, w: cs.borderRightWidth, top: kp.borderTopStyle, col: cs.borderRightColor }; });
+    expect(hair.style === 'solid' && hair.w === '1px' && hair.top === 'solid' && !/rgba\(0, 0, 0, 0\)/.test(hair.col), '淺色模式：結論頁 3 個數字之間有分隔線（--hair 不再自我引用）');
+    const hd = await pg.evaluate(() => { const h = document.getElementById('cHead'), w = h.querySelector('.hero-why'), v = document.getElementById('vHead');
+      return { main: h.firstChild.textContent, why: w ? w.textContent : '', vMain: v.firstChild.textContent, vWhy: v.querySelector('.hero-why') ? v.querySelector('.hero-why').textContent : '' }; });
+    expect(/^買 CQ373：/.test(hd.main) && hd.main.length <= 30 && hd.why.length > 0 && !hd.main.includes('條件'), `結論句拆成一句結論＋小字原因（「${hd.main}」／「${hd.why.slice(0, 20)}…」）`);
+    expect(hd.vMain.length < 40 && !hd.vMain.includes('：') && hd.vWhy.length > 0, '挑車頁的結論句在第一個「：」拆開');
+    // 收合摘要：和展開後的內容一致
+    const fr = await pg.evaluate(() => {
+      const p = read(), mp = monthPick(p, state.car), dp = downPick(p, state.car), t = id => document.getElementById(id).textContent;
+      return { scn: t('frScn'), month: t('frMonth'), mBest: mp.best.sm, cur: p.startMonth, down: t('frDown'), ext: dp.ext, acc: t('frAcc'), stress: t('frStress'), save: t('frSave'),
+        living: state.concl.A.living, act: D.actualRegular + D.actualIrregular };
+    });
+    const dTxt = fr.ext.green !== null ? (fr.ext.green === 0 ? '不用頭期就是綠燈' : '變綠燈') : fr.ext.amber !== null ? (fr.ext.amber === 0 ? '不用頭期就是黃燈' : '變黃燈') : '付全額也還是紅燈';
+    expect(fr.scn === '1 組・執行中：計畫甲' && fr.month.startsWith(fr.mBest === fr.cur ? `目前選的 ${fr.cur} 月最穩` : `${fr.mBest} 月交車最穩`) && fr.down.includes(dTxt) && fr.acc.length > 0 && /^(最差|每種情況都是)/.test(fr.stress) &&
+      (fr.act - fr.living > 50 ? fr.save.includes(`少花 ${(fr.act - fr.living).toLocaleString('en-US')}`) : fr.save === '照現在的花法就夠'),
+      `收合摘要：情境、交車月、頭期、資產、壓力、生活費都寫出結果，和試算一致（${fr.month}｜${fr.down}｜${fr.stress}｜${fr.save}）`);
+    const sameM = await pg.evaluate(() => { const e = document.getElementById('startMonth'), old = e.value, best = monthPick(read(), state.car).best.sm;
+      e.value = best; renderDecide(); const t = document.getElementById('frMonth').textContent; e.value = old; renderDecide(); return { t, best }; });
+    expect(sameM.t.startsWith(`目前選的 ${sameM.best} 月最穩`), `交車月摘要：目前選的就是最穩月份時直接說（${sameM.t}）`);
+    // 頭期表：燈號沒變的列放色點、只列重點列；按「看全部」全部列出，重算後維持
+    await pg.evaluate(() => { document.getElementById('foldDown').open = true; document.getElementById('foldMonth').open = true; renderDecide(); });
+    const dt = async () => pg.evaluate(() => {
+      const rows = [...document.querySelectorAll('#downTable tr[data-d]')], dp = downPick(read(), state.car);
+      let badgeOk = true; rows.forEach((tr, i) => { [['ext', 1], ['cash', 3]].forEach(([k, c]) => { const same = i > 0 && dp.rows[i - 1][k].level === dp.rows[i][k].level, cell = tr.cells[c];
+        if (same !== !!cell.querySelector('.lv-dot') || same === !!cell.querySelector('.status-badge')) badgeOk = false; }); });
+      const vis = rows.filter(tr => getComputedStyle(tr).display !== 'none').map(tr => +tr.dataset.d);
+      const keyOk = vis.includes(dp.rows[0].d) && vis.includes(dp.rows.at(-1).d) && dp.rows.every((x, i) => !i || (x.ext.level === dp.rows[i - 1].ext.level && x.cash.level === dp.rows[i - 1].cash.level) || vis.includes(x.d));
+      const mRows = [...document.querySelectorAll('#monthTable tr[data-sm]')], mp = monthPick(read(), state.car);
+      const mOk = mRows.every((tr, i) => (i > 0 && mp.rows[i - 1].level === mp.rows[i].level) === !!tr.cells[1].querySelector('.lv-dot'));
+      const btn = document.getElementById('downAll');
+      return { n: rows.length, vis: vis.length, badgeOk, keyOk, mOk, btn: btn.hidden ? '' : btn.textContent };
+    });
+    const d0 = await dt();
+    await pg.click('#downAll'); const d1 = await dt();
+    await pg.evaluate(() => render()); await pg.waitForTimeout(400); const d2 = await dt();
+    await pg.click('#downAll'); const d3 = await dt();
+    expect(d0.badgeOk && d0.mOk && d0.keyOk, '燈號欄：和上一列相同放小色點、不同才放徽章（頭期表與交車月表）；燈號改變的列和頭尾都列出');
+    expect(d0.vis < d0.n && d0.btn.startsWith(`看全部 ${d0.n} 列`) && d1.vis === d1.n && d1.btn === '只看重點列' && d2.vis === d2.n && d3.vis === d0.vis, `頭期表：預設只列重點 ${d0.vis}/${d0.n} 列；「看全部」全部列出、重算後維持、再按收回`);
+    // 替身試算：燈號紅→黃→綠逐步變化（假資料全是紅燈，看不出「燈號改變的列一定列出」）
+    const chg = await pg.evaluate(() => {
+      const real = downPick, lv = ['red', 'red', 'red', 'amber', 'amber', 'amber', 'amber', 'green', 'green', 'green'], cl = ['red', 'red', 'red', 'red', 'red', 'amber', 'amber', 'amber', 'amber', 'amber'];
+      window.downPick = () => ({ need: 450000, rows: lv.map((l, i) => ({ d: i * 50000, ext: { level: l, net: i }, cash: { level: cl[i], net: -i } })), ext: { amber: 150000, green: 350000, best: { d: 450000 } }, cash: { amber: 250000, green: null, best: null } });
+      try { state.downAll = false; renderDecide(); return { vis: [...document.querySelectorAll('#downTable tr[data-d]')].filter(tr => getComputedStyle(tr).display !== 'none').map(tr => +tr.dataset.d / 50000), sum: document.getElementById('frDown').textContent };
+      } finally { window.downPick = real; renderDecide(); }
+    });
+    expect(JSON.stringify(chg.vis) === '[0,3,5,7,9]' && chg.sum === '看板外存款：付到 35.0 萬 變綠燈', `頭期表重點列＝頭、尾、燈號改變的列（得到 ${chg.vis}）；摘要寫出變綠燈的金額（${chg.sum}）`);
+    // 手機：按鈕與收合標題的高度
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(200);
+    const tap = await pg.evaluate(() => { const hs = sel => [...document.querySelectorAll(sel)].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().height);
+      return { btn: Math.min(...hs('.btn.sm')), sum: Math.min(...hs('details.fold > summary')), w: document.documentElement.scrollWidth }; });
+    expect(tap.btn >= 40 && tap.sum >= 44 && tap.w === 390, `手機：小按鈕至少 40px（${tap.btn}）、收合標題至少 44px（${tap.sum}）、不橫向捲動`);
+    expect(!r6.errs.length, '第 6 批第一輪：沒有錯誤');
+    await pg.context().close();
+  }
   { // 第 5 批-A：總表第 5 列在該月記帳後變實支 → 計畫用後端 plan27（月表 H8），和試算表對帳仍用第 5 列
     const orig = B.budget27.slice();
     B.budget27[2] += 3000;   // 3 月已記帳：第 5 列變成實支（和 3 月分科預算不同）

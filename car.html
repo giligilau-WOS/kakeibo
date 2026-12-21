@@ -44,7 +44,7 @@
       --amber-line: #FDE68A;
       --red-line: #FECACA;
       --glass: rgba(245, 247, 250, 0.92);
-      --hair: var(--hair);
+      --hair: rgba(15, 23, 42, 0.09);
       --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #8b5cf6;
       color-scheme: light;
       --f: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
@@ -576,6 +576,12 @@
       line-height: 1.4;
       color: var(--ink);
     }
+    /* 結論句拆兩段：上面一句結論，下面一行小字原因（日期、建議少花多少） */
+    .hero-why { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--sub); }
+    @media (max-width: 560px) {
+      .hero-headline { font-size: 19px; line-height: 1.45; }
+      .hero-why { font-size: 14px; }
+    }
 
     .hero-kpis {
       display: grid;
@@ -605,6 +611,23 @@
     details.fold > summary::after { content: '展開 ▾'; flex-shrink: 0; font-size: 12.5px; font-weight: 800; color: var(--main-ink); }
     details.fold[open] > summary::after { content: '收合 ▴'; }
     details.fold > summary h2 { margin: 0; }
+    /* 手機：小按鈕、選單、收合標題至少 40～44px 高（手指好按） */
+    @media (max-width: 560px) {
+      .btn.sm { min-height: 40px; }
+      select { min-height: 40px; }
+      details.fold > summary { min-height: 44px; }
+    }
+    /* 收合時也看得到結果：標題下一行小字 */
+    details.fold > summary .fs { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .fold-res { font-size: 13px; font-weight: 600; color: var(--sub); }
+    .fold-res:empty { display: none; }
+    .fold-res.red { color: var(--red); } .fold-res.amber { color: var(--amber-ink); } .fold-res.green { color: var(--green-ink); }
+    /* 燈號沒變的列只放小色點，避免整欄一樣的紅色徽章 */
+    .lv-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; }
+    .lv-dot.green { background: var(--green); } .lv-dot.amber { background: var(--amber); } .lv-dot.red { background: var(--red); }
+    #downTable tr.more { display: none; }
+    #downTable.all tr.more { display: table-row; }
+    .tbl-more { margin-top: 8px; }
     details.fold[open] > summary { margin-bottom: 12px; }
     .fold-cmp { margin-top: 6px; }
     .hero-pick { margin: 0 0 10px; font-size: 13.5px; color: var(--sub); }
@@ -976,7 +999,7 @@
     tr.sel td, tr.sel th { background: var(--main-soft); }
     tr.tot td, tr.tot th { font-weight: 900; border-top: 2px solid var(--line); background: var(--surface-alt); }
     tr.muted-row td, tr.muted-row th { opacity: 0.55; }
-    td.neg { color: var(--red); font-weight: 700; }
+    td.neg { color: var(--red); font-weight: 500; }
     td.pos { color: var(--green); font-weight: 700; }
 
     table.detail { font-size: 12.5px; }
@@ -1327,7 +1350,7 @@
 
       <!-- 情境比較放在結論下面：手機上先看到結論 -->
       <section class="card" id="scnCard" hidden>
-        <details class="fold"><summary><h2>已儲存的情境比較</h2></summary>
+        <details class="fold"><summary><span class="fs"><h2>已儲存的情境比較</h2><span class="fold-res" id="frScn"></span></span></summary>
         <p class="lead">每一組都用目前的薪資、報價與試算表重算；按「套用」就把整個看板切到那一組。</p>
         <div class="tbl"><table id="scnTable"></table></div>
         </details>
@@ -1335,23 +1358,24 @@
 
       <!-- 決策輔助：幾月交車、頭期付多少（展開時才算，手機預設收起） -->
       <section class="card" id="monthCard">
-        <details class="fold dec" id="foldMonth"><summary><h2>幾月交車最穩？</h2></summary>
+        <details class="fold dec" id="foldMonth"><summary><span class="fs"><h2>幾月交車最穩？</h2><span class="fold-res" id="frMonth"></span></span></summary>
         <p class="lead">用目前設定（生活費、收入、退稅去向都照上面），1～6 月交車各算一次。訂作車 1 月交車要 12 月先下訂。</p>
         <div class="tbl"><table class="detail" id="monthTable"></table></div>
         <p class="lead" id="monthNote" style="font-size:12.5px;margin:10px 0 0"></p>
         </details>
       </section>
       <section class="card" id="downCard">
-        <details class="fold dec" id="foldDown"><summary><h2>頭期付多少最划算？</h2></summary>
+        <details class="fold dec" id="foldDown"><summary><span class="fs"><h2>頭期付多少最划算？</h2><span class="fold-res" id="frDown"></span></span></summary>
         <p class="lead">用目前設定，頭期每 5 萬試一次，分兩種錢：<b>看板外的存款</b>（不影響家用現金流；淨值扣掉付出的頭期）和<b>從家用現金（2027 年終）拿</b>（交車月從日常平衡金扣）。</p>
         <div id="downNote"></div>
         <div class="tbl"><table class="detail" id="downTable"></table></div>
+        <button type="button" class="btn sm tbl-more" id="downAll" hidden></button>
         </details>
       </section>
 
       <!-- 資產累積：多的錢盡快買 009816，和「多的錢都留現金」比較 -->
       <section class="card" id="accCard">
-        <details class="fold"><summary><h2>資產累積：多的錢買 009816</h2></summary>
+        <details class="fold"><summary><span class="fs"><h2>資產累積：多的錢買 009816</h2><span class="fold-res" id="frAcc"></span></span></summary>
         <p class="lead" id="accLead"></p>
         <div id="accNote"></div>
         <div class="tbl"><table class="detail" id="accTable"></table></div>
@@ -1360,7 +1384,7 @@
       </section>
 
       <section class="card">
-        <details class="fold"><summary><h2>如果情況變差，還撐得住嗎？</h2></summary>
+        <details class="fold"><summary><span class="fs"><h2>如果情況變差，還撐得住嗎？</h2><span class="fold-res" id="frStress"></span></span></summary>
         <p class="lead">都用「調整後的花法」，每一欄只改一個條件。</p>
         <div class="tbl"><table class="detail" id="cStress"></table></div>
         <p class="lead" id="cStressNote" style="font-size:12.5px;margin:10px 0 0"></p>
@@ -1368,7 +1392,7 @@
       </section>
 
       <section class="card">
-        <details class="fold"><summary><h2>生活費要怎麼省</h2></summary>
+        <details class="fold"><summary><span class="fs"><h2>生活費要怎麼省</h2><span class="fold-res" id="frSave"></span></span></summary>
         <p class="lead" id="cSaveLead"></p>
         <div class="tbl"><table class="detail" id="cSave"></table></div>
         <p class="lead" id="cSaveNote" style="font-size:12.5px;margin:10px 0 0"></p>
@@ -2373,6 +2397,8 @@
       $('scnSave').textContent = cur ? (dirty ? '💾 覆蓋這組' : '💾 已存') : '💾 儲存目前設定';
       $('scnSave').disabled = !!cur && !dirty;
       $('scnSaveAs').hidden = !cur; $('scnDel').hidden = !cur;
+      { const act = presets.find(x => x.id === scnActive); $('frScn').className = 'fold-res';
+        $('frScn').textContent = presets.length ? `${presets.length} 組${act ? '・執行中：' + act.name : ''}` : ''; }
       renderTopSum();
     }
     function renderScnCompare() {
@@ -2646,7 +2672,7 @@
       } else {
         head = `${verb}沒問題：扣掉養車後每月還能多存 ${fmt(h.spare)} 元。` + (r.firstDraw !== null ? `（${efCycle(r).text}）` : '');
       }
-      $('vHead').textContent = head;
+      { const i = head.indexOf('：'); setHead('vHead', i > 0 ? head.slice(0, i) : head, i > 0 ? head.slice(i + 1) : ''); }
 
       $('t1').textContent = fmt(r.carMonthly) + ' 元';
       $('t3m').textContent = monthFlow(r).text;
@@ -3691,6 +3717,8 @@
       if (p.etfYearly && a.sells.length && a.yrs.some(x => x.auto > 0.5)) notes.push(`<div class="callout amber">⚠️ ${cyc.sell.text}。股市大跌時賣可能要認賠。</div>`);
       if (p.etfYearly && a.churn) notes.push(`<div class="callout amber">⚠️ ${a.churn.text}。</div>`);
       $('accNote').innerHTML = notes.join('');
+      $('frAcc').className = 'fold-res' + (!p.etfYearly ? '' : a.dNet < -0.5 ? ' amber' : ' green');
+      $('frAcc').textContent = !p.etfYearly ? `沒有勾；勾了 ${YLAST} 年底淨值${sgn(a.dNet)}` : !a.yrs.some(x => x.auto > 0.5) ? '年終後沒有多的錢可買' : `${YLAST} 年底 009816 ${fmt(a.on.rows.at(-1).etf)}（淨值${sgn(a.dNet)}）`;
       const z = v => Math.abs(v) < 0.5 ? '—' : fmt(v);
       $('accTable').innerHTML = '<tr><th>年度</th><th>買入</th><th class="acc-ef">補備用金</th><th>賣出補日常</th><th>年底市值</th></tr>' +
         a.yrs.map(x => `<tr data-y="${x.y}"><td>${x.y}</td><td class="num">${z(x.buy)}</td><td class="num acc-ef">${z(x.ef)}</td><td class="num${x.sell > 0.5 ? ' neg' : ''}">${z(x.sell)}</td><td class="num"><b>${fmt(x.etf)}</b></td></tr>`).join('');
@@ -3727,6 +3755,8 @@
       const bestOf = k => { const ok = rows.filter(r => r[k].level !== 'red'); return ok.length ? ok.reduce((a, b) => b[k].net > a[k].net ? b : a) : null; };
       return { need, rows, ext: { amber: firstAt('ext', 'amber'), green: firstAt('ext', 'green'), best: bestOf('ext') }, cash: { amber: firstAt('cash', 'amber'), green: firstAt('cash', 'green'), best: bestOf('cash') } };
     }
+    // 燈號欄：和上一列不同才放完整徽章，相同就放小色點（避免整欄一樣的紅色徽章）
+    const lvCell = (lv, prev) => lv === prev ? `<span class="lv-dot ${lv}" role="img" aria-label="${LVS[lv]}" title="${LVS[lv]}"></span>` : `<span class="status-badge ${lv}" style="font-size:11px;padding:1px 8px">${LVS[lv]}</span>`;
     function renderDecide() {
       if ($('tab-buy').hidden || !D.baseMonth) return;
       const p = read(), carId = state.car, yeti = carId === 'YETI';
@@ -3737,49 +3767,64 @@
         : `🚗 照目前設定（生活費 ${fmt(p.regular + p.irregular)}）：最划算 <b>${cp.best.id}</b>（${YLAST} 年底淨值 ${fmt(cp.best.net)}）${cp.stable.id !== cp.best.id ? `，最穩 <b>${cp.stable.id}</b>（${sp(cp.stable.spare)}）` : '，也是最穩的'}。${yt}`;
       $('monthCard').hidden = $('downCard').hidden = yeti;
       if (yeti) return;
+      // 收合時也顯示結果（兩個試算都很快，各幾毫秒）
+      const mp = monthPick(p, carId), dp = downPick(p, carId);
+      $('frMonth').className = 'fold-res ' + mp.best.level;
+      $('frMonth').textContent = mp.best.sm === p.startMonth ? `目前選的 ${p.startMonth} 月最穩（${LVS[mp.best.level].replace(/^\S+ /, '')}）` : `${mp.best.sm} 月交車最穩（${LVS[mp.best.level].replace(/^\S+ /, '')}）`;
+      { const o = dp.ext, lv = o.green !== null ? 'green' : o.amber !== null ? 'amber' : 'red';
+        $('frDown').className = 'fold-res ' + lv;
+        $('frDown').textContent = '看板外存款：' + (o.green !== null ? (o.green === 0 ? '不用頭期就是綠燈' : `付到 ${wan(o.green)} 變綠燈`) : o.amber !== null ? (o.amber === 0 ? '不用頭期就是黃燈' : `付到 ${wan(o.amber)} 變黃燈`) : '付全額也還是紅燈'); }
       if ($('foldMonth').open) {
-        const mp = monthPick(p, carId);
         $('monthTable').innerHTML = '<tr><th>交車月</th><th>結果</th><th>最差年度月剩</th><th>最吃緊可動用</th><th>首次動用備用金</th></tr>' +
-          mp.rows.map(x => `<tr class="${x === mp.best ? 'best' : ''}" data-sm="${x.sm}"><td>${x === mp.best ? '★ ' : ''}${x.sm} 月${x.sm === p.startMonth ? '（目前）' : ''}</td><td><span class="status-badge ${x.level}" style="font-size:11px;padding:1px 8px">${LVS[x.level]}</span></td>` +
+          mp.rows.map((x, i) => `<tr class="${x === mp.best ? 'best' : ''}" data-sm="${x.sm}"><td>${x === mp.best ? '★ ' : ''}${x.sm} 月${x.sm === p.startMonth ? '（目前）' : ''}</td><td>${lvCell(x.level, i ? mp.rows[i - 1].level : null)}</td>` +
             `<td class="num${x.spare < 0 ? ' neg' : ''}">${fmt(x.spare)}</td><td class="num${x.minBal < 0 ? ' neg' : ''}">${fmt(x.minBal)}</td><td>${x.firstDraw === null ? '不會' : `${x.h.r.rows[x.firstDraw].y}/${x.h.r.rows[x.firstDraw].m}`}</td></tr>`).join('');
         const cur = mp.rows.find(x => x.sm === p.startMonth) || mp.rows[0], why = LVRANK[mp.best.level] > LVRANK[cur.level] ? '燈號比較好' : mp.best.minBal > cur.minBal ? `最吃緊時多剩 ${fmt(mp.best.minBal - cur.minBal)}` : `每月多剩 ${fmt(mp.best.spare - cur.spare)}`;
         $('monthNote').textContent = mp.best.sm === p.startMonth ? `目前選的 ${p.startMonth} 月交車就是最穩的。` : `${mp.best.sm} 月交車最穩（比目前的 ${p.startMonth} 月${why}）；可在進階設定改「交車起貸月份」。`;
       }
       if ($('foldDown').open) {
-        const dp = downPick(p, carId), ph = (o, k, c) => o[k] === null ? `付全額也不會變${c}` : o[k] === 0 ? `不用頭期就是${c}` : `付到 ${wan(o[k])} 變${c}`;
+        const ph = (o, k, c) => o[k] === null ? `付全額也不會變${c}` : o[k] === 0 ? `不用頭期就是${c}` : `付到 ${wan(o[k])} 變${c}`;
         const line = (o, name) => `<li><b>${name}</b>：${ph(o, 'amber', '黃燈')}、${ph(o, 'green', '綠燈')}${o.best ? `；不是紅燈的選項裡，${YLAST} 年底淨值最高的是付 <b>${o.best.d ? wan(o.best.d) : '0'}</b>` : ''}。</li>`;
         $('downNote').innerHTML = `<ul class="rp-list" style="margin:0 0 10px">${line(dp.ext, '看板外的存款')}${line(dp.cash, '從家用現金（2027 年終）拿')}</ul>`;
         $('downTable').innerHTML = `<tr><th>頭期</th><th>看板外存款</th><th>${YLAST} 淨值</th><th>家用現金</th><th>${YLAST} 淨值</th></tr>` +
-          dp.rows.map(x => `<tr data-d="${x.d}"><td class="num">${x.d ? wan(x.d) : '0'}${x.d === dp.need ? '（全額）' : ''}</td>` +
-            `<td><span class="status-badge ${x.ext.level}" style="font-size:11px;padding:1px 8px">${LVS[x.ext.level]}</span></td><td class="num">${fmt(x.ext.net)}</td>` +
-            `<td><span class="status-badge ${x.cash.level}" style="font-size:11px;padding:1px 8px">${LVS[x.cash.level]}</span></td><td class="num">${fmt(x.cash.net)}</td></tr>`).join('');
+          dp.rows.map((x, i) => { const pv = i ? dp.rows[i - 1] : null;
+            // 重點列：第一列、最後一列、燈號改變的列、淨值最高的列；其他收進「看全部」
+            const key = !pv || i === dp.rows.length - 1 || pv.ext.level !== x.ext.level || pv.cash.level !== x.cash.level || (dp.ext.best && dp.ext.best.d === x.d) || (dp.cash.best && dp.cash.best.d === x.d);
+            return `<tr data-d="${x.d}"${key ? '' : ' class="more"'}><td class="num">${x.d ? wan(x.d) : '0'}${x.d === dp.need ? '（全額）' : ''}</td>` +
+            `<td>${lvCell(x.ext.level, pv && pv.ext.level)}</td><td class="num">${fmt(x.ext.net)}</td>` +
+            `<td>${lvCell(x.cash.level, pv && pv.cash.level)}</td><td class="num">${fmt(x.cash.net)}</td></tr>`; }).join('');
+        const nMore = $('downTable').querySelectorAll('tr.more').length;
+        $('downTable').classList.toggle('all', nMore < 3 || !!state.downAll);   // 只差一兩列就全部列出
+        $('downAll').hidden = nMore < 3;
+        $('downAll').textContent = state.downAll ? '只看重點列' : `看全部 ${dp.rows.length} 列（另有 ${nMore} 列燈號相同）`;
       }
     }
 
+    // 結論句：一句結論（大字）＋原因（小字，同一個標題裡，讀屏時一起念）
+    function setHead(id, head, why) { $(id).innerHTML = esc(head) + (why ? `<span class="hero-why">${esc(why)}</span>` : ''); }
     function renderConclusion() {
       const p = read(), carId = state.car, car = CARS.find(c => c.id === carId), yeti = carId === 'YETI';
       const bp = planOf(p, carId), N = colOf(nowQ(p), carId), A = colOf(bp.plan, carId);
       state.concl = { bp, N, A };
       $('yetiWarnBuy').hidden = !yetiUnset(p);
 
-      let head, cls, pill;
+      let head, why = '', cls, pill;
       if (yeti) {
         cls = A.h.level; pill = LV[A.h.level];
-        head = `續開大白不用貸款。照現在的花法每月${N.h.spare >= 0 ? '剩 ' + fmt(N.h.spare) : '缺 ' + fmt(-N.h.spare)}；照 2027 預算每月${A.h.spare >= 0 ? '剩 ' + fmt(A.h.spare) : '缺 ' + fmt(-A.h.spare)}。`;
+        head = '續開大白：不用貸款'; why = `照現在的花法每月${N.h.spare >= 0 ? '剩 ' + fmt(N.h.spare) : '缺 ' + fmt(-N.h.spare)}；照 2027 預算每月${A.h.spare >= 0 ? '剩 ' + fmt(A.h.spare) : '缺 ' + fmt(-A.h.spare)}。`;
       } else if (N.down === 0 && N.h.level === 'green') {
         cls = 'green'; pill = LV.green;
-        head = `買 ${car.id}：照現在的花法就能全額貸款 ${wan(N.need)}，扣掉養車每月還剩 ${fmt(N.h.spare)}。`;
+        head = `買 ${car.id}：照現在的花法就買得起`; why = `可以全額貸款 ${wan(N.need)}，扣掉養車每月還剩 ${fmt(N.h.spare)}。`;
       } else if (A.down === 0) {
         cls = A.h.level; pill = LV[A.h.level];
-        head = `買 ${car.id}：可以全額貸款 ${wan(A.need)}，但一般月份生活費要從 ${fmt(N.living)} 降到 ${fmt(A.living)}（每月少 ${fmt(N.living - A.living)}）。`;
+        head = `買 ${car.id}：可以全額貸款，但要先降生活費`; why = `一般月份生活費要從 ${fmt(N.living)} 降到 ${fmt(A.living)}（每月少 ${fmt(N.living - A.living)}），可貸 ${wan(A.need)}。`;
       } else if (A.down != null) {
         // 燈號用「付頭期之後」重算，不固定寫黃燈（下面兩欄是全額貸款時的燈號）
         const lvD = health(bp.plan, carId, { loanOverride: A.need - A.down }).level;
         cls = lvD; pill = `付頭期後：${LVS[lvD]}`;
-        head = `買 ${car.id}：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)}，再準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）之後是「${LV[lvD].replace(/^\S+ /, '')}」。`;
+        head = `買 ${car.id}：${LV[lvD].replace(/^\S+ /, '')}`; why = `條件：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)}，再準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）。`;
       } else {
         cls = 'red'; pill = LV.red;
-        head = `買 ${car.id}：生活費降到下限也不夠，建議改選較便宜的車型。`;
+        head = `買 ${car.id}：負擔不了`; why = '生活費降到下限也不夠，建議改選較便宜的車型。';
       }
       // 首屏 3 個數字：和橫幅同一條路（照現在就綠燈→照現在；要付頭期→調整後的花法＋頭期；其他→調整後的花法）
       { let kh = A.h, kdown = A.down, note = '照調整後的花法';
@@ -3794,7 +3839,7 @@
       $('cBanner').className = 'hero-banner ' + cls;
       $('cPill').className = 'status-badge ' + cls;
       $('cPill').textContent = pill;
-      $('cHead').textContent = head;
+      setHead('cHead', head, why);
 
       const col = (c, title, sub, k) => `<div class="cmp-col ${k}">
         <h3>${title}</h3><div style="font-size:12px;color:var(--muted)">${sub}</div>
@@ -3834,6 +3879,9 @@
         row('最吃緊時可動用', c => `<td class="num ${c.r.minBal < 0 ? 't-red' : ''}">${fmt(c.r.minBal)}</td>`) +
         row('同月含郵局優存（廣義）', c => `<td class="num">${fmt(c.r.rows[c.r.minBalIdx].bal + c.r.rows[c.r.minBalIdx].efWide)}</td>`) +
         row('動用備用金到', c => `<td>${c.r.firstDraw === null ? '—' : efCycle(c.r).stop}</td>`);
+      { const worst = cols.reduce((w, c, i) => LVRANK[c.h.level] < LVRANK[cols[w].h.level] ? i : w, 0), all = cols.every(c => c.h.level === cols[0].h.level);
+        $('frStress').className = 'fold-res ' + cols[worst].h.level;
+        $('frStress').textContent = all ? `每種情況都是「${LVS[cols[0].h.level].replace(/^\S+ /, '')}」` : `最差：${sc[worst][0]}（${LVS[cols[worst].h.level].replace(/^\S+ /, '')}）`; }
       $('cStressNote').textContent = (sheet ? '目前收入用試算表原值，考績與入帳月份的兩欄不適用。' : '') +
         '考績依現行《公務人員考績法》：已達年功俸最高級，甲等 2 個月、乙等 1.5 個月；115 年度取消甲等 75% 上限。新制（優秀／良好／未達良好）還在立法院審查，三讀後再更新。';
 
@@ -3850,6 +3898,8 @@
       if (state.lastR && state.lastR.tithe) notes.push(`加薪的奉獻（每月 ${fmt(state.lastR.tithe)}）系統自動另加，不在表內。`);
       notes.push('2 月春節、7～8 月暑假的加碼照試算表。');
       $('cSaveNote').textContent = notes.join('');
+      { const d = actSum - A.living; $('frSave').className = 'fold-res' + (d > 50 ? ' amber' : '');
+        $('frSave').textContent = yeti ? '' : d > 50 ? `一般月份要少花 ${fmt(d)}／月（${fmt(actSum)} → ${fmt(A.living)}）` : '照現在的花法就夠'; }
       a11yTables();
     }
 
@@ -4520,6 +4570,7 @@
       $('scnSaveAs').addEventListener('click', () => savePreset(true));
       $('scnDel').addEventListener('click', deletePreset);
       $('scnActive').addEventListener('click', setActivePreset);
+      $('downAll').addEventListener('click', () => { state.downAll = !state.downAll; renderDecide(); });
       $('cAct').addEventListener('click', e => { if (e.target.id === 'cActGo') { showTab('ledger'); showLedgerSub('actual'); $('s-actual').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
       $('scnTable').addEventListener('click', e => { const b = e.target.closest('[data-scn-apply]'); if (b) loadScenario(b.dataset.scnApply); });
       $('printHelpOpen').href = location.href.split('#')[0];
