@@ -895,6 +895,12 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const bp = budgetPlan(read(), 'CQ373');
       out.plan = { cats: bp.cats, regular: bp.regular, life: bp.life, total: bp.total, preset: budReg() + LIFE_DEF() };
       out.verifyBad = runVerify().filter(v => v.level === 'bad').map(v => v.name);
+      // 一鍵配預算的橫幅：「原本一般月份」要和表格合計一致（已建立時含生活備用）
+      { const tw0 = D.tw;   // 假資料暫時調低房貸預留，找一個「要砍一點、而且砍得夠」的情況（才會出現「從 X 調整為」）
+        for (let d = 0; d <= 12000; d += 500) { D.tw = tw0 - d; const t = budgetPlan(read(), state.car); if (t.steps.length && !t.short && !t.impossible) break; }
+        showTab('cars'); applyPlan(); render(); const t = document.getElementById('recCard').innerText.replace(/\s+/g, ' '); D.tw = tw0; render();
+        const from = (/一般月份從 ([\d,]+)/.exec(t) || [])[1], tot = (/一般月份合計 ([\d,]+)/.exec(t) || [])[1];
+        out.rec = { from, tot, ok: !!from && from === tot }; }
       // 報告第三節：其他不會變負數，生活備用原本就有
       state.plan = bp; state.report = snapshot(); renderReport();
       const rp = [...document.querySelectorAll('#rpBody table tr')].map(tr => tr.innerText.replace(/\s+/g, ' '));
@@ -908,6 +914,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(A.under.tot.every((v, i) => Math.abs(v - B2.under.tot[i]) <= 1) && A.under.bal.every((v, i) => Math.abs((v - B2.under.bal[i]) - 1500 * (i + 1)) <= 1),
       '生活備用：預留突發雜支比信封每月存入少時，多存的錢留在信封（日常平衡金每月少 1,500、信封多 1,500，合計不變）');
     expect(JSON.stringify(A.plan) === JSON.stringify(B2.plan) && !/-\d/.test(B2.otherRow) && /^生活備用信封\s*4,000/.test(B2.lifeRow), '生活備用：一鍵配預算與「照 2027 預算」不因建立信封而改變；報告「其他」不會變負數，生活備用原本就有 4,000');
+    expect(A.rec.ok && B2.rec.ok && A.rec.from === B2.rec.from, '一鍵配預算：橫幅寫的「原本一般月份」和表格合計一致，建立生活備用信封前後是同一個數字（已建立時含生活備用）' + ` ${A.rec.from}/${A.rec.tot} vs ${B2.rec.from}/${B2.rec.tot}`);
     expect(!A.verifyBad.length && !B2.verifyBad.length, '生活備用：建立前後帳目核對都通過' + (B2.verifyBad.length ? '：' + B2.verifyBad.join('、') : ''));
     // 年終現金 1 月入帳（考績照月份）、備用金 2 月存；和試算表對帳時照試算表 2 月
     const bn = await pA.pg.evaluate(() => {

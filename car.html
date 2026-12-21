@@ -2839,7 +2839,7 @@
         : bp.short
           ? `<b>${state.car}：預算降到下限後，每月仍差 ${fmt(bp.short)} 元。</b>建議準備頭期款約 <b>${wan(bp.downPay)}</b>，或改選較親民車型。`
           : bp.steps.length
-            ? `<b>✨ 已為您配出 ${state.car} 最穩預算：</b>一般月份從 ${fmt(D.baseMonth)} 調整為 <b>${fmt(bp.total)} 元</b>，每月穩留 <b>${fmt(bp.h.spare)} 元</b>緩衝，到 ${YLAST} 年不會見底。`
+            ? `<b>✨ 已為您配出 ${state.car} 最穩預算：</b>一般月份從 ${fmt(orig)}${lifeS ? `（含生活備用 ${fmt(lifeS)}）` : ''} 調整為 <b>${fmt(bp.total)} 元</b>，每月穩留 <b>${fmt(bp.h.spare)} 元</b>緩衝，到 ${YLAST} 年不會見底。`
             : `<b>✨ ${state.car} 不用砍預算就撐得住！</b>照 2027 原預算每月還能留 <b>${fmt(bp.h.spare)} 元</b>緩衝。`;
 
       el.className = 'callout ' + (bp.impossible || bp.short ? 'red' : bp.h.level);
