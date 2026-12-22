@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.23-1000';
+const APP_VERSION = '2026.12.24-1000';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.23-1000';
+const NEED_BACKEND = '2026.12.24-1000';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -539,7 +539,8 @@ function evalExpr(str) {
   let i = 0;
   function num() {
     const st = i; while (i < src.length && /[0-9.]/.test(src[i])) i++;
-    if (st === i) throw 0; const v = parseFloat(src.slice(st, i)); if (isNaN(v)) throw 0; return v;
+    const t = src.slice(st, i); if (st === i || !/^(\d+\.?\d*|\.\d+)$/.test(t)) throw 0;   // 2.3.4 這種不是數字（parseFloat 會當成 2.3）
+    const v = parseFloat(t); if (isNaN(v)) throw 0; return v;
   }
   function factor() {
     if (src[i] === '-') { i++; return -factor(); }
@@ -1274,7 +1275,7 @@ $('v-today').addEventListener('click', function (e) {
   const pb = e.target.closest('[data-act="paybill"]'); if (pb) return openBill(ymAdd({ y: S.dash.y, m: +pb.dataset.m }, 0));
   const pd = e.target.closest('[data-act="paydone"],[data-act="payundo"]');
   if (pd) {
-    const key = pd.dataset.k, done = pd.dataset.act === 'paydone', inp = document.querySelector('[data-payamt="' + key + '"]');
+    const key = pd.dataset.k, done = pd.dataset.act === 'paydone', inp = document.querySelector('[data-payamt="' + CSS.escape(key) + '"]');
     const actual = done && inp ? Math.round(evalExpr(inp.value)) : undefined;
     if (done && !(actual >= 0)) return toast('實際金額不正確');
     pd.disabled = true;
@@ -2738,7 +2739,8 @@ function travelCard(d) {
 }
 // weekly 提醒（國旅）：每週第一次打開 App 的那一天整天顯示，同一週的其他天不顯示
 function weeklyTips(list) {
-  const n = new Date(), day = n.getFullYear() + '-' + (n.getMonth() + 1) + '-' + n.getDate(), mon = new Date(n.getFullYear(), n.getMonth(), n.getDate() - ((n.getDay() + 6) % 7));
+  const td = (S.form && S.form.today) || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());   // 用 App 的日期（台北），不看手機時區
+  const n = new Date(+td.slice(0, 4), +td.slice(5, 7) - 1, +td.slice(8, 10)), day = n.getFullYear() + '-' + (n.getMonth() + 1) + '-' + n.getDate(), mon = new Date(n.getFullYear(), n.getMonth(), n.getDate() - ((n.getDay() + 6) % 7));
   const wk = mon.getFullYear() + '-' + (mon.getMonth() + 1) + '-' + mon.getDate(), seen = lsGet('kakeiboTipWeek') || {};
   const out = list.filter(function (t) {
     if (!t.weekly) return true;

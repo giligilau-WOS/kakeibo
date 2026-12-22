@@ -67,6 +67,7 @@ class FakeRange {
   getValues() { this.sh.book.beforeRead(this.sh, this); const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.cell(this.r + i, this.c + j).v); out.push(row); } return out; }
   getValue() { return this.getValues()[0][0]; }
   getDisplayValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const c = this.sh.cell(this.r + i, this.c + j); row.push(c.disp != null ? c.disp : String(c.v)); } out.push(row); } return out; }
+  getFormulas() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.cell(this.r + i, this.c + j).f || ''); out.push(row); } return out; }
   getFormula() { return this.sh.cell(this.r, this.c).f || ''; }
   setValue(v) { this.each((r, c) => this.sh.put(r, c, { v: v === null || v === undefined ? '' : v, f: '' })); this.sh.book.afterWrite(this.sh); return this; }
   setValues(vals) {

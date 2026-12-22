@@ -736,3 +736,14 @@ test('密碼錯誤時，任何功能都不會執行', () => {
   for (const k of [undefined, '', 'T', 'tt']) assert.throws(() => g.call('api', k, 'add', { date: '2026-11-18', cat: '食物', item: 'x', amount: 1, pay: '現金' }), /密碼錯誤/);
   assert.equal(snap(wb.month(11)), before);
 });
+
+test('退回上一版：優先退到最近一次更新「之前」的版本（中間有建立過但沒部署的版本時，不會退到它）', () => {
+  // 更新前部署的是第 2 版；第 3 版存在但從沒部署（例如之前建立失敗）。更新後是第 4 版，退回要回到 2，不是 3
+  const { g, f } = selfUpdateRig({ head: withVer(REPO_CODE, '2026.11.20-1200'), github: withVer(REPO_CODE, '2026.12.01-0900'),
+    deployments: [{ deploymentId: 'D1', deploymentConfig: { versionNumber: 2, description: 'v2' }, entryPoints: [{ entryPointType: 'WEB_APP' }] }] });
+  g.call('selfUpdate_', {});
+  assert.equal(f.deployed().deploymentConfig.versionNumber, 4);
+  assert.equal(g.call('rollbackDeploy_').version, 2, '回到更新前部署的第 2 版');
+  assert.equal(f.deployed().deploymentConfig.versionNumber, 2);
+  assert.equal(g.get('_lockDepth'), 0, '退回時有加鎖，結束後放掉');
+});

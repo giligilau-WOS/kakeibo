@@ -1,0 +1,58 @@
+# 家計簿自動測試：每次推送都跑低成本檢查與屬性測試；推到 main 再加跑兩組畫面流程測試。
+# 失敗時 GitHub 會寄信通知；不會擋住推送或部署（GitHub Pages 照常更新）。
+# 測試全程用假試算表與假後端，不連正式資料、不需要任何密碼或金鑰。
+name: 測試
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 檢查與屬性測試
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # check.mjs 的版本號檢查要比對 origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 低成本檢查（語法、機密、版本號、實際金額）
+        run: node tools/check.mjs
+      - name: 屬性測試
+        run: node --test 'tests/**/*.test.mjs'
+
+  e2e:
+    name: 畫面流程測試
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 安裝 Playwright 與中文字型（和開發環境一樣用文泉驛正黑，量文字折行才一致）
+        run: |
+          npm install -g playwright@1.63.0
+          npx -y playwright@1.63.0 install --with-deps chromium
+          sudo apt-get install -y fonts-wqy-zenhei
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: 記帳 App
+        run: node tests/e2e.mjs
+      - name: 購車評估
+        run: node tests/car-e2e.mjs
+      - name: 失敗時保留截圖
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: tests/screenshots
+          retention-days: 7

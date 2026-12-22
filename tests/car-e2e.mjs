@@ -89,7 +89,8 @@ const PROFILE = { gross1: 0, net1: 0, gross2: 72000, net2: 64000, backpay: 15000
 function carData(profile) {
   const fx = fixtures();
   return { backend: 'x', at: '2026-12-03T01:00:00Z', profile, total: fx['總表!A1:O60'], income: fx['收入!A1:O15'], yongfeng: fx['永豐銀行準備金定期定額!A1:O70'], march: fx['2027年3月!A6:H8'],
-    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'], post: fx['郵局優存帳戶!A1:O12'] };
+    months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'], post: fx['郵局優存帳戶!A1:O12'],
+    plan27: B.budget27.slice() };   // 真的後端一定會給各月計畫（月表 H8）；測「讀不到」時再拿掉
 }
 async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache } = {}) {
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
@@ -1314,7 +1315,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   { // 第 5 批-A：總表第 5 列在該月記帳後變實支 → 計畫用後端 plan27（月表 H8），和試算表對帳仍用第 5 列
     const orig = B.budget27.slice();
     B.budget27[2] += 3000;   // 3 月已記帳：第 5 列變成實支（和 3 月分科預算不同）
-    const dActual = carData(PROFILE);
+    const dActual = carData(PROFILE); delete dActual.plan27;   // 這一段要測「沒有 plan27」
     B.budget27 = orig;
     const plan27 = orig.slice(); plan27[0] += 4000;   // 1 月計畫和第 5 列不同，用來確認模擬吃的是 plan27
     let r1 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: dActual } : { ok: true, data: { backend: 'x' } } });
@@ -1412,6 +1413,30 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(unmark === 'p1,' && /還沒有「執行中的計畫」/.test(s4.sum), '取消執行中：送出空 id、比較頁回到提示');
     expect(act5 === '' && /還沒有「執行中的計畫」/.test(s5.sum) && !errs.length, '刪掉執行中的那組：一起取消、沒有錯誤');
     await pg.context().close();
+  }
+  { // 資料安全第 4 批：分期不列入可停訂閱、扣繳率 0、國旅入帳月從試算表找、讀不到 2027 計畫要提醒、錯誤附原文
+    const dTr = carData(PROFILE), row = dTr.income.find(x => String(x[0]).startsWith('不休假獎金'));
+    const v = row[1 + 6]; row[1 + 6] = 0; row[1 + 7] = v;   // 國旅卡核銷改成 8 月入帳
+    let r3 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: dTr } : { ok: true, data: { backend: 'x' } } });
+    const o = await r3.pg.evaluate(() => {
+      const ps = parseSubs([['① 聯邦固定數位訂閱小計'], ['   ├─ 影音', ...Array(12).fill('300')], ['   ├─ 家電分期（3 期）', '1000', '1000', '1000', ...Array(9).fill('0')], ['   └─ PCHOME 分期', ...Array(12).fill('500')], ['【下一區】']]);
+      $('bonusWH').value = '0'; const w0 = bonusWHPct(); $('bonusWH').value = ''; const wE = bonusWHPct(); $('bonusWH').value = '5';
+      return { names: ps.list.map(x => x.name).join(), pchome: ps.pchome, w0, wE, travelM: D.travelM, src: document.getElementById('srcText').innerText };
+    });
+    expect(o.names === '影音' && o.pchome === 500, '分期（不只 PCHOME）都不列入可停訂閱：' + o.names);
+    expect(o.w0 === 0 && o.wE === 5, '年終扣繳率填 0 就是 0、空白才用 5%');
+    expect(o.travelM === 7, '國旅補助入帳月照試算表（8 月），不是寫死 7 月：' + o.travelM);
+    expect(!/讀不到 2027 各月/.test(o.src), '有 plan27 時不提醒');
+    // 後端回的不是資料（Google 擋下時的網頁）：錯誤要附原文
+    const bad = 'https://script.google.com/macros/s/NOTJSON/exec';
+    await r3.pg.route(bad, rr => rr.fulfill({ contentType: 'text/html', body: '<html><body><p>Sorry, unable to open the file</p></body></html>' }));
+    const msg = await r3.pg.evaluate(async u => { try { await callApi({ url: u, k: 'x' }, 'version'); return ''; } catch (e) { return e.message; } }, bad);
+    expect(/後端回應的不是資料.*原文：Sorry, unable to open the file/.test(msg), '後端回的不是資料時，錯誤附原文：' + msg.slice(0, 80));
+    await r3.pg.context().close();
+    const dNo = carData(PROFILE); delete dNo.plan27;
+    r3 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: dNo } : { ok: true, data: { backend: 'x' } } });
+    expect(/讀不到 2027 各月的日常支出計畫/.test(await r3.pg.evaluate(() => document.getElementById('srcText').innerText)), '讀不到 2027 計畫時，資料來源列提醒（不默默改用總表第 5 列）');
+    await r3.pg.context().close();
   }
   r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
   expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');

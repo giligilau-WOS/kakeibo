@@ -1661,6 +1661,20 @@ try {
     } finally { await c2.close(); }
   });
 
+  await step('小修正：金額 2.3.4 不合法、每週提醒用 App 的日期（不看手機時區）', async () => {
+    const r = await page.evaluate(() => {
+      const bad = evalExpr('2.3.4'), ok = evalExpr('1.5+2'), dot = evalExpr('.5*4');
+      const keep = S.form.today; localStorage.removeItem('kakeiboTipWeek');
+      S.form.today = '2026-12-24';   // 星期四 → 這週一是 12/21
+      weeklyTips([{ weekly: 'x', text: 't' }]);
+      const wk = JSON.parse(localStorage.getItem('kakeiboTipWeek')).x;
+      S.form.today = keep; localStorage.removeItem('kakeiboTipWeek');
+      return { bad, ok, dot, wk };
+    });
+    assert.ok(Number.isNaN(r.bad), '2.3.4 不是數字'); assert.equal(r.ok, 3.5); assert.equal(r.dot, 2);
+    assert.deepEqual(r.wk, { wk: '2026-12-21', day: '2026-12-24' }, '每週提醒照 App 的日期算週一');
+  });
+
   await step('沒有任何對外連線、console 沒有錯誤', async () => {
     assert.deepEqual(external, []);
     assert.deepEqual(consoleErrors, []);
