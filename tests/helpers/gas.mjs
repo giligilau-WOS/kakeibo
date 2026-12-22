@@ -115,6 +115,7 @@ export function loadGas(o = {}) {
   const props = new Map(Object.entries(o.props || {}));
   const books = new Map();
   const cacheStore = new Map();
+  const lockState = { held: false, count: 0 };
   const ctx = {
     Date: FakeDate, Math, JSON, Intl, console,
     Logger: { log() {} },
@@ -132,7 +133,11 @@ export function loadGas(o = {}) {
       get: k => (cacheStore.has(k) ? cacheStore.get(k) : null),
       put: (k, v) => { cacheStore.set(k, v); }
     }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    // 嚴格的假鎖：同一把鎖還沒放就再取 → 報錯（不假設 Apps Script 的鎖可重入）；測試可讀 lockState.held 確認寫入時有拿著鎖
+    LockService: { getScriptLock: () => ({
+      waitLock() { if (lockState.held) throw new Error('假鎖：鎖還沒放又再取一次（不可重入）'); lockState.held = true; lockState.count++; },
+      releaseLock() { lockState.held = false; }
+    }) },
     Utilities: { formatDate, getUuid: () => randomUUID() },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
     HtmlService: {}, DriveApp: {}, ScriptApp: {}
@@ -140,7 +145,7 @@ export function loadGas(o = {}) {
   vm.createContext(ctx);
   SCRIPT.runInContext(ctx);
   const g = {
-    ctx, props, books,
+    ctx, props, books, lockState,
     /** 取得 .gs 頂層的 const（CONFIG、PREPAID…）或函式 */
     get: name => vm.runInContext(name, ctx),
     call: (fn, ...args) => ctx[fn](...args),

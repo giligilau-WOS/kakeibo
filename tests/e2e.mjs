@@ -42,6 +42,7 @@ try {
   await ctx.addInitScript(u => { try { if (!localStorage.getItem('kakeiboCfg')) localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
   const page = await ctx.newPage();
   const consoleErrors = [], external = [], calls = [];
+  let holdSubs = null;   // 設成 { release, done } 時，下一個讀取訂閱的請求會被擋住，直到 release() 才回應（重現回應順序顛倒）
   let offline = false, dropResponse = false, oldBackend = false, noSelfUpdate = false, selfUpdate503 = 0, htmlOnce = null, htmlLeft = 0;
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
@@ -54,6 +55,12 @@ try {
       const parsed = JSON.parse(body);
       if (offline) { calls.push({ method: parsed.method, offline: true }); return route.abort('internetdisconnected'); }
       calls.push({ method: parsed.method, args: parsed.args });
+      if (holdSubs && parsed.method === 'subs') {   // 先把回應算好，等測試放行才送出（只擋這一個）
+        const h = holdSubs; holdSubs = null; g.nextRequest();
+        const text = g.call('doPost', { postData: { contents: body } }).text;
+        await h.gate; await route.fulfill({ status: 200, contentType: 'application/json', body: text }); h.done();
+        return;
+      }
       if (htmlOnce === parsed.method) {   // 模擬 Google 在執行程式前就擋下（部署切換中、需要授權），回傳網頁
         if (--htmlLeft <= 0) htmlOnce = null;
         return route.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><html><body><p>Sorry, unable to open the file at this time.</p></body></html>' });
@@ -428,6 +435,23 @@ try {
     await page.waitForFunction(() => /\$680/.test(document.getElementById('v-subs').innerText));
     await page.click('#v-subs [data-sb="undo"]');
     await toastHas(/已復原：影音B/);
+  });
+
+  await step('固定訂閱：較早的讀取比較晚回來時，畫面停在最新的月份（不會被蓋回舊月份）', async () => {
+    // 讀取中整頁不能點（.dim），所以用程式觸發的重新讀取來重現（復原訂閱、重送被擋下時都會呼叫 openSubs）
+    const stable = m => page.waitForFunction(mm => !!S.subs && S.subs.m === mm && !document.getElementById('v-subs').classList.contains('dim'), m);
+    await page.evaluate(() => openSubs({ y: 2026, m: 12 })); await stable(12);
+    let release, done; const gate = new Promise(r => { release = r; }), finished = new Promise(r => { done = r; });
+    holdSubs = { gate, done };
+    await page.evaluate(() => openSubs({ y: 2026, m: 11 }));   // 11 月的讀取被擋住（晚回來）
+    await page.evaluate(() => openSubs({ y: 2026, m: 12 }));   // 接著改讀 12 月，這次很快就回來
+    await stable(12);
+    release(); await finished;                                  // 11 月的舊回應現在才到
+    await page.evaluate(() => new Promise(r => setTimeout(r, 0)));   // 讓頁面處理完剛到的回應（只等一輪事件，不是硬等時間）
+    const txt = await page.locator('#v-subs').innerText();
+    assert.match(txt, /固定訂閱｜12 月 6 日帳單/, '畫面要停在最新的 12 月');
+    assert.doesNotMatch(txt, /固定訂閱｜11 月 6 日帳單/, '不能被晚到的 11 月回應蓋掉');
+    assert.deepEqual(await page.evaluate(() => [S.subsYM.m, S.subs.m, document.getElementById('v-subs').classList.contains('dim')]), [12, 12, false], '選的月份和畫面資料一致、沒有卡在讀取中');
   });
 
   await step('信用卡對帳：顯示本期固定訂閱明細', async () => {

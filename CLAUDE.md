@@ -19,7 +19,7 @@
 | `manifest.json`、`icon-*.png` | PWA 設定 |
 | `car.html` | **購車評估**（J Space）獨立頁面，GitHub Pages 上的 `/kakeibo/car.html`。和 App 共用 `kakeiboCfg` 連線，只呼叫後端 `carData`（只讀）、`carProfile`（只寫 Script Properties「CAR_PROFILE」，薪資、報價等事實）與 `carPresetSave`／`carPresetDelete`（只寫「CAR_PRESETS」，使用者存的多組比較情境，最多 10 組）、`carPresetActive`（只寫「CAR_PRESET_ACTIVE」，標記哪一組是執行中的計畫，細節頁「實際 vs 計畫」拿它比 2027 已過完月份的實支與備用金）。repo 公開，**檔案裡不能放實際金額**（`check.mjs` 會擋），收入等個人參數存在後端 |
 | `kid-demo.html` | **另一個專案**：小布丁的「學習面板」，與家計簿無關，改家計簿時不要動它 |
-| `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號（`node tools/check.mjs`） |
+| `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號、`.gs`／`.md` 疑似實際金額（`node tools/check.mjs`） |
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |
 | `REVIEW.md` | Code review 規範與依 diff 觸發的檢查表 |
 | `.claude/skills/verify/` | 提交前驗證技能（`/verify`） |
@@ -47,6 +47,7 @@
 - 信用卡寫入試算表時的名稱是 `CONFIG.cardLabel`（聯邦信用卡）。
 - `App紀錄` 表（`LOG_HEAD`）是 App 寫入的流水帳：繳費、調撥、對帳等，刪除時會還原攤平表。
 - **刪除／修改前核對**：`deleteLog_` 整列刪除（下面的列會上移），前端要帶這筆的類型與金額；流水帳刪除、修改帶原本的日期、項目、金額（`was`），後端 `checkLedgerRow_` 不符就擋下。跨月改日期先新增到新月份、成功才清原列。會加減金額或寫紀錄的 method 都在 `RID_METHODS`，前端用 `ridOf(按鈕)`，同一顆按鈕重按沿用同一個編號。
+- **寫入鎖**：`api()` 入口把 `WRITE_METHODS` 裡的寫入一律包在同一把鎖裡（`scriptLock_`，可重入，最外層才放鎖；`selfUpdate` 用自己的鎖）。新增會寫入的 method 要加進 `WRITE_METHODS`；不要再直接呼叫 `LockService.getScriptLock()`。`safe_()` 吞錯會寫執行紀錄，`cached_()` 遇到計算途中有吞錯就不寫進快取。
 - **收入**：App 記到「收入」表那個月的格子（用 A 欄標題找列：其他收入／股息／不休假獎金；2027 的「其他收入」是第 9 列，2026-11-30 插入），在原本公式後面加「+金額」、說明附加到儲存格備註；`App紀錄` 類型「收入」存改動前的公式與備註，刪除時還原，同一格之後又改過就不准刪。選了科目時做法同調用（`deltas`），收入金額全部加到那個科目的預算。
 - **信用卡帳單**：在 App 輸入帳單金額時，若卡費表有「非固定消費」列（2026），把帳單月份那格改成 `=帳單-固定訂閱`；改動前的公式存在 `App紀錄`「帳單」的 `data.sync`，刪除時還原，之後又改過就不准刪。2027 那一列是公式自動連動，不改。
 - **圈存**：輸入實際圈存金額，加到月表 N4；`App紀錄`「圈存」存改動前的值，可還原。使用者平常**不會先圈存**：發薪日轉到信用卡待繳戶的預設＝整張帳單（App 輸入優先，否則「App 記錄的帳單期間刷卡＋固定訂閱」；不用卡費表預估列，因為 2027 年 1、2 月的帳單含 2026 年刷卡、2027 的表看不到），只扣掉 App 記錄過、屬於這張帳單的圈存（`cardBillPlan_`）。今日建議不催圈存；記錄圈存的入口在「信用卡帳單對帳」。今日建議與晚間提醒的「6 號扣卡費」金額也用 `cardBillPlan_`（不用月表 E2）。

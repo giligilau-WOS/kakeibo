@@ -5,6 +5,7 @@
 //   2. index.html 內所有 <script> 的語法
 //   2a. car.html 的 <script> 語法、內建資料不能有實際金額、App 的 NEED_BACKEND 要涵蓋 car.html 需要的後端
 //   2c. index.html 不能寫死「$金額」（家裡的實際金額要放試算表，repo 是公開的）
+//   2d. *.gs、*.md 不能有疑似實際金額（千分位數字、$金額、setValue(四位數以上)、陣列裡的四位數以上），公開數字列白名單
 //   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
@@ -66,6 +67,32 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
   const hits = [...src.matchAll(/(?:NT)?\$\s?(\d{1,3}(?:,\d{3})+|\d{3,})(?!\d)/g)].map(m => m[0]);
   if (hits.length) { failed++; console.log('✘ index.html 寫死金額（公開 repo 不能放實際金額，請改從後端／試算表讀）：' + hits.slice(0, 5).join('、')); }
   else console.log('✔ index.html 沒有寫死的 $金額');
+}
+// 2d. *.gs、*.md 不能有疑似實際金額：千分位數字（12,345）、$金額、setValue(四位數以上)。
+//     事故：一次性修正函式、註解與 REVIEW.md 的事故說明寫了家裡的帳單、預算與調用金額，推上公開的 main。
+//     白名單只放公開數字（補助規定、稅法上限、介面範例）；要寫例子請用文字描述或明顯虛構的寫法。
+{
+  const PUBLIC = new Set(['16,000', '8,000', '24,000', '1,000', '10,000,000']);   // 國旅補助額度、保險費扣除上限、介面範例、參數檢查上限
+  const files = readdirSync(root).filter(f => /\.(gs|md)$/.test(f));
+  const bad = [];
+  for (const f of files) {
+    readFileSync(join(root, f), 'utf8').split('\n').forEach((line, i) => {
+      // 陣列最後一個元素是四位數以上（例：["選單", "H12", 金額]），排除 20xx 年份
+      const hits = (line.match(/(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|(?<![A-Za-z$])\$ ?\d{3,}|setValue\(\s*\d{4,}|,\s*-?\d{4,}\s*\]/g) || [])
+        .filter(h => !PUBLIC.has(h.replace(/^\$ ?/, '')) && !/^,\s*20\d\d\s*\]$/.test(h));
+      if (hits.length) bad.push(f + ':' + (i + 1) + ' ' + hits.join(' '));
+    });
+  }
+  if (bad.length) { failed++; console.log('✘ 疑似實際金額（公開 repo 不能放；公開數字請加進 check.mjs 的白名單）：\n  ' + bad.slice(0, 10).join('\n  ')); }
+  else console.log('✔ ' + files.join('、') + ' 沒有疑似實際金額');
+}
+// 2e. 後端取鎖一律用 scriptLock_（可重入）；直接呼叫 LockService.getScriptLock() 只允許 selfUpdate_ 那一處。
+//     原因：api() 已經把寫入包在鎖裡，裡面再直接取鎖，若 Apps Script 的鎖不可重入就會自己卡住到逾時。
+{
+  const gs = readFileSync(join(root, 'Code_單一檔案版.gs'), 'utf8');
+  const raw = (gs.match(/LockService\.getScriptLock\(\)/g) || []).length;
+  if (raw !== 2) { failed++; console.log('✘ 後端直接呼叫 LockService.getScriptLock() ' + raw + ' 次（應該只有 scriptLock_ 與 selfUpdate_ 各一次），請改用 scriptLock_'); }
+  else console.log('✔ 後端取鎖都經過 scriptLock_（selfUpdate_ 除外）');
 }
 // 2b. CSS 變數不能引用自己（例如 --line2:var(--line2)）：瀏覽器會整條判定無效，
 //     用到它的邊框全部消失（事故：淺色模式下所有按鈕、輸入框的外框都不見）
