@@ -152,3 +152,33 @@ test('月底結帳不再檢查「本月刷卡都已圈存」（使用者平常�
   const c = g.call('getClose_', 2026, 11);
   assert.ok(!c.items.some(x => x.key === 'circle' || /圈存/.test(x.title)), c.items.map(x => x.title).join('、'));
 });
+
+test('對帳移出改記刷卡（moveToCard）：成功時原本那筆扣掉、多一筆刷卡；新增失敗時原本那筆（含算式與備註）照原樣還原', () => {
+  let ok = 0, rolled = 0;
+  for (let i = 0; i < N; i++) {
+    const R = rng(38000 + i), { g, wb } = fresh(38000 + i), sh = wb.month(11);
+    const a = g.call('addEntry_', { date: '2026-11-08', cat: '食物', item: '市場' + i, amount: 900, pay: '現金', note: '早餐 120＋菜 780' }); g.nextRequest();
+    const useFormula = R.bool();
+    if (useFormula) sh.put(a.row, 14, { v: 900, f: '=120+780' });
+    const was = { date: a.date, item: '市場' + i, amount: 900 };
+    const fail = R.bool();
+    if (fail) fillLedger(sh, 0);   // 沒有空列：新增刷卡一定失敗
+    // 假試算表不計算公式（setFormula 後的值不會重算），所以有公式的格子比公式、沒公式的比值
+    const snapF = () => JSON.stringify([...sh.cells].filter(([k]) => +k.split(',')[0] >= 16).sort().map(([k, c]) => [k, c.f ? { f: c.f } : { v: c.v }]));
+    const before = snapF();
+    const args = { y: 2026, m: 11, row: a.row, was, amount: 120, note: '早餐 120（已移出 780 改記刷卡）', add: { date: a.date, cat: '食物', item: '全聯', amount: 780, pay: '信用卡', note: '' } };
+    if (fail) {
+      assert.throws(() => g.call('api', 't', 'moveToCard', { ...args }), /已經還原.*原文/);
+      assert.equal(snapF(), before, '新增失敗：原本那筆的金額' + (useFormula ? '（算式）' : '') + '與備註要照原樣');
+      if (useFormula) assert.equal(sh.cell(a.row, 14).f, '=120+780');
+      assert.equal(g.lockState.held, false);
+      rolled++;
+    } else {
+      const res = g.call('api', 't', 'moveToCard', { ...args }); g.nextRequest();
+      assert.equal(sh.val(a.row, 14), 120); assert.match(String(sh.val(a.row, 17)), /已移出 780/);
+      assert.equal(sh.val(res.row, 14), 780); assert.match(String(sh.val(res.row, 16)), /聯邦|信用卡/);
+      ok++;
+    }
+  }
+  assert.ok(ok >= 10 && rolled >= 10, JSON.stringify({ ok, rolled }));
+});

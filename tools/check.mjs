@@ -68,6 +68,17 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
   if (hits.length) { failed++; console.log('✘ index.html 寫死金額（公開 repo 不能放實際金額，請改從後端／試算表讀）：' + hits.slice(0, 5).join('、')); }
   else console.log('✔ index.html 沒有寫死的 $金額');
 }
+// 2g. index.html 的按鈕寫死高度不能小於 44px（手指點得到的最小尺寸）
+//     事故：信封頁刪除、一卡通校正、對帳修正等按鈕只有 28～36px，報告列為觸控目標太小。
+{
+  const src = readFileSync(join(root, 'index.html'), 'utf8');
+  const small = [...src.matchAll(/<button\b[^>]*?style=\\?"[^"]*?\bheight:(\d+)px/g)].filter(m => +m[1] < 44 && !/class=\\?"[^"]*\bhit\b/.test(m[0])).map(m =>   // 帶 hit 類別的按鈕用 ::after 把可點範圍撐到 44px
+     m[0].replace(/\s+/g, ' ').slice(0, 70) + '…');
+  if (small.length) { failed++; console.log('✘ index.html 有按鈕高度小於 44px：\n  ' + small.slice(0, 6).join('\n  ')); }
+  else console.log('✔ index.html 按鈕高度都至少 44px');
+}
+// 2f. sw.js（Service Worker）語法
+syntax('sw.js', readFileSync(join(root, 'sw.js'), 'utf8'));
 // 2d. *.gs、*.md 不能有疑似實際金額：千分位數字（12,345）、$金額、setValue(四位數以上)。
 //     事故：一次性修正函式、註解與 REVIEW.md 的事故說明寫了家裡的帳單、預算與調用金額，推上公開的 main。
 //     白名單只放公開數字（補助規定、稅法上限、介面範例）；要寫例子請用文字描述或明顯虛構的寫法。

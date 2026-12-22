@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.22-1500';
+const BACKEND_VERSION = '2026.12.23-1000';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -179,7 +179,7 @@ function api(k, method, args) {
   try { return run(); } finally { lk.releaseLock(); }
 }
 // 會寫入試算表或設定值的 method（selfUpdate 有自己的鎖、會跑比較久，不放進來）
-const WRITE_METHODS = { saveSub: true, undoSub: true, undoAdd: true, add: true, update: true, delete: true, saveMonthly: true, circle: true,
+const WRITE_METHODS = { moveToCard: true, saveSub: true, undoSub: true, undoAdd: true, add: true, update: true, delete: true, saveMonthly: true, circle: true,
   allocDone: true, allocItem: true, debtDone: true, remindDone: true, remindAmt: true, payPrepaid: true, deleteLog: true, transfer: true,
   setBill: true, matchBill: true, ignoreInvoice: true, setClose: true, borrow: true, repay: true, borrowDefer: true, borrowForgive: true,
   lifePay: true, addIncome: true, lifeSetup: true, lifeUndo: true, efSetup: true, efUndo: true, efUse: true, efRepay: true, setEcard: true,
@@ -196,7 +196,7 @@ function scriptLock_(ms) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, update: true, delete: true, deleteLog: true, repay: true, borrow: true, borrowDefer: true, borrowForgive: true, transfer: true, setBill: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
+const RID_METHODS = { add: true, moveToCard: true, update: true, delete: true, deleteLog: true, repay: true, borrow: true, borrowDefer: true, borrowForgive: true, transfer: true, setBill: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
 const RID_KEEP = 200, RID_MAX_BYTES = 8000;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -237,6 +237,7 @@ function route_(method, args) {
     case 'add': return addEntry_(args);
     case 'update': return updateEntry_(args);
     case 'delete': return deleteEntry_(args);
+    case 'moveToCard': return moveToCard_(args);
     case 'dashboard': return getDashboard_(args.date || todayStr_());
     case 'month': return getMonth_(args.y, args.m);
     case 'category': return getCategory_(args.y, args.m, args.cat);
@@ -622,6 +623,30 @@ function updateEntry_(a) {
   return { ok: true, message: '已更新' };
 }
 
+// 對帳「從算式移出改記刷卡」：把原本那筆的金額扣掉、再新增一筆刷卡，兩步在同一次請求裡做完。
+// 新增失敗時，把原本那筆的金額（含算式）和備註照原樣還原，不會「扣了卻沒記到刷卡」。
+function moveToCard_(a) {
+  const sh = monthSheet_(a.y, a.m), row = +a.row;
+  if (row < CONFIG.ledgerFirst || row > CONFIG.ledgerLast) throw new Error('列號錯誤');
+  checkLedgerRow_(sh, row, a.was);
+  const nAmt = Math.round(num_(a.amount)), add = a.add || {};
+  if (!(nAmt >= 0)) throw new Error('移出後的金額不正確');
+  const cN = sh.getRange(row, 14), cQ = sh.getRange(row, 17);
+  const prevNf = cN.getFormula() || '', prevN = prevNf ? '' : cN.getValue(), prevQ = cQ.getValue();
+  const lock = scriptLock_(10000);
+  try {
+    cN.setValue(nAmt); cQ.setValue(String(a.note || ''));
+    let res;
+    try { res = addEntry_({ date: add.date, cat: add.cat, item: add.item, amount: add.amount, pay: add.pay || '信用卡', note: add.note || '', noTopup: true }); }
+    catch (e) {
+      if (prevNf) cN.setFormula(prevNf); else cN.setValue(prevN);
+      cQ.setValue(prevQ); SpreadsheetApp.flush(); bumpVer_();
+      throw new Error('改記刷卡沒有成功，原本那筆已經還原，沒有任何改變｜原文：' + (e && e.message ? e.message : e));
+    }
+    bumpVer_();
+    return { ok: true, row: res.row, message: '已從原本那筆移出 $' + fmt_(Math.round(num_(add.amount))) + '，改記成刷卡' };
+  } finally { lock.releaseLock(); }
+}
 function deleteEntry_(a) {
   const sh = monthSheet_(a.y, a.m);
   const row = +a.row;

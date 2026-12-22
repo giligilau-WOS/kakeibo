@@ -97,7 +97,7 @@ svg{max-width:100%}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--sub)}
 .legend span{display:flex;align-items:center;gap:4px}
 .legend b{display:inline-block;width:14px;height:3px}
-.navbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:var(--sub);font-size:11px;min-height:56px}
+.navbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;background:none;color:var(--sub);font-size:12px;min-height:56px}
 .navbtn.on{color:var(--blue);font-weight:700}
 nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .iconbtn{width:44px;height:44px;border-radius:22px;border:1px solid var(--line2);background:var(--card);display:flex;align-items:center;justify-content:center}
@@ -116,6 +116,7 @@ nav#nav{order:3;flex-shrink:0;background:var(--card);border-top:1px solid var(--
 .loading{color:var(--sub);text-align:center;padding:40px 0}
 #toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));background:var(--toast);color:var(--toastInk);border-radius:14px;padding:12px 16px;font-size:15px;display:none;z-index:20}
 #modal{position:fixed;inset:0;background:rgba(27,36,48,.4);display:none;align-items:flex-start;justify-content:center;padding-top:60px;z-index:15}
+#modal .box:focus{outline:none}
 #modal .box{background:var(--card);border-radius:20px;padding:16px;width:min(380px,92vw);display:flex;flex-direction:column;gap:12px;max-height:85vh;overflow:auto}
 #modal .box>*{flex-shrink:0}
 html[data-theme="dark"] #modal{background:rgba(0,0,0,.62)}   /* 深色模式遮罩加深，視窗才和後面的頁面分得開 */
@@ -220,7 +221,7 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 .bsp{width:44px;height:44px;border-radius:12px;border:none;background:var(--card);color:var(--tint);flex-shrink:0;display:flex;align-items:center;justify-content:center}
 .items.wrap{flex-wrap:wrap;overflow:visible}
 .ndetail{background:var(--soft);border-radius:14px;padding:8px 12px;margin-top:10px}
-#toast .tact{margin-left:10px;height:34px;padding:0 14px;border-radius:17px;border:none;background:var(--blue);color:var(--onMain);font-weight:700;font-size:14px;vertical-align:middle}
+#toast .tact{margin-left:10px;height:44px;padding:0 16px;border-radius:22px;border:none;background:var(--blue);color:var(--onMain);font-weight:700;font-size:14px;vertical-align:middle}
 @media (min-width:700px){
   .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
   .grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -313,12 +314,12 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
   <aside class="view entry" id="v-entry"></aside>
 </div>
 <div id="toast"></div>
-<div id="modal"><div class="box" id="modalBox"></div></div>
+<div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.22-1600';
+const APP_VERSION = '2026.12.23-1000';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.22-1500';
+const NEED_BACKEND = '2026.12.23-1000';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -328,13 +329,16 @@ try { S.e.showInfo = localStorage.getItem('kakeiboInfo') === '1'; } catch (e) {}
 // ---------- 工具 ----------
 function call(method, args) {
   if (!CFG) return Promise.reject(new Error('尚未設定連線'));
+  // 錯誤標上來源 kind：offline＝網路沒通、transient＝Google 端暫時錯誤（5xx、回應不是資料）、http＝其他 HTTP 錯誤、backend＝後端回的錯誤（業務規則）
+  const tag = function (e, kind) { e.kind = kind; return e; };
   return fetch(CFG.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: CFG.k, method: method, args: args || {} }), redirect: 'follow' })
-    .then(function (r) { if (!r.ok) throw new Error('連線失敗（' + r.status + '）'); return r.text(); })
+    .then(function (r) { if (!r.ok) throw tag(new Error('連線失敗（' + r.status + '）'), r.status >= 500 ? 'transient' : 'http'); return r.text(); },
+          function (e) { throw tag(new Error('連線失敗：' + (e && e.message ? e.message : e)), 'offline'); })
     .then(function (t) {
       let j;
       // 回應不是 JSON：通常是 Google 在執行程式前就擋下（正在部署新版本、需要重新授權等），附上原文方便判斷
-      try { j = JSON.parse(t); } catch (e) { throw new Error('後端回應的不是資料（可能正在部署新版本或需要重新授權），請稍後再試｜原文：' + String(t).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)); }
-      if (!j.ok) throw new Error(j.error || '發生錯誤');
+      try { j = JSON.parse(t); } catch (e) { throw tag(new Error('後端回應的不是資料（可能正在部署新版本或需要重新授權），請稍後再試｜原文：' + String(t).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)), 'transient'); }
+      if (!j.ok) throw tag(new Error(j.error || '發生錯誤'), 'backend');
       askBackendLater(method);
       return j.data;
     });
@@ -384,8 +388,17 @@ function openSettings(msg) {
       (old ? '<br><span class="over" style="font-weight:700">後端比這個 App 需要的 ' + NEED_BACKEND + ' 舊</span>' : (bk ? '<br><span class="ok">前後端都是最新 ✓</span>' : '')) + '</div><div class="sub" id="setVerMsg" style="font-size:12px;line-height:1.5"></div>' +
       '<div class="row" style="gap:8px;justify-content:flex-start;margin-top:6px"><button class="tbtn" data-cfg="check">檢查更新</button>' + (old ? '<button class="tbtn" data-cfg="selfupdate" style="background:var(--amberInk);border-color:var(--amberInk);color:var(--amberSoft)">立即更新後端</button>' : '') + '</div>');
     const q = (S.queue || []).length;
+    const qRow = function (it, i, failed) {   // 一筆暫存：內容＋（失敗原因）＋重試／刪除
+      return '<div class="row" style="gap:8px;padding:6px 0;border-top:1px solid var(--chip);align-items:flex-start"><div class="col" style="flex:1;min-width:0;gap:2px"><span style="font-size:13px">' + esc(queueLabel(it)) + '</span>' +
+        (failed ? '<span class="over" style="font-size:12px;line-height:1.5">上傳失敗：' + esc(it.error || '') + '</span>' : '') + '</div>' +
+        (failed ? '<button class="tbtn" data-cfg="fretry" data-i="' + i + '">重試</button>' : '') +
+        '<button class="tbtn" data-cfg="' + (failed ? 'fdel' : 'qdel') + '" data-i="' + i + '" style="color:var(--red)">刪除</button></div>';
+    };
+    const qf = S.queueFailed || [];
     h += sec('資料', '<div class="row" style="gap:8px;margin-top:6px"><span style="font-size:13px">離線暫存 <b>' + q + '</b> 筆</span><button class="tbtn" data-cfg="flush"' + (q ? '' : ' disabled style="opacity:.5"') + '>立即上傳</button></div>' +
-      '<button class="tbtn" data-cfg="clearcache" style="margin-top:8px;color:var(--red)">清除這支手機的暫存畫面資料</button><div class="sub" style="font-size:12px;line-height:1.5;margin-top:4px">只清掉畫面快取，重新從試算表讀取；不會動到試算表、連線設定和離線暫存。</div>');
+      (S.queue || []).map(function (it, i) { return qRow(it, i, false); }).join('') +
+      (qf.length ? '<div style="font-size:13px;font-weight:700;color:var(--red);margin-top:10px">上傳失敗 ' + qf.length + ' 筆（後端拒絕，不會自動重送）</div>' + qf.map(function (it, i) { return qRow(it, i, true); }).join('') : '') +
+      '<button class="tbtn" data-cfg="clearcache" style="margin-top:8px;color:var(--red)">清除這支手機的暫存畫面資料</button><div class="sub" style="font-size:12px;line-height:1.5;margin-top:4px">清掉畫面快取、購車頁的本機資料和離線開啟用的快取，重新從試算表讀取；不會動到試算表、連線設定和離線暫存。</div>');
   }
   if (CFG) h += '<div class="mfoot"><button class="chip" data-cfg="close" style="align-self:center;border:none;background:none">關閉</button></div>';   // 還沒設定連線時不能關
   openModal(h);
@@ -401,7 +414,18 @@ function openSettings(msg) {
     if (k === 'showkey') { const i = $('cfgKey'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '隱藏' : '顯示'; b.setAttribute('aria-pressed', show); return; }
     if (k === 'theme') { setThemeMode(b.dataset.v); draft(); return openSettings(); }
     if (k === 'flush') { closeModal(); return flushQueue(true); }
-    if (k === 'clearcache') { if (!confirm('清除這支手機的暫存畫面資料並重新整理？')) return; try { localStorage.removeItem('kakeiboLast'); } catch (er) {} clearCaches(); return location.reload(); }
+    if (k === 'qdel' || k === 'fdel') {   // 刪掉一筆暫存（還沒寫進試算表，刪了就不會上傳）
+      const list = k === 'qdel' ? S.queue : S.queueFailed, it = list[+b.dataset.i]; if (!it) return;
+      if (!confirm('刪除這筆暫存？「' + queueLabel(it) + '」不會上傳到試算表。')) return;
+      list.splice(+b.dataset.i, 1); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
+      clearCaches(); S.dashStale = true; renderEntry(); draft(); return openSettings();
+    }
+    if (k === 'fretry') {   // 失敗的那筆放回佇列最後面，馬上再上傳一次
+      const it = S.queueFailed.splice(+b.dataset.i, 1)[0]; if (!it) return;
+      delete it.error; delete it.failedAt; S.queue.push(it); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
+      closeModal(); return flushQueue(true);
+    }
+    if (k === 'clearcache') { if (!confirm('清除這支手機的暫存畫面資料並重新整理？')) return; try { localStorage.removeItem('kakeiboLast'); localStorage.removeItem('kakeiboCarCache'); } catch (er) {} clearCaches(); return clearOfflineShell().then(function () { location.reload(); }); }
     if (k === 'check') {
       b.disabled = true; b.textContent = '檢查中…';
       checkUpdate();
@@ -677,7 +701,8 @@ function renderEntry() {
   const isToday = E.date === f.today;
   const leftTxt = S.dash ? '$' + fmt(S.dash.left) : '…';
   let h = '';
-  if (S.queue && S.queue.length) h += '<div class="qbar">' + S.queue.length + ' 筆離線記帳等待上傳<button class="chip" data-act="flush" style="height:32px">立即上傳</button></div>';
+  if (S.queue && S.queue.length) h += '<div class="qbar">' + S.queue.length + ' 筆離線記帳等待上傳<button class="chip" data-act="flush" style="height:44px">立即上傳</button></div>';
+  if (S.queueFailed && S.queueFailed.length) h += '<div class="qbar" style="background:var(--overSoft);color:var(--red)">' + S.queueFailed.length + ' 筆暫存上傳失敗<button class="chip" data-act="qfailed" style="height:44px">查看</button></div>';
   h += '<div class="row"><div class="col"><span class="sub">' + (S.dash ? S.dash.y + '年' + S.dash.m + '月｜' : '') + '本月還能花</span><span style="font-size:20px;font-weight:700">' + leftTxt + '</span></div>' +
     '<div style="display:flex;gap:6px;align-items:center">' + themeBtn(44) + '<button class="datebtn ' + (isToday ? '' : 'past') + '" data-act="date">' + (isToday ? '今天 ' : '補記 ') + md(E.date) + '（' + wk(E.date) + '）</button></div></div>';
   h += '<div class="grid3" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:12px;gap:6px">' +
@@ -720,11 +745,11 @@ function renderEntry() {
   let ecInfo = '';
   if (E.pay === '一卡通') {
     const eb = S.dash ? S.dash.ecard : null, v = evalExpr(E.amt), add = isNaN(v) ? 0 : Math.max(0, Math.round(v));
-    if (eb === null || eb === undefined) { ecInfo = '<div class="binfo">還沒有一卡通餘額 <button class="chip" data-act="ecal" style="height:28px;font-size:12px;padding:0 10px">校正餘額</button></div>'; line += '｜' + W('一卡通未校正'); }
+    if (eb === null || eb === undefined) { ecInfo = '<div class="binfo">還沒有一卡通餘額 <button class="chip" data-act="ecal" style="height:44px;font-size:12px;padding:0 10px">校正餘額</button></div>'; line += '｜' + W('一卡通未校正'); }
     else {
       const need = add > eb ? Math.ceil((add - eb) / 500) * 500 : 0;
       ecInfo = '<div class="binfo">一卡通餘額約 <b>$' + fmt(eb) + '</b>' + (add ? (need ? '｜<span class="warn">餘額不足，會自動加值 $' + fmt(need) + '（記成刷卡）</span>，付款後約 $' + fmt(eb + need - add) : '｜付款後約 <b>$' + fmt(eb - add) + '</b>') : '') +
-        ' <button class="chip" data-act="ecal" style="height:28px;font-size:12px;padding:0 10px">校正</button></div>';
+        ' <button class="chip" data-act="ecal" style="height:44px;font-size:12px;padding:0 10px">校正</button></div>';
       line += need ? '｜' + W('會自動加值 $' + fmt(need)) : '｜一卡通 $' + fmt(add ? eb - add : eb);
     }
   }
@@ -862,6 +887,7 @@ $('v-entry').addEventListener('click', function (e) {
   }
   else if (a === 'quick') { const q = S.quickList[+b.dataset.i].d; E.cat = q.cat; E.item = q.item; E.pay = q.pay; E.amt = String(q.amount); E.custom = (S.form.items[q.cat] || []).indexOf(q.item) < 0; E.customText = E.custom ? q.item : ''; toast('已帶入：' + q.item + ' $' + fmt(q.amount) + '，確認後按「記一筆」', 1800); }
   else if (a === 'flush') return flushQueue(true);
+  else if (a === 'qfailed') { openSettings(); const f = $('modalBox').querySelector('[data-cfg="fretry"]'); if (f) f.scrollIntoView({ block: 'center' }); return; }   // 直接捲到失敗清單
   else if (a === 'info') { E.showInfo = !E.showInfo; try { localStorage.setItem('kakeiboInfo', E.showInfo ? '1' : ''); } catch (er) {} }
   else if (a === 'more') E.moreItems = true;
   else if (a === 'noteopen') { E.noteOpen = true; renderEntry(); const n = $('note'); if (n) n.focus(); return; }
@@ -889,17 +915,42 @@ document.addEventListener('keydown', function (e) {
 });
 // ---- 離線暫存 ----
 S.queue = lsGet('kakeiboQueue') || [];
+S.queueFailed = lsGet('kakeiboQueueFailed') || [];   // 上傳時被後端拒絕的暫存（附原因），在設定頁重試或刪除
+function failOn(btn) { return function (er) { if (btn) btn.disabled = false; err(er); }; }   // 失敗時先讓按鈕恢復可按，再顯示錯誤
 function ridOf(el) { if (!el) return newRid(); if (!el.dataset.rid) el.dataset.rid = newRid(); return el.dataset.rid; }   // 同一顆按鈕重按沿用同一個編號
 function newRid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }   // 請求編號：重送時後端用來辨認同一筆
-function isNetErr(e) { const m = String(e && e.message ? e.message : e); return (typeof navigator !== 'undefined' && navigator.onLine === false) || /network|fetch|load failed|連線失敗|Failed|timed? ?out/i.test(m); }
+// 可以先暫存、之後重送的錯誤：網路沒通、Google 端暫時錯誤。後端回的錯誤（例如金額不對、後端忙碌中）不暫存，直接顯示原因
+// 暫存項目顯示成一行文字（設定頁清單、確認視窗用）
+// 移除 Service Worker 和它的快取（清除暫存時用；之後重新打開會再註冊一份新的）
+function clearOfflineShell() {
+  const sw = typeof navigator !== 'undefined' && navigator.serviceWorker;
+  const unreg = sw ? sw.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : Promise.resolve();
+  return unreg.then(function () { return window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : null; }).catch(function () {});
+}
+function queueLabel(q) {
+  const a = (q && q.args) || {}, amt = '$' + fmt(Math.round(+String(a.amount || 0).replace(/,/g, '')) || 0);
+  if (q.method === 'payPrepaid') { const it = ((S.form && S.form.prepaidItems) || []).filter(function (x) { return x.key === a.key; })[0]; return (a.date ? md(a.date) + ' ' : '') + '預扣繳費 ' + (it ? it.name : a.key) + ' ' + amt; }
+  return (a.date ? md(a.date) + ' ' : '') + (a.item || a.cat || '記帳') + ' ' + amt + (a.pay ? '（' + a.pay + '）' : '');
+}
+function isNetErr(e) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (e && e.kind) return e.kind === 'offline' || e.kind === 'transient';
+  return /network|fetch|load failed|連線失敗|Failed|timed? ?out/i.test(String(e && e.message ? e.message : e));
+}
 function flushQueue(manual) {
   if (!S.queue.length || S.flushing) return;
   S.flushing = true;
   const next = function () {
-    if (!S.queue.length) { S.flushing = false; lsSet('kakeiboQueue', S.queue); clearCaches(); S.dashStale = true; loadToday(true); renderEntry(); toast('離線記帳已全部上傳'); return; }
+    if (!S.queue.length) { S.flushing = false; lsSet('kakeiboQueue', S.queue); clearCaches(); S.dashStale = true; loadToday(true); renderEntry(); if (!S.queueFailed.length) toast('離線記帳已全部上傳'); return; }
     const it = S.queue[0];
     call(it.method, it.args).then(function () { S.queue.shift(); lsSet('kakeiboQueue', S.queue); next(); })
-      .catch(function (e) { S.flushing = false; if (manual) err(e); renderEntry(); });
+      .catch(function (e) {
+        if (isNetErr(e)) { S.flushing = false; if (manual) err(e); renderEntry(); return; }   // 還是沒網路：等下次連線
+        S.queue.shift(); it.error = String(e && e.message ? e.message : e); it.failedAt = Date.now();   // 後端拒絕：移到失敗清單，不擋後面的
+        S.queueFailed.push(it); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
+        toast('有一筆暫存被後端拒絕，已移到「設定 → 離線暫存」：' + it.error, 6000);
+        next();
+      });
   };
   next();
 }
@@ -916,9 +967,11 @@ function openDatePicker() {
     if (e.target.closest('[data-close]')) { const v = $('pickDate').value; if (v) E.date = v; closeModal(); renderEntry(); }
   };
 }
+// 背景重畫記帳頁前，先把正在打的備註、自訂項目存回狀態（不然記完一筆接著打字，背景更新回來會把字清掉）
+function syncEntryInputs() { if (!S.e) return; const n = $('note'); if (n) S.e.note = n.value; const c = $('customItem'); if (c) S.e.customText = c.value; }
 function afterWrite() {
   clearCaches(); S.ppCache = {}; S.dashStale = true;
-  call('dashboard', {}).then(function (d) { S.dash = d; S.dashStale = false; lsSet('kakeiboLast', { form: S.form, dash: d }); renderEntry(); if (S.view === 'today' || window.innerWidth >= 1000) renderToday(); }).catch(function () {});
+  call('dashboard', {}).then(function (d) { S.dash = d; S.dashStale = false; lsSet('kakeiboLast', { form: S.form, dash: d }); syncEntryInputs(); renderEntry(); if (S.view === 'today' || window.innerWidth >= 1000) renderToday(); }).catch(function () {});
 }
 function submitEntry() {
   const E = S.e;
@@ -947,7 +1000,14 @@ function submitEntry() {
     const args = { key: E.ppKey, amount: amt, date: E.date, note: E.note || '', rid: newRid() };
     call('payPrepaid', args).then(function (r) { toast(r.message, 3600); E.amt = ''; E.note = ''; E.ppTouched = false; afterWrite(); renderEntry(); })
       .catch(function (e) {
-        if (isNetErr(e)) { S.queue.push({ method: 'payPrepaid', args: args, t: Date.now() }); lsSet('kakeiboQueue', S.queue); toast('目前離線，已暫存，連線後自動上傳', 3000); E.amt = ''; E.note = ''; }
+        if (isNetErr(e)) {
+          S.queue.push({ method: 'payPrepaid', args: args, t: Date.now() }); lsSet('kakeiboQueue', S.queue); E.amt = ''; E.note = ''; E.ppTouched = false;
+          toast('目前離線，已暫存（共 ' + S.queue.length + ' 筆），連線後自動上傳', 6000, { label: '復原', fn: function () {
+            const n = S.queue.length; S.queue = S.queue.filter(function (q) { return !(q.args && q.args.rid === args.rid); });
+            if (S.queue.length === n) return toast('這筆已經上傳了，請到紀錄頁刪除');
+            lsSet('kakeiboQueue', S.queue); toast('已取消這筆暫存的繳費'); renderEntry();
+          } });
+        }
         else err(e);
         renderEntry();
       });
@@ -1225,7 +1285,7 @@ $('v-today').addEventListener('click', function (e) {
   const rf = e.target.closest('[data-act="refresh"]');
   if (rf) {
     rf.disabled = true; toast('重新讀取試算表…', 1500);
-    call('refresh', {}).then(function (r) { checkBackend(r.backend); clearCaches(); S.form = r.form; S.dash = r.dashboard; lsSet('kakeiboLast', { form: r.form, dash: r.dashboard }); renderToday(); renderEntry(); toast('已更新'); prefetch(); }).catch(err);
+    call('refresh', {}).then(function (r) { checkBackend(r.backend); clearCaches(); S.form = r.form; S.dash = r.dashboard; lsSet('kakeiboLast', { form: r.form, dash: r.dashboard }); renderToday(); renderEntry(); toast('已更新'); prefetch(); }).catch(failOn(rf));
     return;
   }
   const al = e.target.closest('[data-act="allocdone"],[data-act="allocundo"]');
@@ -1234,14 +1294,14 @@ $('v-today').addEventListener('click', function (e) {
     if (done && !confirm('照預設金額，把所有轉帳都標記完成？')) return;
     if (!done && !confirm('取消本月所有轉帳的完成標記？')) return;
     al.disabled = true;
-    call('allocDone', { y: S.dash.y, m: S.dash.m, done: done }).then(function (p) { S.dash.payday = p; toast(done ? '已記錄完成本月分配' : '已取消完成標記'); renderToday(); }).catch(err);
+    call('allocDone', { y: S.dash.y, m: S.dash.m, done: done }).then(function (p) { S.dash.payday = p; toast(done ? '已記錄完成本月分配' : '已取消完成標記'); renderToday(); }).catch(failOn(al));
     return;
   }
   const db = e.target.closest('[data-act="debt"]');
   if (db) {
     if (!confirm('確定這筆缺口已經補上？之後就不會再提醒。')) return;
     db.disabled = true;
-    call('debtDone', { y: +db.dataset.y, row: +db.dataset.row }).then(function (r) { toast(r.message); loadToday(true); }).catch(err);
+    call('debtDone', { y: +db.dataset.y, row: +db.dataset.row }).then(function (r) { toast(r.message); loadToday(true); }).catch(failOn(db));
     return;
   }
 });
@@ -1680,8 +1740,8 @@ function renderCat() {
   h += '<div class="grid2" style="align-items:start"><div><div class="card"><div class="row" style="align-items:baseline"><span class="mid ' + p[1] + '">$' + fmt(d.total) + (d.budget ? '<span class="sub" style="font-size:13px;font-weight:400">　／ $' + fmt(d.budget) + '</span>' : '') + '</span>' +
     (d.budget ? '<span class="tag ' + p[1] + ' ' + p[1] + 'bg">' + p[0] + ' ' + pct(d.total, d.budget) + '%</span>' : '') + '</div>' + bar(d.cash, d.card, d.budget) +
     '<div class="sub" style="font-size:12px;margin-top:6px">' + splitText(d.cash, d.card) + (d.budget ? '｜剩 $' + fmt(rem) + (d.daysLeft ? '，每天約 $' + fmt(rem / d.daysLeft) : '') : '') + '</div>' + catCmp(d) +
-    (d.budget && d.cat !== '國旅' ? '<button class="chip" data-act="xfer" style="height:34px;margin-top:10px;font-size:13px">⇄ 調撥預算</button>' : '') + '<div id="xferList"></div></div>' +
-    '<div class="card"><div class="items" style="margin-bottom:8px">' + CCT.map(function (t, i) { return '<button class="chip cctab ' + (i === S.cct ? 'on' : '') + '" data-act="cct" data-v="' + i + '" style="height:36px">' + t.name + '</button>'; }).join('') + '</div>' +
+    (d.budget && d.cat !== '國旅' ? '<button class="chip" data-act="xfer" style="height:44px;margin-top:10px;font-size:13px">⇄ 調撥預算</button>' : '') + '<div id="xferList"></div></div>' +
+    '<div class="card"><div class="items" style="margin-bottom:8px">' + CCT.map(function (t, i) { return '<button class="chip cctab ' + (i === S.cct ? 'on' : '') + '" data-act="cct" data-v="' + i + '" style="height:44px">' + t.name + '</button>'; }).join('') + '</div>' +
     chartBoxHTML('catbox') + '<div class="cdots" id="ccdots"></div><div class="ccap" id="cccap"></div><div class="sub" style="font-size:12px;text-align:center">左右滑動換圖｜兩指放大</div></div></div><div>';
   if (d.flagged.length) h += '<div class="row" style="margin:4px 0 8px"><b>需要檢討（' + d.flagged.length + ' 筆）</b><span class="sub" style="font-size:12px">與同項目近 3 個月平均比較</span></div><div class="list">' + d.flagged.map(function (r) { return entryRow(r, true); }).join('') + '</div>';
   h += '<b style="display:block;margin:4px 0 8px">全部明細（' + d.entries.length + ' 筆）</b><div class="list">' + (d.entries.length ? d.entries.map(function (r) { return entryRow(r, true); }).join('') : '<div class="li sub">本月尚無紀錄</div>') + '</div></div></div>';
@@ -1723,7 +1783,7 @@ function renderRecords() {
   const rows = d.rows.filter(function (r) {
     if (pay !== '全部' && r.pay !== pay) return false;
     if (fl !== '全部' && r.cat !== fl) return false;
-    if (q && (r.item + r.note).indexOf(q) < 0) return false;
+    if (q && (r.item + '\n' + r.note).toLowerCase().indexOf(q.toLowerCase()) < 0) return false;   // 不分大小寫
     return true;
   });
   // 有篩選或搜尋：顯示符合的筆數與合計（一卡通儲值只是轉帳，不算進合計）
@@ -1746,7 +1806,12 @@ function renderRecords() {
   bindRecSearch();
 }
 function bindRecSearch() {
-  const s = $('recSearch'); s.oninput = function () { S.recSearch = s.value; clearTimeout(s._t); s._t = setTimeout(function () { renderRecords(); const n = $('recSearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  const s = $('recSearch');
+  // 注音、倉頡選字中（composition）不重畫：重畫會換掉輸入框，選到一半的字就被打斷；選完字（compositionend）才照常搜尋
+  const go = function () { S.recSearch = s.value; clearTimeout(s._t); s._t = setTimeout(function () { renderRecords(); const n = $('recSearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  s.addEventListener('compositionstart', function () { s._comp = true; clearTimeout(s._t); });
+  s.addEventListener('compositionend', function () { s._comp = false; go(); });
+  s.oninput = function () { if (s._comp) return; go(); };
 }
 // 其他紀錄：App紀錄裡這個月的收入、繳費、調撥、調用（後端 logs）
 const LOG_DESC = {
@@ -1767,7 +1832,7 @@ function renderOtherLogs(d, q) {
       .catch(function (e) { delete S.recLogs[key]; err(e); });
   }
   if (!c) return '<div class="loading">讀取中…</div>';
-  const list = c.list.filter(function (x) { return !q || (x.name + x.note + x.type).indexOf(q) >= 0; }).slice().reverse();
+  const list = c.list.filter(function (x) { return !q || (x.name + '\n' + x.note + '\n' + x.type).toLowerCase().indexOf(q.toLowerCase()) >= 0; }).slice().reverse();
   if (!list.length) return '<div class="loading">這個月沒有' + (q ? '符合的' : '') + '收入、繳費、調撥或調用紀錄</div>';
   return '<div class="list">' + list.map(function (x) {
     const desc = (LOG_DESC[x.type] || function () { return ''; })(x);
@@ -2157,7 +2222,7 @@ function loadTransfers(d) {
     const mine = list.filter(function (t) { return t.acct === d.cat || t.target === d.cat; });
     if (!mine.length) { box.innerHTML = ''; return; }
     box.innerHTML = '<div class="sub" style="font-size:12px;margin:8px 0 4px">本月調撥紀錄</div>' + mine.map(function (t) {
-      return '<div class="row" style="font-size:13px;padding:4px 0"><span>' + esc(t.acct) + ' → ' + esc(t.target) + ' <b>$' + fmt(t.amount) + '</b>' + (t.note ? '（' + esc(t.note) + '）' : '') + '</span><button class="chip" data-act="xfdel" data-row="' + t.row + '" data-amt="' + Math.abs(t.amount) + '" style="height:30px;font-size:12px">刪除</button></div>';
+      return '<div class="row" style="font-size:13px;padding:4px 0"><span>' + esc(t.acct) + ' → ' + esc(t.target) + ' <b>$' + fmt(t.amount) + '</b>' + (t.note ? '（' + esc(t.note) + '）' : '') + '</span><button class="chip" data-act="xfdel" data-row="' + t.row + '" data-amt="' + Math.abs(t.amount) + '" style="height:44px;font-size:12px">刪除</button></div>';
     }).join('');
   }).catch(function () {});
 }
@@ -2222,7 +2287,7 @@ function renderBill(b) {
       const fx = S.fixAdd, date = $('fxDate').value, item = $('fxItem').value.trim() || '對帳補記';
       x.disabled = true;
       return call('add', { date: date, cat: x.dataset.v, item: item, amount: fx.line.amount, pay: '信用卡', note: histNote(date), rid: ridOf(x) })
-        .then(function () { toast('已補記 ' + md(date) + '「' + item + '」$' + fmt(fx.line.amount) + '（刷卡）', 2600); clearCaches(); afterWrite(); rematch(); }).catch(err);
+        .then(function () { toast('已補記 ' + md(date) + '「' + item + '」$' + fmt(fx.line.amount) + '（刷卡）', 2600); clearCaches(); afterWrite(); rematch(); }).catch(failOn(x));
     }
     if (k === 'match') {
       const t = $('billText').value; if (!t.trim()) return toast('請先貼上帳單明細');
@@ -2279,9 +2344,11 @@ function doFix(kind, i, j) {
     }
     if (f.amount - amt < 0) return toast('這筆金額比帳單小，無法移出');
     const newNote = removeTerm(f.note, amt);
-    call('update', recArgs(f, { amount: f.amount - amt, note: newNote + (newNote === f.note ? '（已移出 ' + amt + ' 改記刷卡）' : '') })).then(function () {
-      return call('add', { date: f.date, cat: f.cat, item: x.line.desc || f.item, amount: amt, pay: '信用卡', note: histNote(f.date) });
-    }).then(function () { done('已從 ' + md(f.date) + '「' + f.cat + '」移出 $' + fmt(amt) + '，改記成刷卡'); }).catch(err);
+    // 扣原本那筆＋新增刷卡在後端一次做完（第二步失敗會自動還原第一步）
+    call('moveToCard', { y: +f.date.slice(0, 4), m: +f.date.slice(5, 7), row: f.row, was: { date: f.date, item: f.item, amount: f.amount },
+      amount: f.amount - amt, note: newNote + (newNote === f.note ? '（已移出 ' + amt + ' 改記刷卡）' : ''),
+      add: { date: f.date, cat: f.cat, item: x.line.desc || f.item, amount: amt, pay: '信用卡', note: histNote(f.date) }, rid: newRid() })
+      .then(function () { done('已從 ' + md(f.date) + '「' + f.cat + '」移出 $' + fmt(amt) + '，改記成刷卡'); }).catch(err);
     return;
   }
   if (kind === 'topup') {
@@ -2316,7 +2383,7 @@ function billRowsHTML(rows, mr) {
   return rows.map(function (r) {
     const k = only.indexOf(r.row + '|' + r.date), miss = mr && k >= 0, ok = mr && !miss;
     return '<div class="li" style="padding:8px 12px;flex-wrap:wrap;' + (miss ? 'background:var(--amberSoft)' : '') + '"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:14px">' + (ok ? '<span class="ok">✓ </span>' : '') + esc(r.item) + '</span><span class="sub" style="font-size:12px">' + md(r.date) + '・' + esc(r.cat) + (miss ? '｜<b class="fast">帳單上沒有這筆</b>' : '') + '</span></div><span class="amt-k">$' + fmt(r.amount) + '</span>' +
-      (miss ? '<div style="display:flex;gap:6px;width:100%;margin-top:6px"><button class="chip" data-b="fix" data-k="cash" data-i="' + k + '" style="height:32px;font-size:12px">改成現金</button><button class="chip" data-b="fix" data-k="amt" data-i="' + k + '" style="height:32px;font-size:12px">改金額</button><button class="chip" data-b="fix" data-k="del" data-i="' + k + '" style="height:32px;font-size:12px;color:var(--red)">刪除</button></div>' : '') + '</div>';
+      (miss ? '<div style="display:flex;gap:6px;width:100%;margin-top:6px"><button class="chip" data-b="fix" data-k="cash" data-i="' + k + '" style="height:44px;font-size:12px">改成現金</button><button class="chip" data-b="fix" data-k="amt" data-i="' + k + '" style="height:44px;font-size:12px">改金額</button><button class="chip" data-b="fix" data-k="del" data-i="' + k + '" style="height:44px;font-size:12px;color:var(--red)">刪除</button></div>' : '') + '</div>';
   }).join('');
 }
 function renderMatch(r) {
@@ -2331,19 +2398,19 @@ function renderMatch(r) {
     h += '<div style="font-size:13px;font-weight:700;color:var(--red);margin:8px 0 4px">帳單有、App 沒有刷卡紀錄（' + r.billOnly.length + ' 筆）</div>' + r.billOnly.map(function (x) {
       const i = r.billOnly.indexOf(x);
       const where = x.found.length ? x.found.map(function (f, j) {
-        const btn = f.kind === 'term' && f.amount > x.line.amount ? '<button class="chip" data-b="fix" data-k="move" data-i="' + i + '" data-j="' + j + '" style="height:32px;font-size:12px;margin-top:4px">從算式移出、改記刷卡</button>' :
-          (f.kind === 'exact' && f.pay === '現金' ? '<button class="chip" data-b="fix" data-k="tocard" data-i="' + i + '" data-j="' + j + '" style="height:32px;font-size:12px;margin-top:4px">改成刷卡</button>' : '');
+        const btn = f.kind === 'term' && f.amount > x.line.amount ? '<button class="chip" data-b="fix" data-k="move" data-i="' + i + '" data-j="' + j + '" style="height:44px;font-size:12px;margin-top:4px">從算式移出、改記刷卡</button>' :
+          (f.kind === 'exact' && f.pay === '現金' ? '<button class="chip" data-b="fix" data-k="tocard" data-i="' + i + '" data-j="' + j + '" style="height:44px;font-size:12px;margin-top:4px">改成刷卡</button>' : '');
         return '出現在 <b>' + md(f.date) + '（' + esc(f.cat) + '）</b>' + (f.kind === 'term' ? '的算式 ' + esc(f.note || f.item) : '「' + esc(f.item) + '」') + '，記成' + esc(f.pay) + (f.inPeriod ? '' : '（帳單期間外）') + (btn ? '<br>' + btn : '');
       }).join('<br>') : '所有科目和算式裡都找不到，<b>很可能漏記</b>';
-      const addBtn = (/一卡通/.test(x.line.desc) ? '<button class="chip" data-b="fix" data-k="topup" data-i="' + i + '" style="height:32px;font-size:12px;margin:6px 6px 0 0;border-color:#6B4FA0;color:#6B4FA0">記為一卡通儲值</button>' : '') +
-        '<button class="chip" data-b="fix" data-k="add" data-i="' + i + '" style="height:32px;font-size:12px;margin-top:6px">補記這筆（刷卡）</button>';
+      const addBtn = (/一卡通/.test(x.line.desc) ? '<button class="chip" data-b="fix" data-k="topup" data-i="' + i + '" style="height:44px;font-size:12px;margin:6px 6px 0 0;border-color:#6B4FA0;color:#6B4FA0">記為一卡通儲值</button>' : '') +
+        '<button class="chip" data-b="fix" data-k="add" data-i="' + i + '" style="height:44px;font-size:12px;margin-top:6px">補記這筆（刷卡）</button>';
       return '<div style="padding:8px 10px;margin-bottom:6px;border-radius:10px;background:var(--overSoft)"><div class="row" style="font-size:14px"><span>' + (x.line.date ? x.line.date + ' ' : '') + esc(x.line.desc || '（未註明）') + '</span><b style="color:var(--red)">$' + fmt(x.line.amount) + '</b></div><div style="font-size:12px;line-height:1.6;color:var(--redInk)">' + where + '<br>' + addBtn + '</div></div>';
     }).join('');
   }
   const dups = r.appOnly.map(function (x, k) { return { x: x, k: k }; }).filter(function (o) { return o.x.dup; });
   const inPer = r.appOnly.length - dups.length;
   if (dups.length) h += '<div style="font-size:13px;font-weight:700;color:var(--amberInk);margin:8px 0 4px">可能重複補記（' + dups.length + ' 筆）</div><div class="sub" style="font-size:12px;line-height:1.5;margin-bottom:6px">這些和帳單上已對上的那筆同金額、同店名、同期數、日期相近，多半是重複新增的，確認後刪除即可。</div>' +
-    dups.map(function (o) { return '<div style="padding:8px 10px;margin-bottom:6px;border-radius:10px;background:var(--amberSoft)"><div class="row" style="font-size:14px"><span>' + md(o.x.date) + '・' + esc(o.x.cat) + '・' + esc(o.x.item) + '</span><b class="amt-k">$' + fmt(o.x.amount) + '</b></div><button class="chip" data-b="fix" data-k="del" data-i="' + o.k + '" style="height:32px;font-size:12px;margin-top:6px;color:var(--red)">刪除這筆重複</button></div>'; }).join('');
+    dups.map(function (o) { return '<div style="padding:8px 10px;margin-bottom:6px;border-radius:10px;background:var(--amberSoft)"><div class="row" style="font-size:14px"><span>' + md(o.x.date) + '・' + esc(o.x.cat) + '・' + esc(o.x.item) + '</span><b class="amt-k">$' + fmt(o.x.amount) + '</b></div><button class="chip" data-b="fix" data-k="del" data-i="' + o.k + '" style="height:44px;font-size:12px;margin-top:6px;color:var(--red)">刪除這筆重複</button></div>'; }).join('');
   if (inPer) h += '<div style="font-size:13px;font-weight:700;color:var(--amberInk);margin:8px 0 4px">App 有、帳單沒有（' + inPer + ' 筆，已在下方清單用黃底標出）</div><div class="sub" style="font-size:12px;line-height:1.5">可能是：記錯支付方式（其實付現）、重複記帳、金額記錯，或要到下一期才入帳。</div>';
   if (r.cancelled && r.cancelled.length) h += '<div class="sub" style="font-size:12px;margin-top:6px">刷退抵銷：' + r.cancelled.map(function (c) { return esc(c.charge.desc) + ' $' + fmt(c.charge.amount) + ' 與刷退 ' + money(c.refund.amount); }).join('、') + '（互相抵掉，不用處理）</div>';
   if (r.refunds.length) h += '<div class="sub" style="font-size:12px;margin-top:6px">帳單上的退款／回饋：' + r.refunds.map(function (x) { return esc(x.desc || '') + ' ' + money(x.amount); }).join('、') + '</div>';
@@ -2418,11 +2485,11 @@ function openInvoices() {
       const itemEl = $('ivItem' + i), item = (itemEl && itemEl.value.trim()) || x.inv.store;
       b.disabled = true;
       return call('add', { date: x.inv.date, cat: x.cat, item: item, amount: x.inv.amount, pay: k === 'add' ? '現金' : '信用卡', note: '發票補記 ' + x.inv.no, rid: ridOf(b) })
-        .then(function () { toast('已補記 ' + md(x.inv.date) + '「' + item + '」$' + fmt(x.inv.amount), 2000); clearCaches(); afterWrite(); runInvoices(true); }).catch(err);
+        .then(function () { toast('已補記 ' + md(x.inv.date) + '「' + item + '」$' + fmt(x.inv.amount), 2000); clearCaches(); afterWrite(); runInvoices(true); }).catch(failOn(b));
     }
     if (k === 'ignore') {
       b.disabled = true;
-      return call('ignoreInvoice', { no: x.inv.no, date: x.inv.date, store: x.inv.store, amount: x.inv.amount }).then(function (r) { toast(r.message); runInvoices(true); }).catch(err);
+      return call('ignoreInvoice', { no: x.inv.no, date: x.inv.date, store: x.inv.store, amount: x.inv.amount }).then(function (r) { toast(r.message); runInvoices(true); }).catch(failOn(b));
     }
   };
 }
@@ -2489,7 +2556,7 @@ function renderClose(c) {
     if (k === 'close') return closeModal();
     if (k === 'donetoggle') { S.closeDoneOpen = !S.closeDoneOpen; return renderClose(c); }
     if (k === 'prev' || k === 'next') { const n = ymAdd({ y: c.y, m: c.m }, k === 'prev' ? -1 : 1); return openClose(n.y, n.m); }
-    const upd = function (args) { b.disabled = true; call('setClose', Object.assign({ y: c.y, m: c.m }, args)).then(function (r) { renderClose(r); afterWrite(); }).catch(err); };
+    const upd = function (args) { b.disabled = true; call('setClose', Object.assign({ y: c.y, m: c.m }, args)).then(function (r) { renderClose(r); afterWrite(); }).catch(failOn(b)); };
     if (k === 'tick') return upd({ key: b.dataset.k, val: !c.items.filter(function (x) { return x.key === b.dataset.k; })[0].manual });
     if (k === 'cash') { const v = evalExpr($('clCash').value); if (isNaN(v)) return toast('請輸入金額'); return upd({ cash: Math.round(v) }); }
     if (k === 'finish') { if (c.ok < c.total && !confirm('還有 ' + (c.total - c.ok) + ' 項沒完成，仍要標記為已結帳？')) return; return upd({ finish: true }); }
@@ -2603,7 +2670,7 @@ function renderEnv() {
       '<div class="sub" style="font-size:13px;line-height:1.6;margin-top:4px">醫療、修繕、家具家用、紅包禮金這類不規則但必要的支出，每月先存 <b>$' + fmt(d.life.monthly) + '</b> 到永豐；用到時從信封支付到日常，<b>不用歸還</b>。</div>' +
       '<div style="font-size:13px;line-height:1.6;margin-top:6px"><b>錢放在：</b>' + esc(d.life.where || '') + '</div>' +
       '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">建立時會改試算表：永豐表最下方新增兩列；總表每月永豐存入 +$' + fmt(d.life.monthly) + '；各月「其他」預算 −$' + fmt(d.life.monthly) + '（總預算和永豐回補都不變）。改之前的內容會備份，還沒有支付紀錄前都可以取消。</div>' +
-      '<button class="chip" data-ev="lifesetup" style="height:36px;margin-top:8px;border-color:var(--green);color:var(--green)">建立 ' + d.y + ' 年生活備用信封</button></div>';
+      '<button class="chip" data-ev="lifesetup" style="height:44px;margin-top:8px;border-color:var(--green);color:var(--green)">建立 ' + d.y + ' 年生活備用信封</button></div>';
   }
   d.accounts.forEach(function (a) {
     const ln = function (label, now, ye, opt) {
@@ -2687,18 +2754,18 @@ function efCard(d, isNow) {
   if (!e.ready) return '<div class="card" style="border:1px solid var(--green)"><b style="font-size:15px">緊急備用金（還沒啟用動用功能）</b>' +
     '<div class="sub" style="font-size:13px;line-height:1.6;margin-top:4px">日常不夠時，優先從緊急備用金（永豐定存）動用，不動信封的錢；<b>不用每月歸還</b>，隔年 2 月年終照「補到 $' + fmt(e.target) + '」補回。</div>' +
     '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">啟用時會改試算表：永豐表新增一列記動用金額；總表緊急備用金累計扣掉它、收入表日常收入加上它。永豐活存和各信封都不受影響。改之前的內容會備份，還沒有動用紀錄前都可以取消。</div>' +
-    '<button class="chip" data-ev="efsetup" style="height:36px;margin-top:8px;border-color:var(--green);color:var(--green)">啟用 ' + d.y + ' 年緊急備用金動用</button></div>';
+    '<button class="chip" data-ev="efsetup" style="height:44px;margin-top:8px;border-color:var(--green);color:var(--green)">啟用 ' + d.y + ' 年緊急備用金動用</button></div>';
   let f = '<div class="card" style="border:1px solid var(--green)"><div class="row"><b style="font-size:16px">緊急備用金（永豐定存）</b><span class="ok" style="font-size:20px;font-weight:700">' + money(e.current) + '</span></div>' +
     '<div style="height:10px;border-radius:5px;background:var(--chip);overflow:hidden;margin-top:8px"><i style="display:block;height:100%;width:' + pct + '%;background:var(--green)"></i></div>' +
     '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">目標 $' + fmt(e.target) + '，達成 ' + pct + '%。日常不夠時<b>先從這裡動用</b>，不動信封；不用每月歸還，隔年 2 月年終補回。</div>' +
     '<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">' +
-    (isNow && e.current > 0 ? '<button class="chip" data-ev="efuse" style="height:34px;font-size:12px;border-color:var(--green);color:var(--green)">從緊急備用金動用</button>' : '') +
-    (isNow ? '<button class="chip" data-ev="efrepay" style="height:34px;font-size:12px">補回</button>' : '') + '</div>';
+    (isNow && e.current > 0 ? '<button class="chip" data-ev="efuse" style="height:44px;font-size:12px;border-color:var(--green);color:var(--green)">從緊急備用金動用</button>' : '') +
+    (isNow ? '<button class="chip" data-ev="efrepay" style="height:44px;font-size:12px">補回</button>' : '') + '</div>';
   if (e.uses.length) f += '<div style="margin-top:6px">' + e.uses.map(function (u) {
     return '<div class="row" style="padding:4px 0;border-top:1px solid var(--chip);font-size:12px"><span style="flex:1;min-width:0">' + esc(u.date) + ' ' + (u.amount > 0 ? '動用｜' + esc(u.cat) : '補回') + (u.reason ? '｜' + esc(u.reason) : '') + '</span><b style="margin:0 8px">' + (u.amount > 0 ? '−' : '+') + '$' + fmt(Math.abs(u.amount)) + '</b>' +
-      '<button class="chip" data-ev="efdel" data-row="' + u.row + '" data-amt="' + Math.abs(u.amount) + '" style="height:28px;font-size:11px">刪除</button></div>';
+      '<button class="chip" data-ev="efdel" data-row="' + u.row + '" data-amt="' + Math.abs(u.amount) + '" style="height:44px;font-size:12px">刪除</button></div>';
   }).join('') + '</div>';
-  else f += '<div style="margin-top:6px"><button class="chip" data-ev="efundo" style="height:28px;font-size:11px;color:var(--sub)">取消緊急備用金動用功能</button></div>';
+  else f += '<div style="margin-top:6px"><button class="chip" data-ev="efundo" style="height:44px;font-size:12px;color:var(--sub)">取消緊急備用金動用功能</button></div>';
   return f + '</div>';
 }
 function openEfUse(repay) {
@@ -2736,9 +2803,9 @@ function lifeFoot(d, it, isNow) {
     (isNow ? '<button class="tbtn" data-ev="lifepay" data-k="' + esc(it.key) + '" style="color:var(--green)">從生活備用支付</button>' : '') + '</div>';
   if (pays.length) f += '<div style="margin-top:6px">' + pays.map(function (p) {
     return '<div class="row" style="padding:4px 0;border-top:1px solid var(--chip);font-size:12px"><span style="flex:1;min-width:0">' + esc(p.date) + ' ' + esc(p.cat) + (p.reason ? '｜' + esc(p.reason) : '') + '</span><b style="margin:0 8px">$' + fmt(p.amount) + '</b>' +
-      '<button class="chip" data-ev="lifedel" data-row="' + p.row + '" data-amt="' + Math.abs(p.amount) + '" style="height:28px;font-size:11px">刪除</button></div>';
+      '<button class="chip" data-ev="lifedel" data-row="' + p.row + '" data-amt="' + Math.abs(p.amount) + '" style="height:44px;font-size:12px">刪除</button></div>';
   }).join('') + '</div>';
-  else f += '<div style="margin-top:6px"><button class="chip" data-ev="lifeundo" style="height:28px;font-size:11px;color:var(--sub)">取消生活備用信封</button></div>';
+  else f += '<div style="margin-top:6px"><button class="chip" data-ev="lifeundo" style="height:44px;font-size:12px;color:var(--sub)">取消生活備用信封</button></div>';
   return f;
 }
 function openLifePay(key) {
@@ -2906,7 +2973,14 @@ function openSubEdit(name) {
       if (res.duplicate) { toast(res.message); return openSubs(); }
       S.subsSeq = (S.subsSeq || 0) + 1;   // 儲存結果最新：還在路上的舊讀取一律不採用
       S.subs = res; S.subsYM = { y: res.y, m: res.m }; renderSubs(); toast(res.message, 3200);
-    }).catch(function (er) { b.disabled = false; b.textContent = b.dataset.se === 'stop' ? '停用' : '儲存'; draw(String(er && er.message ? er.message : er)); preview(); });
+    }).catch(function (er) {
+      b.disabled = false; b.textContent = b.dataset.se === 'stop' ? '停用' : '儲存';
+      // 重畫錯誤訊息時保留已輸入的內容（draw 會用預設值重建表單）
+      const keep = ['sbName', 'sbAmt', 'sbFrom'].map(function (id) { const el = $(id); return el ? [id, el.value] : null; }).filter(Boolean), nx = $('sbNext'), nxOn = nx ? nx.checked : null;
+      draw(String(er && er.message ? er.message : er));
+      keep.forEach(function (kv) { const el = $(kv[0]); if (el) el.value = kv[1]; }); if (nxOn !== null && $('sbNext')) $('sbNext').checked = nxOn;
+      preview();
+    });
   };
 }
 $('v-subs').addEventListener('click', function (e) {
@@ -2931,11 +3005,30 @@ $('v-subs').addEventListener('click', function (e) {
 // ---------- 視窗 ----------
 // 開、關視窗都清掉上一個視窗留下的事件（事故：編輯紀錄的「輸入時重算」留在下一個視窗，找不到輸入框而出錯）
 function resetModalHandlers() { const b = $('modalBox'); b.onclick = null; b.oninput = null; b.onchange = null; }
-function openModal(html) { resetModalHandlers(); $('modalBox').innerHTML = html; $('modal').style.display = 'flex'; }
-function closeModal() { $('modal').style.display = 'none'; resetModalHandlers(); }
+// 彈出視窗：打開時記住原本的焦點、把焦點移進視窗（螢幕閱讀器與鍵盤從視窗開始）；關閉時還原
+function openModal(html) {
+  if ($('modal').style.display !== 'flex') S.modalReturn = document.activeElement;
+  resetModalHandlers(); $('modalBox').innerHTML = html; $('modal').style.display = 'flex';
+  const h = $('modalBox').querySelector('b, h2, h3'); if (h && h.textContent) $('modalBox').setAttribute('aria-label', h.textContent.trim().slice(0, 40)); else $('modalBox').removeAttribute('aria-label');
+  try { $('modalBox').focus({ preventScroll: true }); } catch (e) {}
+}
+function closeModal() {
+  $('modal').style.display = 'none'; resetModalHandlers();
+  const r = S.modalReturn; S.modalReturn = null;
+  if (r && r.focus && document.contains(r)) { try { r.focus({ preventScroll: true }); } catch (e) {} }
+}
+// Esc 關閉彈出視窗（和點背景一樣）；還沒設定連線時的設定視窗不能關
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape' || $('modal').style.display !== 'flex') return;
+  if (!CFG && $('cfgUrl')) return;
+  e.preventDefault(); closeModal();
+});
 $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
 
 // ---------- 啟動 ----------
+// 離線開啟：註冊 Service Worker（只快取 App 本身的檔案，見 sw.js）。https 或本機測試才有
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)))
+  navigator.serviceWorker.register('sw.js').catch(function () {});
 // 後端版本檢查：手機連到的 Apps Script 比這個前端需要的舊，就顯示提醒（不擋操作）
 // 後端從 GitHub main 抓最新程式、建立新版本並部署（網址不變），約需十幾秒；提醒列與設定共用
 function runSelfUpdate(x, msgEl, done) {
@@ -2979,8 +3072,8 @@ function checkUpdate() {
     const m = t.match(/APP_VERSION = '([^']+)'/);
     if (!m || m[1] === APP_VERSION) return;
     const bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));background:#1B2430;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;z-index:30;font-size:14px';
-    bar.innerHTML = '<span style="flex:1">有新版本（' + m[1] + '）</span><button style="height:40px;padding:0 16px;border-radius:20px;border:none;background:#2458C6;color:#fff;font-weight:700">立即更新</button>';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--toast);color:var(--toastInk);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;z-index:30;font-size:14px';   // 跟提示一樣用主題色，深色模式也看得清楚
+    bar.innerHTML = '<span style="flex:1">有新版本（' + esc(m[1]) + '）</span><button style="height:44px;padding:0 16px;border-radius:22px;border:none;background:var(--blue);color:var(--onMain);font-weight:700">立即更新</button>';
     bar.querySelector('button').onclick = function () { location.replace('./?v=' + encodeURIComponent(m[1])); };
     document.body.appendChild(bar);
   }).catch(function () {});

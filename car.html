@@ -4173,6 +4173,8 @@
     }
     const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+    // 離線開啟：和 App 共用同一個 Service Worker（sw.js，只快取 App 本身的檔案）
+    if (navigator.serviceWorker && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(() => {});
     // ---- 連線（和家計簿 App 共用 localStorage「kakeiboCfg」）----
     const cfgOf = () => { try { const c = JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); return c && c.url && c.k ? c : null; } catch (e) { return null; } };
     function callApi(cfg, method, args) {

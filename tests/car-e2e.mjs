@@ -106,6 +106,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   src: document.getElementById('srcText').innerText.replace(/\s+/g, ' '), badge: document.getElementById('verifyBadge').textContent, head: document.getElementById('cHead').textContent, inc: document.getElementById('incMode').value }));
 (async () => {
   const b = await chromium.launch();
+  { const nc = b.newContext.bind(b); b.newContext = (o = {}) => nc(Object.assign({ serviceWorkers: 'block' }, o)); }   // 預設擋 Service Worker：避免它接手請求、繞過假後端（只有專門測離線開啟的步驟會打開）
   const ok = p => async body => body.method === 'carData' ? { ok: true, data: carData(p) } : body.method === 'version' ? { ok: true, data: { backend: 'x' } } : body.method === 'carProfile' ? { ok: true, data: Object.assign({}, body.args, { savedAt: 'now' }) } : { ok: false, error: '未知的功能：' + body.method };
 
   let r = await page(b, { cfg: false, handler: ok(PROFILE) });

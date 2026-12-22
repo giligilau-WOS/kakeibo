@@ -35,6 +35,7 @@ async function step(name, fn) {
 }
 
 const browser = await chromium.launch();
+{ const nc = browser.newContext.bind(browser); browser.newContext = (o = {}) => nc(Object.assign({ serviceWorkers: 'block' }, o)); }   // 預設擋 Service Worker：避免它接手請求、繞過假後端（只有專門測離線開啟的步驟會打開）
 try {
   // 等本機伺服器起來
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/index.html'); break; } catch (e) { await new Promise(r => setTimeout(r, 100)); } }
@@ -42,7 +43,7 @@ try {
   await ctx.addInitScript(u => { try { if (!localStorage.getItem('kakeiboCfg')) localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
   const page = await ctx.newPage();
   const consoleErrors = [], external = [], calls = [];
-  let holdSubs = null;   // 設成 { release, done } 時，下一個讀取訂閱的請求會被擋住，直到 release() 才回應（重現回應順序顛倒）
+  let holdNext = null;   // 設成 { method, gate, done } 時，下一個該 method 的請求會被擋住，直到 gate 放行才回應（重現回應順序顛倒、背景更新晚回來）
   let offline = false, dropResponse = false, oldBackend = false, noSelfUpdate = false, selfUpdate503 = 0, htmlOnce = null, htmlLeft = 0;
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
@@ -55,8 +56,8 @@ try {
       const parsed = JSON.parse(body);
       if (offline) { calls.push({ method: parsed.method, offline: true }); return route.abort('internetdisconnected'); }
       calls.push({ method: parsed.method, args: parsed.args });
-      if (holdSubs && parsed.method === 'subs') {   // 先把回應算好，等測試放行才送出（只擋這一個）
-        const h = holdSubs; holdSubs = null; g.nextRequest();
+      if (holdNext && parsed.method === holdNext.method) {   // 先把回應算好，等測試放行才送出（只擋這一個）
+        const h = holdNext; holdNext = null; g.nextRequest();
         const text = g.call('doPost', { postData: { contents: body } }).text;
         await h.gate; await route.fulfill({ status: 200, contentType: 'application/json', body: text }); h.done();
         return;
@@ -442,7 +443,7 @@ try {
     const stable = m => page.waitForFunction(mm => !!S.subs && S.subs.m === mm && !document.getElementById('v-subs').classList.contains('dim'), m);
     await page.evaluate(() => openSubs({ y: 2026, m: 12 })); await stable(12);
     let release, done; const gate = new Promise(r => { release = r; }), finished = new Promise(r => { done = r; });
-    holdSubs = { gate, done };
+    holdNext = { method: 'subs', gate, done };
     await page.evaluate(() => openSubs({ y: 2026, m: 11 }));   // 11 月的讀取被擋住（晚回來）
     await page.evaluate(() => openSubs({ y: 2026, m: 12 }));   // 接著改讀 12 月，這次很快就回來
     await stable(12);
@@ -1556,6 +1557,108 @@ try {
       g.book(2026).sheets.delete('App提醒');   // 不影響之後的步驟
       g.setNow('2026-11-18T10:00:00+08:00');
     }
+  });
+
+  await step('離線佇列：後端拒絕的那筆移到失敗清單、其他照常上傳；設定頁可重試／刪除；Google 端暫時錯誤會暫存', async () => {
+    await page.click('nav [data-view="entry"]'); await page.locator('#v-entry .submit').waitFor();
+    g.nextRequest(); const n0 = g.call('readLedgerRaw_', 2026, 11).length;
+    await page.evaluate(() => {   // 兩筆離線暫存：第一筆科目不存在（後端會拒絕），第二筆正常
+      S.queue.push({ method: 'add', args: { date: '2026-11-12', cat: '不存在的科目', item: '壞掉的', amount: 11, pay: '現金', rid: 'q-bad-1' }, t: Date.now() });
+      S.queue.push({ method: 'add', args: { date: '2026-11-12', cat: '食物', item: '正常的', amount: 22, pay: '現金', rid: 'q-ok-1' }, t: Date.now() });
+      lsSet('kakeiboQueue', S.queue); flushQueue(true);
+    });
+    await page.waitForFunction(() => S.queue.length === 0 && S.queueFailed.length === 1 && !S.flushing);
+    g.nextRequest(); const rows = g.call('readLedgerRaw_', 2026, 11);
+    assert.equal(rows.length, n0 + 1, '正常那筆照常上傳，不被前面失敗的卡住');
+    assert.ok(rows.some(r => r.item === '正常的') && !rows.some(r => r.item === '壞掉的'));
+    assert.match(await page.locator('#v-entry .qbar').innerText(), /1 筆暫存上傳失敗/);
+    await page.click('#v-entry [data-act="qfailed"]'); await page.locator('#modalBox [data-cfg="fretry"]').waitFor();
+    assert.match(await page.locator('#modalBox').innerText(), /上傳失敗：科目錯誤/, '寫出後端拒絕的原因');
+    await shot('49-離線暫存失敗清單');
+    await page.click('#modalBox [data-cfg="fretry"]');                       // 重試：還是被拒絕，回到失敗清單
+    await page.waitForFunction(() => S.queueFailed.length === 1 && S.queue.length === 0 && !S.flushing);
+    await page.evaluate(() => openSettings()); await page.click('#modalBox [data-cfg="fdel"]');
+    await page.waitForFunction(() => S.queueFailed.length === 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kakeiboQueueFailed')).length), 0, '刪除後本機也清掉');
+    await page.evaluate(() => closeModal());
+    // Google 端暫時錯誤（回應不是資料）：當成連線問題暫存，不是直接報錯
+    htmlOnce = 'add'; htmlLeft = 1;
+    for (const k of ['4', '4']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+    await page.click('#v-entry .submit');
+    await toastHas(/目前離線，已暫存/);
+    assert.equal(await page.evaluate(() => S.queue.length), 1);
+    await page.evaluate(() => flushQueue(true)); await page.waitForFunction(() => S.queue.length === 0 && !S.flushing);
+    // 後端拒絕的錯誤不暫存：直接顯示原因
+    assert.equal(await page.evaluate(() => isNetErr(Object.assign(new Error('連線失敗 Failed timeout'), { kind: 'backend' }))), false, '後端回的錯誤就算文字有 Failed、timeout 也不暫存');
+    assert.equal(await page.evaluate(() => isNetErr(Object.assign(new Error('x'), { kind: 'transient' }))), true);
+  });
+
+  await step('背景更新不清掉正在打的備註；彈出視窗有對話框角色、Esc 關閉、焦點回到原按鈕', async () => {
+    await page.click('nav [data-view="entry"]'); await page.locator('#v-entry .submit').waitFor();
+    let release, done; const gate = new Promise(r => { release = r; }), finished = new Promise(r => { done = r; });
+    holdNext = { method: 'dashboard', gate, done };                         // 記完一筆後的背景更新先擋住
+    for (const k of ['5']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+    await page.click('#v-entry .submit'); await toastHas(/已記錄/);
+    if (await page.locator('#v-entry [data-act="noteopen"]').count()) await page.click('#v-entry [data-act="noteopen"]');
+    await page.fill('#note', '正在打的字');                                  // 背景更新還沒回來時，接著打下一筆的備註
+    release(); await finished; await page.evaluate(() => new Promise(r => setTimeout(r, 0)));
+    await page.waitForFunction(() => !S.dashStale);
+    assert.equal(await page.inputValue('#note'), '正在打的字', '背景更新回來後，正在打的字還在');
+    await page.fill('#note', '');
+    // 彈出視窗
+    await page.click('nav [data-view="today"]'); await page.locator('#v-today [data-act="cfg"]').waitFor();
+    await page.click('#v-today [data-act="cfg"]'); await page.locator('#modalBox [data-cfg="close"]').waitFor();
+    assert.equal(await page.getAttribute('#modalBox', 'role'), 'dialog'); assert.equal(await page.getAttribute('#modalBox', 'aria-modal'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'modalBox', '打開時焦點移進視窗');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('modal').style.display === 'none');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.act), 'cfg', '關閉後焦點回到原本的按鈕');
+    await page.click('nav [data-view="entry"]');
+  });
+
+  await step('紀錄頁搜尋：注音選字中不重畫（不打斷選字）、英文不分大小寫', async () => {
+    g.nextRequest(); g.call('addEntry_', { date: '2026-11-09', cat: '其他', item: 'Claude 訂閱', amount: 690, pay: '信用卡' });
+    await page.evaluate(() => { S.recCache = {}; S.recLogs = {}; });
+    await page.click('nav [data-view="records"]'); await page.locator('#recSearch').waitFor();
+    await page.evaluate(() => { S.recCache = {}; }); await page.click('#v-records [data-act="rc-prev"]'); await page.click('#v-records [data-act="rc-next"]');
+    await page.locator('#recSearch').waitFor();
+    const before = await page.evaluate(() => { const s = document.getElementById('recSearch'); s.dataset.mark = 'same'; s.dispatchEvent(new CompositionEvent('compositionstart')); s.value = 'ㄓ'; s.dispatchEvent(new Event('input')); return !!s._t; });
+    assert.equal(before, false, '選字中不排重畫');
+    assert.equal(await page.evaluate(() => document.getElementById('recSearch').dataset.mark), 'same', '輸入框沒有被換掉');
+    await page.evaluate(() => { const s = document.getElementById('recSearch'); s.value = 'claude'; s.dispatchEvent(new CompositionEvent('compositionend')); });
+    await page.waitForFunction(() => !document.getElementById('recSearch').dataset.mark && /Claude 訂閱/.test(document.getElementById('v-records').innerText));
+    assert.match(await page.locator('#v-records .rsum').innerText(), /符合 \d+ 筆/, '打小寫 claude 也找得到 Claude');
+    await page.click('#v-records [data-act="rclear"]'); await page.click('nav [data-view="entry"]');
+  });
+
+  await step('固定訂閱：儲存失敗時保留已輸入的名稱和金額', async () => {
+    await page.evaluate(() => openSubs({ y: 2026, m: 12 }));
+    await page.waitForFunction(() => !!S.subs && S.subs.m === 12 && !document.getElementById('v-subs').classList.contains('dim'));
+    await page.click('#v-subs [data-sb="add"]'); await page.locator('#sbName').waitFor();
+    await page.fill('#sbName', '測試保留'); await page.fill('#sbAmt', '321');
+    htmlOnce = 'saveSub'; htmlLeft = 1;                                    // 這次儲存失敗（Google 暫時錯誤）
+    await page.click('[data-se="save"]');
+    await page.waitForFunction(() => /後端回應的不是資料/.test(document.getElementById('modalBox').innerText));
+    assert.equal(await page.inputValue('#sbName'), '測試保留'); assert.equal(await page.inputValue('#sbAmt'), '321');
+    await page.evaluate(() => closeModal()); await page.click('nav [data-view="entry"]');
+  });
+
+  await step('離線也能從桌面打開（Service Worker）：開過一次後切成離線，重新整理仍然打得開；清除暫存會移除它', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 }, serviceWorkers: 'allow' });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    await c2.route('**/*', handler);
+    const p2 = await c2.newPage();
+    try {
+      await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+      await p2.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller || false, null, { timeout: 15000 }).catch(async () => { await p2.reload(); await p2.waitForFunction(() => !!navigator.serviceWorker.controller); });
+      await c2.setOffline(true);
+      await p2.reload(); await p2.locator('#v-entry .keys').waitFor();          // 沒網路也載得進 App 畫面
+      assert.equal(await p2.evaluate(() => navigator.onLine), false);
+      await c2.setOffline(false);
+      await p2.evaluate(() => clearOfflineShell());
+      assert.equal(await p2.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length)), 0, '清除暫存後沒有 Service Worker');
+      assert.equal(await p2.evaluate(() => caches.keys().then(k => k.length)), 0, '快取也清掉');
+    } finally { await c2.close(); }
   });
 
   await step('沒有任何對外連線、console 沒有錯誤', async () => {
