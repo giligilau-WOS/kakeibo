@@ -25,6 +25,13 @@ self.addEventListener('fetch', e => {
     fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(url.pathname, copy)); }   // 存的時候不帶 ?v= 之類的參數
       return res;
-    }).catch(() => caches.match(url.pathname).then(r => r || caches.match(new URL('./index.html', self.registration.scope).pathname)))
+    }).catch(() => caches.match(url.pathname).then(r => {
+      if (r) return r;
+      // 只有 App 首頁（./ 和 index.html）可以互相代替；car.html、圖示沒有快取時不能拿記帳頁充數
+      const home = new URL('./index.html', self.registration.scope).pathname, root = new URL('./', self.registration.scope).pathname;
+      if (url.pathname === root || url.pathname === home) return caches.match(home).then(h => h || Response.error());
+      if (req.mode !== 'navigate') return Response.error();
+      return new Response('<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>目前離線</title><body style="font-family:sans-serif;padding:24px;line-height:1.7"><h1 style="font-size:20px">目前離線</h1><p>這一頁還沒有存到這支手機上，連上網路後再打開一次就可以了。</p><p><a href="./index.html">回到記帳 App</a></p></body></html>', { status: 503, headers: { 'Content-Type': 'text/html;charset=utf-8' } });
+    }))
   );
 });

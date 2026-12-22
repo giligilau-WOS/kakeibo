@@ -198,6 +198,32 @@ test('一卡通：餘額守恆＝校正值＋自動加值 − 一卡通消費；
   }
 });
 
+test('一卡通：校正當天刪掉一筆再記新的（撿到同一列）照樣扣款；修改已計入的紀錄不影響餘額；舊格式的校正資料仍可用', () => {
+  let reused = 0;
+  for (let i = 0; i < RUNS; i++) {
+    const R = rng(1500 + i), { g } = fresh(1500 + i), day = '2026-11-18';
+    const add = amt => { const r = g.call('addEntry_', { date: day, cat: '食物', item: R.pick(['捷運', '公車']), amount: amt, pay: '一卡通', noTopup: true }); g.nextRequest(); return r; };
+    const rows = []; for (let k = 0, n = R.int(1, 4); k < n; k++) rows.push(add(R.int(1, 300)));
+    let bal = R.pick([0, 500, R.int(0, 3000)]);
+    g.call('setEcard_', { balance: bal }); g.nextRequest();
+    if (i % 5 === 4) {   // 舊格式：只有「年-月:列」
+      const st = JSON.parse(g.props.get('ECARD')); st.seen = st.seen.map(k => k.split('|')[0]); g.props.set('ECARD', JSON.stringify(st));
+      assert.equal(g.call('ecardBalance_'), bal, '舊格式：已計入的不再扣'); continue;
+    }
+    const e = R.pick(rows);
+    for (let k = 0; k < 2; k++) {   // 連改兩次，仍然算已計入
+      g.call('updateEntry_', { y: 2026, m: 11, row: e.row, date: day, cat: R.pick(CATS), item: '改過' + k, amount: R.int(1, 900), pay: '一卡通', note: '' }); g.nextRequest();
+      assert.equal(g.call('ecardBalance_'), bal, '校正後修改已計入的紀錄，餘額以校正值為準');
+    }
+    const gone = R.pick(rows); g.call('deleteEntry_', { y: 2026, m: 11, row: gone.row }); g.nextRequest();
+    assert.equal(g.call('ecardBalance_'), bal, '刪掉已計入的紀錄不改變校正值');
+    const amt = R.int(1000, 2000), n = add(amt); bal -= amt;
+    if (n.row === gone.row) reused++;
+    assert.equal(g.call('ecardBalance_'), bal, '新記的一筆一定要扣（列號 ' + n.row + '）');
+  }
+  assert.ok(reused >= 300, '撿到同一列的情況測到太少：' + reused);
+});
+
 test('一卡通：自動加值記成「一卡通儲值＋信用卡」，不歸到任何日常分類', () => {
   for (let i = 0; i < RUNS; i++) {
     const R = rng(900 + i), { g, wb } = fresh(900 + i);
@@ -687,6 +713,33 @@ test('固定訂閱：任意新增／修改／停用（可含明年），只動�
     assert.equal(g.call('readLog_', 2026).filter(r => r.type === '訂閱').length + g.call('readLog_', 2027).filter(r => r.type === '訂閱').length, 0);
     assert.throws(() => g.call('undoSub_', {}), /沒有可以復原/);
   }
+});
+
+test('固定訂閱：含明年一起改，寫到一半任何一步出錯，兩年的卡費表與紀錄都回到原狀，錯誤附原文', () => {
+  let failed = 0, done = 0;
+  for (let i = 0; i < RUNS; i++) {
+    const R = rng(7600 + i), { g } = fresh(7600 + i), orig = cardSnap(g), log = g.call('logSheet_', 2026), logs = () => g.call('readLog_', 2026).length, l0 = logs();
+    const name = R.pick(['影音B', '雲端C', '新訂閱X']), exists = !!subOf(g, 2026, name);
+    // 第 k 次寫入時丟錯（跨兩年的儲存格、公式、紀錄都算一次）
+    let left = R.int(1, 16); const undo = [];
+    const boom = (o, fn) => { const f = o[fn]; undo.push(() => { delete o[fn]; }); o[fn] = function (...a) { if (--left === 0) { stop(); throw new Error('試算表暫時錯誤'); } return f.apply(this, a); }; };
+    const stop = () => undo.splice(0).forEach(u => u());
+    for (const y of [2026, 2027]) {
+      const sh = g.book(y).getSheetByName('卡費'), get = sh.getRange;
+      undo.push(() => { delete sh.getRange; });
+      sh.getRange = function (...a) { const r = get.apply(this, a); for (const fn of ['setValue', 'setValues', 'setFormula']) { const f = r[fn]; r[fn] = function (...b) { if (left > 0 && --left === 0) throw new Error('試算表暫時錯誤'); return f.apply(this, b); }; } return r; };
+    }
+    boom(log, 'appendRow');
+    g.nextRequest();
+    let err = null;
+    try { g.call('saveSub_', { y: 2026, action: exists ? R.pick(['set', 'stop']) : 'add', name, amount: R.int(1, 3000), from: 12, alsoNext: true }); } catch (e) { err = e; }
+    stop(); g.nextRequest();
+    if (!err) { done++; assert.equal(logs(), l0 + 1); g.call('undoSub_', {}); }
+    else { failed++; assert.match(err.message, /已還原成修改前的樣子｜原文：試算表暫時錯誤/); }
+    g.nextRequest();
+    assert.equal(cardSnap(g), orig, '兩年的卡費表都要回到原狀'); assert.equal(logs(), l0);
+  }
+  assert.ok(failed >= 200 && done >= 20, JSON.stringify({ failed, done }));
 });
 
 test('固定訂閱：已扣款的帳單月份（歷史紀錄）不能改；名稱重複、金額 0 也會擋下', () => {

@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.24-1000';
+const APP_VERSION = '2026.12.24-1100';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.24-1000';
+const NEED_BACKEND = '2026.12.24-1100';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -329,9 +329,13 @@ try { S.e.showInfo = localStorage.getItem('kakeiboInfo') === '1'; } catch (e) {}
 // ---------- 工具 ----------
 function call(method, args) {
   if (!CFG) return Promise.reject(new Error('尚未設定連線'));
+  return gasPost(CFG, method, args).then(function (d) { askBackendLater(method); return d; });
+}
+// 送一次請求到指定的後端（設定頁測試新連線時也用這個，錯誤說明才會一致）
+function gasPost(cfg, method, args) {
   // 錯誤標上來源 kind：offline＝網路沒通、transient＝Google 端暫時錯誤（5xx、回應不是資料）、http＝其他 HTTP 錯誤、backend＝後端回的錯誤（業務規則）
   const tag = function (e, kind) { e.kind = kind; return e; };
-  return fetch(CFG.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: CFG.k, method: method, args: args || {} }), redirect: 'follow' })
+  return fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: cfg.k, method: method, args: args || {} }), redirect: 'follow' })
     .then(function (r) { if (!r.ok) throw tag(new Error('連線失敗（' + r.status + '）'), r.status >= 500 ? 'transient' : 'http'); return r.text(); },
           function (e) { throw tag(new Error('連線失敗：' + (e && e.message ? e.message : e)), 'offline'); })
     .then(function (t) {
@@ -339,7 +343,6 @@ function call(method, args) {
       // 回應不是 JSON：通常是 Google 在執行程式前就擋下（正在部署新版本、需要重新授權等），附上原文方便判斷
       try { j = JSON.parse(t); } catch (e) { throw tag(new Error('後端回應的不是資料（可能正在部署新版本或需要重新授權），請稍後再試｜原文：' + String(t).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)), 'transient'); }
       if (!j.ok) throw tag(new Error(j.error || '發生錯誤'), 'backend');
-      askBackendLater(method);
       return j.data;
     });
 }
@@ -417,8 +420,8 @@ function openSettings(msg) {
     if (k === 'qdel' || k === 'fdel') {   // 刪掉一筆暫存（還沒寫進試算表，刪了就不會上傳）
       const list = k === 'qdel' ? S.queue : S.queueFailed, it = list[+b.dataset.i]; if (!it) return;
       if (!confirm('刪除這筆暫存？「' + queueLabel(it) + '」不會上傳到試算表。')) return;
-      list.splice(+b.dataset.i, 1); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
-      clearCaches(); S.dashStale = true; renderEntry(); draft(); return openSettings();
+      list.splice(+b.dataset.i, 1); applyLocal(it.args, -1); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
+      clearCaches(); S.dashStale = true; renderEntry(); if (S.dash && S.view === 'today') renderToday(); draft(); return openSettings();
     }
     if (k === 'fretry') {   // 失敗的那筆放回佇列最後面，馬上再上傳一次
       const it = S.queueFailed.splice(+b.dataset.i, 1)[0]; if (!it) return;
@@ -440,10 +443,9 @@ function openSettings(msg) {
       if (!okGasUrl(split.url)) return err1('網址要是 https://script.google.com/…/exec（避免把密碼送到別的網站）');
       if (!key) return err1('請輸入密碼（網址裡 ?k= 後面那一段）');
       b.disabled = true; b.textContent = '連線中…'; err1('');
-      fetch(split.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: key, method: 'form', args: {} }) })
-        .then(function (r) { return r.json(); })
-        .then(function (j) { if (!j.ok) throw new Error(j.error); localStorage.setItem('kakeiboCfg', JSON.stringify({ url: split.url, k: key })); location.reload(); })
-        .catch(function (er) { b.disabled = false; b.textContent = '連線並儲存'; err1('連線失敗：' + (er && er.message ? er.message : er) + '。請確認網址、密碼，以及已部署「新版本」。'); });
+      gasPost({ url: split.url, k: key }, 'form', {})
+        .then(function () { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: split.url, k: key })); location.reload(); })
+        .catch(function (er) { b.disabled = false; b.textContent = '連線並儲存'; err1('連線失敗：' + String(er && er.message ? er.message : er).replace(/^連線失敗：?/, '') + '。請確認網址、密碼，以及已部署「新版本」。'); });
     }
   };
 }
@@ -928,6 +930,19 @@ function clearOfflineShell() {
   const unreg = sw ? sw.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : Promise.resolve();
   return unreg.then(function () { return window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : null; }).catch(function () {});
 }
+// 剛記的一筆先加進畫面上的今日看板（sign = -1：離線暫存被復原或刪除時減回來）。
+// 記住加過哪幾筆：看板從後端重新讀過之後就不含這筆，不能再減一次。
+// 一卡通和刷卡算在一起：試算表月表的「刷卡實支」＝現金以外的全部（一卡通也算），這裡要一致。
+function applyLocal(a, sign) {
+  const D = S.dash, date = String((a && a.date) || ''), rid = a && a.rid;
+  if (!D || !rid || +date.slice(0, 4) !== D.y || +date.slice(5, 7) !== D.m) return;
+  const has = D.localRids || (D.localRids = {});
+  if (!!has[rid] === (sign > 0)) return;
+  has[rid] = sign > 0;
+  const v = (Math.round(+a.amount) || 0) * sign, isT = S.form && date === S.form.today, cash = a.pay === '現金';
+  D.cats.forEach(function (c) { if (c.name === a.cat) { c.total += v; if (cash) c.cash += v; else c.card += v; if (isT) { c.today = (c.today || 0) + v; c.todayLeft = (c.allowance || 0) - c.today; } } });
+  if (a.cat !== '國旅') { D.spent += v; D.left -= v; if (!cash) D.cardSpent += v; D.count += sign; if (isT) { D.todaySpent += v; D.todayLeft -= v; } }
+}
 function queueLabel(q) {
   const a = (q && q.args) || {}, amt = '$' + fmt(Math.round(+String(a.amount || 0).replace(/,/g, '')) || 0);
   if (q.method === 'payPrepaid') { const it = ((S.form && S.form.prepaidItems) || []).filter(function (x) { return x.key === a.key; })[0]; return (a.date ? md(a.date) + ' ' : '') + '預扣繳費 ' + (it ? it.name : a.key) + ' ' + amt; }
@@ -1020,16 +1035,6 @@ function submitEntry() {
   btn.disabled = true; btn.textContent = '記錄中…';
   const exprNote = hasOp(E.amt) ? '〔' + E.amt.replace(/−/g, '-') + '〕' : '';
   const args = { date: E.date, cat: E.cat, item: item, amount: amt, pay: E.pay, note: ((E.note || '') + (E.note && exprNote ? ' ' : '') + exprNote), rid: newRid() };
-  const cat0 = E.cat, pay0 = E.pay, date0 = E.date;
-  const applyLocal = function (sign) {   // sign = -1：離線暫存被復原時，把畫面上先加的數字減回來
-    const a = amt * (sign || 1);
-    if (!S.dash) return;
-    const sm = +date0.slice(0, 4) === S.dash.y && +date0.slice(5, 7) === S.dash.m;
-    if (!sm) return;
-    const isT = S.form && date0 === S.form.today;
-    S.dash.cats.forEach(function (c) { if (c.name === cat0) { c.total += a; if (pay0 === '現金') c.cash += a; else c.card += a; if (isT) { c.today = (c.today || 0) + a; c.todayLeft = (c.allowance || 0) - c.today; } } });
-    if (cat0 !== '國旅') { S.dash.spent += a; S.dash.left -= a; if (pay0 !== '現金') S.dash.cardSpent += a; S.dash.count += (sign || 1); if (isT) { S.dash.todaySpent += a; S.dash.todayLeft -= a; } }
-  };
   const undoSent = function (r) {   // 已寫入試算表：請後端刪掉剛寫的列（含一卡通自動加值）
     call('undoAdd', { y: r.y, m: r.m, rows: r.written, rid: newRid() }).then(function (u) {
       toast(u.message, 3000); if (S.dash && u.ecard !== undefined) S.dash.ecard = u.ecard; afterWrite();
@@ -1038,18 +1043,18 @@ function submitEntry() {
   const undoQueued = function () {   // 還在離線佇列：直接從佇列拿掉
     const n = S.queue.length; S.queue = S.queue.filter(function (q) { return !(q.args && q.args.rid === args.rid); });
     if (S.queue.length === n) return toast('這筆已經上傳了，請到紀錄頁刪除');
-    lsSet('kakeiboQueue', S.queue); applyLocal(-1); toast('已取消這筆暫存的記帳'); renderEntry();
+    lsSet('kakeiboQueue', S.queue); applyLocal(args, -1); toast('已取消這筆暫存的記帳'); renderEntry();
   };
   call('add', args).then(function (r) {
     toast(r.message + (r.warnFull ? '（本月已接近 500 筆上限）' : ''), 6000, r.written ? { label: '復原', fn: function () { undoSent(r); } } : null);
-    applyLocal(); if (S.dash) { if (r.left != null) S.dash.left = r.left; if (r.ecard !== undefined) S.dash.ecard = r.ecard; }
+    applyLocal(args, 1); if (S.dash) { if (r.left != null) S.dash.left = r.left; if (r.ecard !== undefined) S.dash.ecard = r.ecard; }
     S.form.last = { cat: E.cat, item: item, pay: E.pay, amount: amt };
     E.amt = ''; E.note = ''; E.custom = false; E.customText = '';
     renderEntry(); afterWrite();
   }).catch(function (e) {
     if (isNetErr(e)) {
       S.queue.push({ method: 'add', args: args, t: Date.now() }); lsSet('kakeiboQueue', S.queue);
-      applyLocal(); toast('目前離線，已暫存（共 ' + S.queue.length + ' 筆），連線後自動上傳', 6000, { label: '復原', fn: undoQueued });
+      applyLocal(args, 1); toast('目前離線，已暫存（共 ' + S.queue.length + ' 筆），連線後自動上傳', 6000, { label: '復原', fn: undoQueued });
       E.amt = ''; E.note = ''; E.custom = false; E.customText = '';
     } else err(e);
     renderEntry();

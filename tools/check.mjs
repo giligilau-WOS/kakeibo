@@ -79,7 +79,7 @@ syntax('index.html <script>×' + scripts.length, scripts.join('\n;\n'));
 }
 // 2f. sw.js（Service Worker）語法
 syntax('sw.js', readFileSync(join(root, 'sw.js'), 'utf8'));
-// 2d. *.gs、*.md 不能有疑似實際金額：千分位數字（12,345）、$金額、setValue(四位數以上)。
+// 2d. *.gs、*.md 不能有疑似實際金額：千分位數字（12,345）、$金額、setValue(三位數以上)、setValues([[三位數以上]])。
 //     事故：一次性修正函式、註解與 REVIEW.md 的事故說明寫了家裡的帳單、預算與調用金額，推上公開的 main。
 //     白名單只放公開數字（補助規定、稅法上限、介面範例）；要寫例子請用文字描述或明顯虛構的寫法。
 {
@@ -89,7 +89,7 @@ syntax('sw.js', readFileSync(join(root, 'sw.js'), 'utf8'));
   for (const f of files) {
     readFileSync(join(root, f), 'utf8').split('\n').forEach((line, i) => {
       // 陣列最後一個元素是四位數以上（例：["選單", "H12", 金額]），排除 20xx 年份
-      const hits = (line.match(/(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|(?<![A-Za-z$])\$ ?\d{3,}|setValue\(\s*\d{4,}|,\s*-?\d{4,}\s*\]/g) || [])
+      const hits = (line.match(/(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])|(?<![A-Za-z$])\$ ?\d{3,}|setValues?\(\s*(?:\[\s*)*-?\d{3,}|,\s*-?\d{4,}\s*\]/g) || [])
         .filter(h => !PUBLIC.has(h.replace(/^\$ ?/, '')) && !/^,\s*20\d\d\s*\]$/.test(h));
       if (hits.length) bad.push(f + ':' + (i + 1) + ' ' + hits.join(' '));
     });
@@ -138,6 +138,7 @@ const verOf = (text, name) => { const m = String(text).match(new RegExp(name + "
 const GS = gsFiles[0], gsText = gsFiles.length ? readFileSync(join(root, GS), 'utf8') : '';
 const backendV = verOf(gsText, 'BACKEND_VERSION'), appV = verOf(html, 'APP_VERSION'), needV = verOf(html, 'NEED_BACKEND');
 if (!backendV || !appV || !needV) { failed++; console.log('✘ 版本號：找不到 BACKEND_VERSION／APP_VERSION／NEED_BACKEND'); }
+else if ([backendV, appV, needV].some(v => !/^\d{4}\.\d{2}\.\d{2}-\d{4}$/.test(v))) { failed++; console.log(`✘ 版本號格式要是 YYYY.MM.DD-HHMM（版本是用文字比大小，格式不同會比錯）：後端 ${backendV}、前端 ${appV}、需要後端 ${needV}`); }
 else if (needV > backendV) { failed++; console.log(`✘ 版本號：前端需要後端 ${needV}，但 ${GS} 只有 ${backendV}（App 會一直提醒後端太舊）`); }
 else {
   let base = null;

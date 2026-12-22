@@ -426,14 +426,16 @@ try {
     assert.deepEqual(v.slice(0, 11), Array(11).fill(630), '11 月以前（已扣款）不能動');
     assert.equal(v[11], 680);
     assert.deepEqual(Array.from(subRow(2027, '影音B').values), Array(12).fill(630), '沒勾明年就不動 2027');
-    await page.click('#v-subs [data-act="sb-next"]');
-    await page.waitForFunction(() => /12 月 6 日帳單/.test(document.getElementById('v-subs').innerText) && /\$680/.test(document.getElementById('v-subs').innerText));
-    await page.click('#v-subs [data-act="sb-next"]');
-    await page.waitForFunction(() => /2027年1月/.test(document.getElementById('v-subs').innerText) && /購物 分期/.test(document.getElementById('v-subs').innerText));
+    // 儲存後畫面直接切到修改起始的 12 月帳單（不用再按下個月）；用資料年月判斷，不看還沒換掉的舊畫面
+    const rowB = () => page.locator('#v-subs [data-sb="edit"][data-n="影音B"] .amt-k').innerText();
+    const onMonth = (y, m) => page.waitForFunction(([y, m]) => S.subs && S.subs.y === y && S.subs.m === m && !document.getElementById('v-subs').classList.contains('dim'), [y, m]);
+    await onMonth(2026, 12);
+    assert.match(await page.locator('#v-subs').innerText(), /12 月 6 日帳單/); assert.equal(await rowB(), '$680');
+    await page.click('#v-subs [data-act="sb-next"]'); await onMonth(2027, 1);
+    assert.match(await page.locator('#v-subs').innerText(), /2027年1月[\s\S]*購物 分期/); assert.equal(await rowB(), '$630', '明年沒有套用，維持原價');
     await shot('15-明年訂閱');
     // 還原，避免影響後面的步驟
-    await page.click('#v-subs [data-act="sb-prev"]');
-    await page.waitForFunction(() => /\$680/.test(document.getElementById('v-subs').innerText));
+    await page.click('#v-subs [data-act="sb-prev"]'); await onMonth(2026, 12); assert.equal(await rowB(), '$680');
     await page.click('#v-subs [data-sb="undo"]');
     await toastHas(/已復原：影音B/);
   });
@@ -1091,6 +1093,13 @@ try {
     assert.equal(await p2.inputValue('#cfgUrl'), GAS_URL, '失敗後保留剛輸入的網址');
     assert.equal(await p2.inputValue('#cfgKey'), 'secret123');
     assert.equal(await p2.evaluate(() => JSON.parse(localStorage.getItem('kakeiboCfg')).k), 'test-token', '失敗時不改原本的設定');
+    // 後端回的是網頁（部署切換中、要重新授權）：寫出原因與原文，不是 JSON 解析錯誤
+    htmlOnce = 'form'; htmlLeft = 1;
+    await p2.click('#modalBox [data-cfg="save"]');
+    await p2.waitForFunction(() => /回應的不是資料/.test(document.getElementById('cfgErr').textContent));
+    const cfgMsg = await p2.locator('#cfgErr').innerText();
+    assert.match(cfgMsg, /原文：/); assert.doesNotMatch(cfgMsg, /JSON|Unexpected/);
+    assert.equal(await p2.evaluate(() => JSON.parse(localStorage.getItem('kakeiboCfg')).k), 'test-token');
     await p2.click('#modalBox [data-cfg="noedit"]');
     assert.match(await p2.locator('#modalBox').innerText(), /已連線 ✓/);
     await c2.close();
@@ -1335,6 +1344,32 @@ try {
     assert.equal(await page.evaluate(() => S.queue.length), 0);
     assert.equal(calls.filter(c => c.method === 'add' && !c.offline).length, nAdd, '不能上傳');
     assert.equal(ledger(), before);
+  });
+
+  await step('離線暫存在設定頁刪除：今日看板的數字退回原本；看板已從後端重讀過就不再多減', async () => {
+    const nums = () => page.evaluate(() => { const d = S.dash, c = d.cats.find(x => x.name === '食物'); return JSON.stringify([d.spent, d.left, d.cardSpent, d.count, d.todaySpent, d.todayLeft, c.total, c.cash, c.card, c.today || 0]); });
+    const queueOne = async pay => {
+      offline = true;
+      await page.evaluate(p => { S.e.cat = '食物'; S.e.pay = p; S.e.custom = false; S.e.date = S.form.today; renderEntry(); }, pay);
+      for (const k of ['4', '4']) await page.click('#v-entry .keys [data-v="' + k + '"]');
+      await page.click('#v-entry .submit'); await page.waitForFunction(() => S.queue.length === 1);   // 不看提示文字：上一筆的提示可能還在
+    };
+    const del = async () => {
+      await page.evaluate(() => openSettings()); await page.click('#modalBox [data-cfg="qdel"]');
+      await page.waitForFunction(() => S.queue.length === 0); await page.evaluate(() => closeModal());
+    };
+    await page.click('nav [data-view="entry"]');
+    await page.evaluate(() => call('dashboard', {}).then(d => { S.dash = d; S.dashStale = false; }));
+    const n0 = await nums();
+    try {
+      for (const pay of ['現金', '信用卡', '一卡通']) {
+        await queueOne(pay); assert.notEqual(await nums(), n0, '離線時先加在畫面上');
+        await del(); assert.equal(await nums(), n0, pay + '：刪除暫存後看板退回原本');
+      }
+      await queueOne('現金'); offline = false;
+      await page.evaluate(() => call('dashboard', {}).then(d => { S.dash = d; }));   // 看板重讀過：不含這筆暫存
+      await del(); assert.equal(await nums(), n0, '重讀過的看板不能再減一次');
+    } finally { offline = false; }
   });
 
   await step('生活備用與緊急備用金（2027/3）：建立、支付／動用、刪除還原、取消，試算表回到原樣', async () => {
@@ -1654,6 +1689,11 @@ try {
       await c2.setOffline(true);
       await p2.reload(); await p2.locator('#v-entry .keys').waitFor();          // 沒網路也載得進 App 畫面
       assert.equal(await p2.evaluate(() => navigator.onLine), false);
+      // 沒快取到的 car.html：顯示離線說明，不能拿記帳頁充數
+      await p2.evaluate(() => caches.keys().then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.delete(new URL('./car.html', location.href).pathname))))));
+      await p2.goto(BASE + '/car.html');
+      assert.match(await p2.locator('body').innerText(), /目前離線/); assert.equal(await p2.locator('#v-entry').count(), 0);
+      await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .keys').waitFor();
       await c2.setOffline(false);
       await p2.evaluate(() => clearOfflineShell());
       assert.equal(await p2.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length)), 0, '清除暫存後沒有 Service Worker');

@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.24-1000';
+const BACKEND_VERSION = '2026.12.24-1100';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -56,7 +56,7 @@ const PROFILE = {
     pool: { sheet: '永豐銀行準備金定期定額', row: 64, firstCol: 2 },
     check: { sheet: '總表', row: 50, firstCol: 3 },
     // label：用 A 欄標題找列（在上方插入訂閱列也不會讀錯）；找不到才用 row
-    cardDue: { type: 'sheet', sheet: '卡費', label: '★ 本月6日聯邦卡應繳帳單總額', row: 15, firstCol: 2 },
+    cardDue: { type: 'sheet', sheet: '卡費', label: '★ 本月6日聯邦卡應繳帳單總額', row: 16, firstCol: 2 },
     monthly: {
       type: 'new', firstCol: 6, totalRow: 14, changeRow: 15, incomeRow: 21, expenseRow: 33, netRow: 39,
       accounts: [
@@ -615,8 +615,10 @@ function updateEntry_(a) {
   const pay = payFull_(a.pay, a.cat);
   travelPayCheck_(d.y, a.cat, pay);
   if (pay === ECARD_PAY || a.cat === ECARD_TOPUP_CAT) ensureSchema2_(d.y);
+  const seen0 = ecardRowKey_(sh, d.y, d.m, row);
   sh.getRange(row, 11, 1, 4).setValues([[a.date, catFull_(a.cat), a.item, Math.round(num_(a.amount))]]);
   sh.getRange(row, 16, 1, 2).setValues([[pay, a.note || '']]);
+  ecardSeenSwap_(seen0, ecardRowKey_(sh, d.y, d.m, row));
   bumpVer_();
   return { ok: true, message: '已更新' };
 }
@@ -631,6 +633,7 @@ function moveToCard_(a) {
   if (!(nAmt >= 0)) throw new Error('移出後的金額不正確');
   const cN = sh.getRange(row, 14), cQ = sh.getRange(row, 17);
   const prevNf = cN.getFormula() || '', prevN = prevNf ? '' : cN.getValue(), prevQ = cQ.getValue();
+  const seen0 = ecardRowKey_(sh, +a.y, +a.m, row);
   const lock = scriptLock_(10000);
   try {
     cN.setValue(nAmt); cQ.setValue(String(a.note || ''));
@@ -641,6 +644,7 @@ function moveToCard_(a) {
       cQ.setValue(prevQ); SpreadsheetApp.flush(); bumpVer_();
       throw new Error('改記刷卡沒有成功，原本那筆已經還原，沒有任何改變｜原文：' + (e && e.message ? e.message : e));
     }
+    ecardSeenSwap_(seen0, ecardRowKey_(sh, +a.y, +a.m, row));
     bumpVer_();
     return { ok: true, row: res.row, message: '已從原本那筆移出 $' + fmt_(Math.round(num_(add.amount))) + '，改記成刷卡' };
   } finally { lock.releaseLock(); }
@@ -2002,14 +2006,31 @@ function 升級試算表_一卡通與信封() {
 
 // ===== 20. 一卡通（當成錢包）=====
 function ecardState_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ECARD') || 'null'); }
+// 校正餘額當天「已經算在校正值裡」的紀錄（ECARD.seen）：列號＋內容。
+// 只記列號會出錯：刪掉其中一筆後，同一天新記的一筆會撿走那個空列，被當成已計入而漏扣。
+// 舊格式只有「年-月:列」（沒有 |），仍照列號比對，下次校正後就換成新格式。
+function ecardSeenKey_(y, m, r) { return y + '-' + m + ':' + r.row + '|' + [r.cat, r.item, r.amount, r.pay].join('|'); }
+function ecardRowKey_(sh, y, m, row) {
+  const v = sh.getRange(row, 11, 1, 6).getValues()[0];
+  return ecardSeenKey_(y, m, { row: row, cat: catShort_(String(v[1] || '')), item: String(v[2] || ''), amount: num_(v[3]), pay: payShort_(String(v[5] || '')) });
+}
+// 在 App 修改已計入的那筆（改金額、項目等）：換成新內容，仍然算已計入（校正值以使用者看到的卡片餘額為準）
+function ecardSeenSwap_(from, to) {
+  if (from === to) return;
+  const st = ecardState_(), i = st && st.seen ? st.seen.indexOf(from) : -1;
+  if (i < 0) return;
+  st.seen[i] = to;
+  PropertiesService.getScriptProperties().setProperty('ECARD', JSON.stringify(st));
+}
 function ecardBalance_() {
   const st = ecardState_(); if (!st) return null;
   let bal = num_(st.bal);
+  const seen = {}; (st.seen || []).forEach(function (k) { seen[k] = true; });
   const t = parseDate_(todayStr_()); let ym = { y: +st.date.slice(0, 4), m: +st.date.slice(5, 7) }, guard = 0;
   while ((ym.y < t.y || (ym.y === t.y && ym.m <= t.m)) && guard++ < 36) {
     const cur = ym;
     (safe_(function () { return ss_(cur.y) ? readLedger_(cur.y, cur.m) : []; }) || []).forEach(function (r) {
-      if (r.date < st.date || (r.date === st.date && (st.seen || []).indexOf(cur.y + '-' + cur.m + ':' + r.row) >= 0)) return;
+      if (r.date < st.date || (r.date === st.date && (seen[ecardSeenKey_(cur.y, cur.m, r)] || seen[cur.y + '-' + cur.m + ':' + r.row]))) return;
       if (r.cat === ECARD_TOPUP_CAT) bal += r.amount;
       else if (r.pay === ECARD_PAY) bal -= r.amount;
     });
@@ -2019,7 +2040,7 @@ function ecardBalance_() {
 }
 function setEcard_(a) {
   const td = todayStr_(), t = parseDate_(td);
-  const seen = (safe_(function () { return readLedger_(t.y, t.m); }) || []).filter(function (r) { return r.date === td && (r.pay === ECARD_PAY || r.cat === ECARD_TOPUP_CAT); }).map(function (r) { return t.y + '-' + t.m + ':' + r.row; });
+  const seen = (safe_(function () { return readLedger_(t.y, t.m); }) || []).filter(function (r) { return r.date === td && (r.pay === ECARD_PAY || r.cat === ECARD_TOPUP_CAT); }).map(function (r) { return ecardSeenKey_(t.y, t.m, r); });
   PropertiesService.getScriptProperties().setProperty('ECARD', JSON.stringify({ bal: Math.round(num_(a.balance)), date: td, seen: seen }));
   bumpVer_();
   return { ok: true, balance: ecardBalance_(), message: '一卡通餘額已校正為 $' + fmt_(a.balance) };
@@ -2919,26 +2940,38 @@ function subChanges_(y, m) {
     return null;
   }).filter(Boolean);
 }
-// 對某一年套用變更，回傳可還原的資料
-function applySub_(y, action, name, amount, from) {
+// 對某一年套用變更，可還原的資料記在 parts。每次寫入前先記，寫到一半出錯時 rollbackSubs_ 才還原得了
+function applySub_(y, action, name, amount, from, parts, undo) {
   const b = subBlock_(y), rows = readSubs_(y), hit = rows.filter(function (r) { return r.name === name; })[0];
   const part = { y: y, sheet: b.spec.sheet, name: name, added: false, cells: [] };
   if (action === 'add' && !hit) {
     b.sh.insertRowBefore(b.last);                 // 插在訂閱區最後一列之前：一定在小計 SUM 的範圍內
+    part.added = true; parts.push(part); undo.push({ part: part, sh: b.sh, row: b.last });
     const r = b.last, vals = [b.spec.tree ? '   ├─ ' + name : name];
     for (let mo = 1; mo <= 12; mo++) vals.push(mo >= from ? amount : (b.spec.tree ? 0 : ''));
     b.sh.getRange(r, 1, 1, 13).setValues([vals]);
     b.sh.getRange(r, 14).setFormula('=SUM(B' + r + ':M' + r + ')');   // 和其他訂閱列一樣的全年總計
-    part.added = true;
-    return part;
+    return true;
   }
-  if (!hit) { if (action === 'stop') return null; throw new Error('找不到訂閱「' + name + '」'); }
+  if (!hit) { if (action === 'stop') return false; throw new Error('找不到訂閱「' + name + '」'); }
+  parts.push(part); undo.push({ part: part, sh: b.sh, row: hit.row });
   for (let mo = from; mo <= 12; mo++) {
     const rg = b.sh.getRange(hit.row, b.spec.firstCol + mo - 1);
     part.cells.push({ col: b.spec.firstCol + mo - 1, prev: cellState_(rg) });
     rg.setValue(action === 'stop' ? (b.spec.tree ? 0 : '') : amount);
   }
-  return part;
+  return true;
+}
+// 儲存訂閱中途出錯：照相反順序把這次寫過的格子還原（新增的列刪掉）。回傳還原不了的年度
+function rollbackSubs_(undo) {
+  const bad = [];
+  undo.slice().reverse().forEach(function (u) {
+    try {
+      if (u.part.added) u.sh.deleteRow(u.row);
+      else u.part.cells.forEach(function (c) { restoreCell_(u.sh, u.row, c.col, c.prev); });
+    } catch (e) { bad.push(u.part.y + ' 年（' + (e && e.message ? e.message : e) + '）'); }
+  });
+  return bad;
 }
 function saveSub_(a) {
   const y = +a.y, action = String(a.action || ''), name = subName_(a.name), from = +a.from;
@@ -2951,17 +2984,24 @@ function saveSub_(a) {
   if (action === 'add' && readSubs_(y).some(function (r) { return r.name === name; })) throw new Error('已經有「' + name + '」，請改用修改金額');
   const lock = scriptLock_(10000);
   try {
-    const parts = [applySub_(y, action, name, amount, from)];
+    const parts = [], undo = [];
     let nextNote = '';
-    if (a.alsoNext && SUBS[y + 1] && ss_(y + 1)) {
-      const exists = readSubs_(y + 1).some(function (r) { return r.name === name; });
-      const p2 = applySub_(y + 1, action === 'stop' ? 'stop' : (exists ? 'set' : 'add'), name, amount, 1);
-      if (p2) { parts.push(p2); nextNote = '含 ' + (y + 1) + ' 年整年'; }
+    try {
+      applySub_(y, action, name, amount, from, parts, undo);
+      if (a.alsoNext && SUBS[y + 1] && ss_(y + 1)) {
+        const exists = readSubs_(y + 1).some(function (r) { return r.name === name; });
+        if (applySub_(y + 1, action === 'stop' ? 'stop' : (exists ? 'set' : 'add'), name, amount, 1, parts, undo)) nextNote = '含 ' + (y + 1) + ' 年整年';
+      }
+      SpreadsheetApp.flush();
+      const props = PropertiesService.getScriptProperties(), seq = num_(props.getProperty('SUB_SEQ')) + 1;
+      props.setProperty('SUB_SEQ', String(seq));
+      appendLog_(y, { type: '訂閱', date: todayStr_(), m: from, name: name, amount: amount, acct: CONFIG.cardLabel, target: action, note: nextNote,
+                      data: JSON.stringify({ seq: seq, parts: parts }) });
+    } catch (e) {   // 今年寫好、明年失敗（或紀錄寫不進去）：兩年都還原，不留下一半、也復原不了的變更
+      const bad = rollbackSubs_(undo), why = '｜原文：' + (e && e.message ? e.message : e);
+      SpreadsheetApp.flush(); bumpVer_();
+      throw new Error(bad.length ? '訂閱沒有存成功，而且「卡費」表有部分沒能還原，請檢查「' + name + '」那一列：' + bad.join('、') + why : '訂閱沒有存成功，「卡費」表已還原成修改前的樣子' + why);
     }
-    const props = PropertiesService.getScriptProperties(), seq = num_(props.getProperty('SUB_SEQ')) + 1;
-    props.setProperty('SUB_SEQ', String(seq));
-    appendLog_(y, { type: '訂閱', date: todayStr_(), m: from, name: name, amount: amount, acct: CONFIG.cardLabel, target: action, note: nextNote,
-                    data: JSON.stringify({ seq: seq, parts: parts.filter(Boolean) }) });
     SpreadsheetApp.flush(); bumpVer_();
   } finally { lock.releaseLock(); }
   const r = getSubs_(y, from);
