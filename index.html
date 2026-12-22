@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.24-1100';
+const APP_VERSION = '2026.12.24-1200';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.24-1100';
+const NEED_BACKEND = '2026.12.24-1200';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -420,7 +420,7 @@ function openSettings(msg) {
     if (k === 'qdel' || k === 'fdel') {   // 刪掉一筆暫存（還沒寫進試算表，刪了就不會上傳）
       const list = k === 'qdel' ? S.queue : S.queueFailed, it = list[+b.dataset.i]; if (!it) return;
       if (!confirm('刪除這筆暫存？「' + queueLabel(it) + '」不會上傳到試算表。')) return;
-      list.splice(+b.dataset.i, 1); applyLocal(it.args, -1); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
+      list.splice(+b.dataset.i, 1); if (it.method === 'add') applyLocal(it.args, -1); lsSet('kakeiboQueue', S.queue); lsSet('kakeiboQueueFailed', S.queueFailed);
       clearCaches(); S.dashStale = true; renderEntry(); if (S.dash && S.view === 'today') renderToday(); draft(); return openSettings();
     }
     if (k === 'fretry') {   // 失敗的那筆放回佇列最後面，馬上再上傳一次

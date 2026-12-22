@@ -224,6 +224,27 @@ test('一卡通：校正當天刪掉一筆再記新的（撿到同一列）照�
   assert.ok(reused >= 300, '撿到同一列的情況測到太少：' + reused);
 });
 
+test('一卡通：校正後把已計入的那筆改到較晚的日期或別的月份，餘額不重複扣；改完仍可再改', () => {
+  let cross = 0, same = 0;
+  for (let i = 0; i < RUNS; i++) {
+    const R = rng(1900 + i), { g } = fresh(1900 + i);
+    const a = g.call('addEntry_', { date: '2026-11-18', cat: '食物', item: '捷運', amount: R.int(1, 300), pay: '一卡通', noTopup: true }); g.nextRequest();
+    const bal = R.pick([0, 500, R.int(0, 3000)]);
+    g.call('setEcard_', { balance: bal }); g.nextRequest();
+    g.setNow('2026-12-05T10:00:00+08:00');
+    let at = { m: 11, row: a.row };
+    for (let k = 0; k < 2; k++) {
+      const m = R.pick([11, 12]), date = '2026-' + m + '-' + pad(m === 11 ? R.int(18, 30) : R.int(1, 5));
+      const r = g.call('updateEntry_', { y: 2026, m: at.m, row: at.row, date, cat: '食物', item: '改' + k, amount: R.int(1, 900), pay: '一卡通', note: '' }); g.nextRequest();
+      if (m !== at.m) { cross++; assert.equal(r.ecard, bal, '回傳給畫面的餘額也要對'); at = { m, row: r.row }; } else same++;
+      assert.equal(g.call('ecardBalance_'), bal, '改到 ' + date);
+    }
+    const amt = R.int(1, 900); g.call('addEntry_', { date: '2026-12-05', cat: '食物', item: '捷運', amount: amt, pay: '一卡通', noTopup: true }); g.nextRequest();
+    assert.equal(g.call('ecardBalance_'), bal - amt, '新的一筆照常扣');
+  }
+  assert.ok(cross >= 100 && same >= 100, JSON.stringify({ cross, same }));
+});
+
 test('一卡通：自動加值記成「一卡通儲值＋信用卡」，不歸到任何日常分類', () => {
   for (let i = 0; i < RUNS; i++) {
     const R = rng(900 + i), { g, wb } = fresh(900 + i);
@@ -740,6 +761,23 @@ test('固定訂閱：含明年一起改，寫到一半任何一步出錯，兩�
     assert.equal(cardSnap(g), orig, '兩年的卡費表都要回到原狀'); assert.equal(logs(), l0);
   }
   assert.ok(failed >= 200 && done >= 20, JSON.stringify({ failed, done }));
+});
+
+test('固定訂閱：還原時有一格失敗，其他格照樣還原；flush 也失敗時仍看得到原本的錯誤', () => {
+  const { g } = fresh(77), row = subOf(g, 2027, '影音B').row, sh = g.book(2027).getSheetByName('卡費'), first = g.get('SUBS')[2027].firstCol;
+  const orig = Array.from(subOf(g, 2027, '影音B').values), get = sh.getRange; let writes = 0;
+  sh.getRange = function (...a) {   // 第 6 月寫入失敗；還原時 2 月那格也失敗
+    const r = get.apply(this, a), set = r.setValue;
+    r.setValue = function (v) { if (a[0] === row) { writes++; if (writes === 6 || (writes > 6 && a[1] === first + 1)) throw new Error('壞格'); } return set.call(this, v); };
+    return r;
+  };
+  g.ctx.SpreadsheetApp.flush = () => { throw new Error('flush 壞了'); };
+  g.nextRequest();
+  assert.throws(() => g.call('saveSub_', { y: 2027, action: 'set', name: '影音B', amount: 999, from: 1 }), e => /部分沒能還原.*2027 年 1 格（壞格）.*flush 壞了.*原文：壞格/.test(e.message));
+  delete sh.getRange; g.nextRequest();
+  const now = Array.from(subOf(g, 2027, '影音B').values);
+  assert.equal(now[1], 999, '這一格還原失敗'); now[1] = orig[1];
+  assert.deepEqual(now, orig, '其他格都要還原');
 });
 
 test('固定訂閱：已扣款的帳單月份（歷史紀錄）不能改；名稱重複、金額 0 也會擋下', () => {

@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.24-1100';
+const BACKEND_VERSION = '2026.12.24-1200';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -608,8 +608,11 @@ function updateEntry_(a) {
   checkLedgerRow_(sh, row, a.was);
   const d = parseDate_(a.date);
   if (d.y !== +a.y || d.m !== +a.m) {           // 換到別的月份：先新增到新月份，成功了才清掉原本那一列（新增失敗時原紀錄不動）
+    const seenOld = ecardRowKey_(sh, +a.y, +a.m, row);
     const res = addEntry_(Object.assign({}, a, { noTopup: true }));   // 只是搬月份，不再自動加值
     clearLedgerRow_(sh, row); bumpVer_();
+    ecardSeenSwap_(seenOld, ecardRowKey_(monthSheet_(d.y, d.m), d.y, d.m, res.row));
+    if (res.ecard !== undefined) res.ecard = safe_(function () { return ecardBalance_(); });   // addEntry_ 算的時候還沒換，會多扣這筆
     return res;
   }
   const pay = payFull_(a.pay, a.cat);
@@ -2006,15 +2009,15 @@ function 升級試算表_一卡通與信封() {
 
 // ===== 20. 一卡通（當成錢包）=====
 function ecardState_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ECARD') || 'null'); }
-// 校正餘額當天「已經算在校正值裡」的紀錄（ECARD.seen）：列號＋內容。
+// 校正餘額當天「已經算在校正值裡」的紀錄（ECARD.seen）：列號＋日期＋內容。
 // 只記列號會出錯：刪掉其中一筆後，同一天新記的一筆會撿走那個空列，被當成已計入而漏扣。
 // 舊格式只有「年-月:列」（沒有 |），仍照列號比對，下次校正後就換成新格式。
-function ecardSeenKey_(y, m, r) { return y + '-' + m + ':' + r.row + '|' + [r.cat, r.item, r.amount, r.pay].join('|'); }
+function ecardSeenKey_(y, m, r) { return y + '-' + m + ':' + r.row + '|' + [r.date, r.cat, r.item, r.amount, r.pay].join('|'); }
 function ecardRowKey_(sh, y, m, row) {
   const v = sh.getRange(row, 11, 1, 6).getValues()[0];
-  return ecardSeenKey_(y, m, { row: row, cat: catShort_(String(v[1] || '')), item: String(v[2] || ''), amount: num_(v[3]), pay: payShort_(String(v[5] || '')) });
+  return ecardSeenKey_(y, m, { row: row, date: dateText_(v[0]), cat: catShort_(String(v[1] || '')), item: String(v[2] || ''), amount: num_(v[3]), pay: payShort_(String(v[5] || '')) });
 }
-// 在 App 修改已計入的那筆（改金額、項目等）：換成新內容，仍然算已計入（校正值以使用者看到的卡片餘額為準）
+// 在 App 修改已計入的那筆（改金額、項目、日期，含搬到別的月份）：換成新內容，仍然算已計入（校正值以使用者看到的卡片餘額為準）
 function ecardSeenSwap_(from, to) {
   if (from === to) return;
   const st = ecardState_(), i = st && st.seen ? st.seen.indexOf(from) : -1;
@@ -2030,7 +2033,7 @@ function ecardBalance_() {
   while ((ym.y < t.y || (ym.y === t.y && ym.m <= t.m)) && guard++ < 36) {
     const cur = ym;
     (safe_(function () { return ss_(cur.y) ? readLedger_(cur.y, cur.m) : []; }) || []).forEach(function (r) {
-      if (r.date < st.date || (r.date === st.date && (seen[ecardSeenKey_(cur.y, cur.m, r)] || seen[cur.y + '-' + cur.m + ':' + r.row]))) return;
+      if (r.date < st.date || seen[ecardSeenKey_(cur.y, cur.m, r)] || (r.date === st.date && seen[cur.y + '-' + cur.m + ':' + r.row])) return;
       if (r.cat === ECARD_TOPUP_CAT) bal += r.amount;
       else if (r.pay === ECARD_PAY) bal -= r.amount;
     });
@@ -2962,14 +2965,16 @@ function applySub_(y, action, name, amount, from, parts, undo) {
   }
   return true;
 }
-// 儲存訂閱中途出錯：照相反順序把這次寫過的格子還原（新增的列刪掉）。回傳還原不了的年度
+// 儲存訂閱中途出錯：照相反順序把這次寫過的格子還原（新增的列刪掉）。
+// 逐格還原：其中一格失敗也繼續還原其他格。回傳還原不了的年度
 function rollbackSubs_(undo) {
   const bad = [];
   undo.slice().reverse().forEach(function (u) {
-    try {
-      if (u.part.added) u.sh.deleteRow(u.row);
-      else u.part.cells.forEach(function (c) { restoreCell_(u.sh, u.row, c.col, c.prev); });
-    } catch (e) { bad.push(u.part.y + ' 年（' + (e && e.message ? e.message : e) + '）'); }
+    let why = '', n = 0;
+    const tryDo = function (fn) { try { fn(); } catch (e) { n++; why = why || String(e && e.message ? e.message : e); } };
+    if (u.part.added) tryDo(function () { u.sh.deleteRow(u.row); });
+    else u.part.cells.forEach(function (c) { tryDo(function () { restoreCell_(u.sh, u.row, c.col, c.prev); }); });
+    if (n) bad.push(u.part.y + ' 年' + (u.part.added ? '新增的列' : ' ' + n + ' 格') + '（' + why + '）');
   });
   return bad;
 }
@@ -2999,7 +3004,8 @@ function saveSub_(a) {
                       data: JSON.stringify({ seq: seq, parts: parts }) });
     } catch (e) {   // 今年寫好、明年失敗（或紀錄寫不進去）：兩年都還原，不留下一半、也復原不了的變更
       const bad = rollbackSubs_(undo), why = '｜原文：' + (e && e.message ? e.message : e);
-      SpreadsheetApp.flush(); bumpVer_();
+      try { SpreadsheetApp.flush(); } catch (e2) { bad.push('還原後無法確認已寫入（' + (e2 && e2.message ? e2.message : e2) + '）'); }   // 不能蓋掉原本的錯誤
+      safe_(function () { bumpVer_(); });
       throw new Error(bad.length ? '訂閱沒有存成功，而且「卡費」表有部分沒能還原，請檢查「' + name + '」那一列：' + bad.join('、') + why : '訂閱沒有存成功，「卡費」表已還原成修改前的樣子' + why);
     }
     SpreadsheetApp.flush(); bumpVer_();
