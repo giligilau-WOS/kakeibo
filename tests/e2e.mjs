@@ -21,7 +21,7 @@ const OUT = process.env.E2E_OUT || join(root, 'tests', 'screenshots');
 mkdirSync(OUT, { recursive: true });
 const PORT = 8000 + Math.floor(Math.random() * 900);
 const BASE = 'http://127.0.0.1:' + PORT;
-const GAS_URL = 'https://fake-gas.invalid/exec';
+const GAS_URL = 'https://script.google.com/macros/s/E2E-FAKE/exec';   // 假路徑：所有請求都在瀏覽器裡被攔下交給假後端，不會真的連出去（設定頁只接受 script.google.com）
 
 const g = loadGas({ props: { TOKEN: 'test-token' } });
 buildWorkbook2026(g);
@@ -687,6 +687,7 @@ try {
     const incRow = await page.locator('#v-records .li', { hasText: '測試代墊款' }).locator('[data-act="logdel"]');
     await incRow.click();
     await toastHas(/已刪除紀錄/);
+    { const a = lastCall('deleteLog').args; assert.equal(a.type, '收入'); assert.equal(a.amount, 321, '刪除時帶這筆的金額，後端才能核對不刪錯'); assert.ok(a.rid, '帶請求編號'); }
     g.nextRequest(); assert.equal(inc.cell(9, 12).f, fInc.replace(/\+321$/, ''), '刪除收入後收入表還原');
     await page.waitForFunction(() => !/測試代墊款/.test(document.getElementById('v-records').innerText));
     await page.locator('#v-records .li', { hasText: '食物 → 娛樂' }).locator('[data-act="logdel"]').click();
@@ -1074,6 +1075,32 @@ try {
     await p3.goto(BASE + '/index.html'); await p3.locator('#cfgUrl').waitFor();
     assert.equal(await p3.locator('#modalBox [data-cfg="close"]').count(), 0, '沒設定連線時不能關');
     await c3.close();
+  });
+
+  await step('安全：設定頁只接受 script.google.com 的網址（密碼不會送到別的網站）；對帳的退款店名不會被當成 HTML 執行', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 402, height: 874 } });
+    await c2.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p2 = await c2.newPage(); await p2.route('**/*', handler);
+    try {
+      await p2.goto(BASE + '/index.html'); await p2.locator('#v-entry .submit').waitFor();
+      await p2.evaluate(() => openSettings()); await p2.click('#modalBox [data-cfg="edit"]');
+      const ext0 = external.length;
+      for (const bad of ['https://evil.example.com/macros/s/x/exec?k=zzz', 'http://script.google.com/macros/s/x/exec?k=zzz', 'https://script.google.com.evil.example/macros/s/x/exec?k=zzz']) {
+        await p2.fill('#cfgUrl', bad); await p2.dispatchEvent('#cfgUrl', 'input');
+        await p2.click('#modalBox [data-cfg="save"]');
+        await p2.waitForFunction(() => /script\.google\.com/.test(document.getElementById('cfgErr').textContent));
+      }
+      assert.equal(external.length, ext0, '被擋下的網址一個請求都不能送出');
+      assert.equal(await p2.evaluate(() => JSON.parse(localStorage.getItem('kakeiboCfg')).k), 'test-token', '設定不變');
+      await p2.click('#modalBox [data-cfg="noedit"]'); await p2.evaluate(() => closeModal());
+      // 對帳結果：退款店名含 HTML
+      await p2.evaluate(() => { openModal('<div id="matchRes"></div>'); renderMatch({ matched: [], lines: 1, billTotal: -50, billOnly: [], appOnly: [], parsed: [], cancelled: [],
+        refunds: [{ desc: '<img src=x onerror="window.__xss=1">退款', amount: -50 }] }); });
+      await p2.waitForTimeout(200);
+      assert.equal(await p2.evaluate(() => window.__xss), undefined, '店名裡的 HTML 不能被執行');
+      assert.match(await p2.locator('#matchRes').innerText(), /<img src=x onerror="window.__xss=1">退款/, '原樣顯示成文字');
+      assert.equal(await p2.locator('#matchRes img').count(), 0);
+    } finally { await c2.close(); }
   });
 
   await step('深色模式：記帳、今日、圖表、紀錄、資產與彈出視窗，所有文字對比都達標（一般字 4.5:1、大字 3:1）', async () => {

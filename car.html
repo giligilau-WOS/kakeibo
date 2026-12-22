@@ -2865,7 +2865,7 @@
       $('catBars').innerHTML = Object.entries(D.actual).map(([k, v]) =>
         `<div class="bar"><span>${k}</span><span class="t"><i style="width:${(v / maxCat * 100).toFixed(1)}%"></i></span><span class="num" style="text-align:right">${fmt(v)}</span></div>`
       ).join('') + `<div class="bar"><b>合計</b><span></span><b class="num" style="text-align:right">${fmt(D.actualRegular)}</b></div>`;
-      $('irrList').innerHTML = D.irregularItems.map(([m, n, v]) => `<li>${m} ${n} <span class="num">${fmt(v)}</span></li>`).join('');
+      $('irrList').innerHTML = D.irregularItems.map(([m, n, v]) => `<li>${esc(m)} ${esc(n)} <span class="num">${fmt(v)}</span></li>`).join('');
 
       // Steady Year Stack
       $('t2').textContent = fmt(s.monthly);
@@ -4664,7 +4664,8 @@
       $('cfgForm').addEventListener('submit', e => {
         e.preventDefault();
         const sp = splitUrl($('cfgUrl').value), key = $('cfgKey').value.trim() || (sp && sp.k) || '';
-        if (!sp || !/\/exec$/.test(sp.url)) { $('cfgErr').textContent = '網址要是 https://script.google.com/macros/s/…/exec'; return; }
+        if (!sp || !(() => { try { const x = new URL(sp.url); return x.protocol === 'https:' && x.hostname === 'script.google.com' && /\/exec$/.test(x.pathname); } catch (e) { return false; } })()) {   // 只接受 Apps Script 網址，避免把密碼送到別的網站
+        $('cfgErr').textContent = '網址要是 https://script.google.com/macros/s/…/exec'; return; }
         if (!key) { $('cfgErr').textContent = '請輸入密碼'; return; }
         $('cfgSave').disabled = true; $('cfgErr').textContent = '';
         callApi({ url: sp.url, k: key }, 'version', {})

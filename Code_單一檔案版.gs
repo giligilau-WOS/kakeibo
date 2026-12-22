@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.21-1200';
+const BACKEND_VERSION = '2026.12.22-1000';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -177,7 +177,7 @@ function api(k, method, args) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
+const RID_METHODS = { add: true, update: true, delete: true, deleteLog: true, repay: true, borrow: true, borrowDefer: true, borrowForgive: true, transfer: true, setBill: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
 const RID_KEEP = 200;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -232,7 +232,7 @@ function route_(method, args) {
     case 'remindAmt': return setRemindAmt_(args);
     case 'prepaid': return getPrepaid_(args.y, args.m);
     case 'payPrepaid': return recordPrepaid_(args);
-    case 'deleteLog': return deleteLog_(args.y, args.row);
+    case 'deleteLog': return deleteLog_(args.y, args.row, args);
     case 'transfer': return transferBudget_(args);
     case 'transfers': return transfersFor_(+args.y, +args.m);
     case 'bill': return getBill_(args.y, args.m);
@@ -532,42 +532,63 @@ function addEntry_(a) {
     const sh = monthSheet_(d.y, d.m);
     const n = CONFIG.ledgerLast - CONFIG.ledgerFirst + 1;
     const kn = sh.getRange(CONFIG.ledgerFirst, 11, n, 4).getValues();
-    let idx = -1, used = 0;
+    const slots = []; let used = 0;
     for (let i = 0; i < n; i++) {
       const empty = kn[i][0] === '' && kn[i][3] === '';
       if (!empty) used++;
-      else if (idx < 0) idx = i;
+      else if (slots.length < 1 + topups) slots.push(i);
     }
-    if (idx < 0) throw new Error('本月流水帳已滿 500 筆');
-    const row = CONFIG.ledgerFirst + idx;
+    // 主筆＋自動加值要的空列一次找好；不夠就整組都不寫（不會只寫一半）
+    if (slots.length < 1 + topups) throw new Error(slots.length ? '本月流水帳只剩 ' + slots.length + ' 列，不夠記這筆和 ' + topups + ' 筆一卡通自動加值，沒有寫入' : '本月流水帳已滿 500 筆');
+    const row = CONFIG.ledgerFirst + slots[0];
     sh.getRange(row, 11, 1, 4).setValues([[date, catFull_(cat), item || cat, amt]]);
     sh.getRange(row, 16, 1, 2).setValues([[pay, String(a.note || '')]]);
+    var res = { ok: true, row: row, used: used + 1 + topups, warnFull: used + 1 + topups >= 480, date: date, pay: payShort_(pay), y: d.y, m: d.m,
+                written: [{ row: row, date: date, item: item || cat, amount: amt }] };   // 給「復原」用：剛寫入的列
+    for (let k = 0; k < topups; k++) {
+      const tr = CONFIG.ledgerFirst + slots[1 + k];
+      sh.getRange(tr, 11, 1, 4).setValues([[date, catFull_(ECARD_TOPUP_CAT), '一卡通自動加值', 500]]);
+      sh.getRange(tr, 16, 1, 2).setValues([[payFull_('信用卡', ECARD_TOPUP_CAT), '自動加值（App 依一卡通餘額推算）']]);
+      res.written.push({ row: tr, date: date, item: '一卡通自動加值', amount: 500 });
+    }
     SpreadsheetApp.flush();
     bumpVer_();
-    var res = { ok: true, row: row, used: used + 1, warnFull: used + 1 >= 480, date: date, pay: payShort_(pay), y: d.y, m: d.m,
-                written: [{ row: row, date: date, item: item || cat, amount: amt }] };   // 給「復原」用：剛寫入的列
   } finally { lock.releaseLock(); }
-  for (let k = 0; k < topups; k++) res.written = res.written.concat(addEntry_({ date: date, cat: ECARD_TOPUP_CAT, item: '一卡通自動加值', amount: 500, pay: '信用卡', note: '自動加值（App 依一卡通餘額推算）', noTopup: true }).written);
-  const top = readTop_(d.y, d.m);
-  res.left = top.left;
-  res.message = '已記錄 ' + d.m + '/' + d.d + '（' + res.pay + '）' + (item || cat) + ' $' + fmt_(amt) + '｜本月還能花 $' + fmt_(top.left);
+  // 以下只是算給畫面看的數字：已經寫入了，出錯也不能丟錯（丟錯會放掉 rid，重送就重複記帳）
+  const top = safe_(function () { return readTop_(d.y, d.m); });
+  res.left = top ? top.left : null;
+  res.message = '已記錄 ' + d.m + '/' + d.d + '（' + res.pay + '）' + (item || cat) + ' $' + fmt_(amt) + (top ? '｜本月還能花 $' + fmt_(top.left) : '');
   if (pay === ECARD_PAY) {
-    const nb = ecardBalance_();
+    const nb = safe_(function () { return ecardBalance_(); });
     res.ecard = nb;
     res.message += topups ? '｜一卡通餘額不足，已自動加值 $' + fmt_(topups * 500) + '（記成刷卡）' : '';
-    res.message += nb === null ? '｜請先校正一卡通餘額' : '｜一卡通餘額約 $' + fmt_(nb);
+    res.message += nb == null ? '｜請先校正一卡通餘額' : '｜一卡通餘額約 $' + fmt_(nb);
   }
   return res;
 }
 
+// 刪除／修改前核對那一列還是原本那筆（w＝前端看到的日期、項目、金額；沒帶就不核對，相容舊版與離線佇列）。
+// 流水帳刪除後空列會被下一筆新紀錄撿走，逾時重送或畫面過期時不能刪錯、改錯。
+function checkLedgerRow_(sh, row, w) {
+  if (!w) return;
+  const v = sh.getRange(row, 11, 1, 4).getValues()[0];
+  const same = dateText_(v[0]) === String(w.date || '').slice(0, 10) && String(v[2] || '') === String(w.item || '') && Math.round(num_(v[3])) === Math.round(num_(w.amount));
+  if (!same) throw new Error('這一列已經變動（可能已經刪過，或被別的紀錄取代），沒有修改任何東西。請重新整理後再試');
+}
+function clearLedgerRow_(sh, row) {
+  sh.getRange(row, 11, 1, 4).clearContent();     // K:N（O 欄公式保留）
+  sh.getRange(row, 16, 1, 2).clearContent();     // P:Q
+}
 function updateEntry_(a) {
   const sh = monthSheet_(a.y, a.m);
   const row = +a.row;
   if (row < CONFIG.ledgerFirst || row > CONFIG.ledgerLast) throw new Error('列號錯誤');
+  checkLedgerRow_(sh, row, a.was);
   const d = parseDate_(a.date);
-  if (d.y !== +a.y || d.m !== +a.m) {           // 換到別的月份：刪掉原本、新增到新月份
-    deleteEntry_(a);
-    return addEntry_(Object.assign({}, a, { noTopup: true }));   // 只是搬月份，不再自動加值
+  if (d.y !== +a.y || d.m !== +a.m) {           // 換到別的月份：先新增到新月份，成功了才清掉原本那一列（新增失敗時原紀錄不動）
+    const res = addEntry_(Object.assign({}, a, { noTopup: true }));   // 只是搬月份，不再自動加值
+    clearLedgerRow_(sh, row); bumpVer_();
+    return res;
   }
   const pay = payFull_(a.pay, a.cat);
   travelPayCheck_(d.y, a.cat, pay);
@@ -582,8 +603,8 @@ function deleteEntry_(a) {
   const sh = monthSheet_(a.y, a.m);
   const row = +a.row;
   if (row < CONFIG.ledgerFirst || row > CONFIG.ledgerLast) throw new Error('列號錯誤');
-  sh.getRange(row, 11, 1, 4).clearContent();     // K:N（O 欄公式保留）
-  sh.getRange(row, 16, 1, 2).clearContent();     // P:Q
+  if (a.date && a.amount != null) checkLedgerRow_(sh, row, { date: a.date, item: a.item, amount: a.amount });
+  clearLedgerRow_(sh, row);
   bumpVer_();
   return { ok: true, message: '已刪除' };
 }
@@ -1339,10 +1360,14 @@ function appendLog_(y, rec) {
   sh.appendRow([new Date(), rec.type, rec.date || todayStr_(), rec.m || '', rec.name || '', rec.amount || 0, rec.acct || '', rec.target || '', rec.planned == null ? '' : rec.planned, rec.note || '', rec.data || '']);
   bumpVer_();
 }
-function deleteLog_(y, row) {
+function deleteLog_(y, row, expect) {
   const sh = logSheet_(+y); row = +row;
   if (row < 2 || row > sh.getLastRow()) throw new Error('紀錄不存在');
   const r = readLog_(+y).filter(function (x) { return x.row === row; })[0];
+  // 前端帶了這筆的類型／金額就先核對：整列刪除會讓下面的列往上移，逾時重送或畫面過期時不能刪到別筆
+  const e = expect || {};
+  if ((e.type && (!r || r.type !== e.type)) || (e.amount != null && e.amount !== '' && (!r || Math.round(Math.abs(r.amount)) !== Math.round(Math.abs(num_(e.amount))))))
+    throw new Error('這筆紀錄已經變動（可能已經刪過，或列的位置換了），沒有刪除任何東西。請重新整理後再試');
   if (r && r.type === '繳費' && r.data) replayPrepaid_(+y, sh, r);   // 還原攤平表
   if (r && r.type === INCOME_LOG) undoIncomeCell_(+y, r);
   if (r && r.type === '帳單') undoBillSync_(+y, r);
@@ -1829,7 +1854,7 @@ function getClose_(y, m) {
   const check = PROFILE[y] && PROFILE[y].check ? String(rowValue_(y, PROFILE[y].check, m) || '') : '';
   const add = function (key, title, ok, detail, action, manualOk) { items.push({ key: key, title: title, ok: !!(ok || (manualOk && man[key])), auto: !manualOk, detail: detail, action: action || '', manual: !!man[key] }); };
   add('ledger', '流水帳資料完整', top && !top.incomplete, top && top.incomplete ? '有 ' + top.incomplete + ' 筆缺日期、科目或支付方式' : '每筆都有日期、科目、支付方式', 'records');
-  add('circle', '本月刷卡都已圈存', top && top.toCircle <= 0, top && top.toCircle > 0 ? '還有 $' + fmt_(top.toCircle) + ' 未轉到待繳戶' : '刷卡金額都已轉到待繳戶', 'today');
+  // 不檢查「本月刷卡都已圈存」：使用者平常不先圈存，發薪日直接轉整張帳單（見 cardBillPlan_）
   add('prepaid', '預扣項目都已繳費', pp && !pp.unpaid, pp ? (pp.unpaid ? '還有 ' + pp.unpaid + ' 項未繳：' + pp.due.filter(function (x) { return x.due && !x.paid; }).map(function (x) { return x.name; }).join('、') : '本月 ' + pp.due.length + ' 項都已繳') : '', 'prepaid');
   add('bill', '信用卡帳單已對帳', bill && bill.bill != null && bill.diff === 0, bill ? (bill.bill == null ? (bill.m + ' 月 6 日帳單還沒輸入金額（帳單出來後再做，可以先手動打勾）') : (bill.diff === 0 ? '帳單金額和紀錄一致' : '差 $' + fmt_(Math.abs(bill.diff)))) : '', 'bill', true);
   add('invoice', '電子發票已比對', invDone, invDone ? '本月發票已匯入比對' : '到「紀錄」頁匯入本月電子發票', 'invoice', true);

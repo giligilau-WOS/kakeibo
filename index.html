@@ -316,9 +316,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.21-1200';
+const APP_VERSION = '2026.12.22-1000';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.21-1200';
+const NEED_BACKEND = '2026.12.22-1000';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -354,6 +354,7 @@ function setThemeMode(mode) {
   if (mode === 'system') { try { localStorage.removeItem('kakeiboTheme'); } catch (e) {} applyTheme(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false); }
   else applyTheme(mode, true);
 }
+function okGasUrl(u) { try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'script.google.com' && /\/exec$/.test(x.pathname); } catch (e) { return false; } }
 function splitCfgUrl(raw) {   // 貼上完整網址（…/exec?k=密碼）時拆成網址與密碼
   try { const u = new URL(String(raw).trim()); return { url: u.origin + u.pathname, k: u.searchParams.get('k') || '' }; } catch (e) { return null; }
 }
@@ -412,7 +413,7 @@ function openSettings(msg) {
       const raw = $('cfgUrl').value.trim(), split = splitCfgUrl(raw), key = $('cfgKey').value.trim() || (split && split.k) || '';
       const err1 = function (m) { $('cfgErr').textContent = m; };
       if (!split) return err1('網址格式不正確，應該是 https://script.google.com/macros/s/…/exec');
-      if (split.url.indexOf('/exec') < 0) return err1('網址要以 /exec 結尾');
+      if (!okGasUrl(split.url)) return err1('網址要是 https://script.google.com/…/exec（避免把密碼送到別的網站）');
       if (!key) return err1('請輸入密碼（網址裡 ?k= 後面那一段）');
       b.disabled = true; b.textContent = '連線中…'; err1('');
       fetch(split.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: key, method: 'form', args: {} }) })
@@ -442,7 +443,8 @@ function toast(msg, ms, action) {
 }
 function err(e) { toast('發生錯誤：' + (e && e.message ? e.message : e), 4000); }
 function ymAdd(ym, k) { let y = ym.y, m = ym.m + k; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return { y: y, m: m }; }
-function todayYM() { const d = S.form ? S.form.today : new Date().toISOString().slice(0, 10); return { y: +d.slice(0, 4), m: +d.slice(5, 7) }; }
+// 還沒載入表單時用台北日期；不能用 toISOString（UTC），台北 0～8 點會變成前一天
+function todayYM() { const d = S.form ? S.form.today : new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date()); return { y: +d.slice(0, 4), m: +d.slice(5, 7) }; }
 function wk(dateStr) { const d = new Date(dateStr + 'T00:00:00'); return '日一二三四五六'.charAt(d.getDay()); }
 function md(dateStr) { return (+dateStr.slice(5, 7)) + '/' + (+dateStr.slice(8, 10)); }
 function addDays(dateStr, k) { const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + k); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -794,7 +796,7 @@ function renderIncomeEntry(el, h) {
   else if (!d.list.length) h += '<div class="sub" style="font-size:13px">還沒有。之前直接在試算表輸入的收入不會列在這裡。</div>';
   else h += '<div class="inclist">' + d.list.map(function (x) {
     return '<div class="r"><span>' + md(x.date) + '｜' + esc(x.type) + (x.note && x.note !== x.type ? '｜' + esc(x.note) : '') + (x.cat ? '｜加到' + esc(x.cat) : '') + '</span><b>$' + fmt(x.amount) + '</b>' +
-      '<button class="chip" data-act="incdel" data-y="' + y + '" data-m="' + m + '" data-row="' + x.row + '" style="height:44px;font-size:13px">刪除</button></div>';
+      '<button class="chip" data-act="incdel" data-y="' + y + '" data-m="' + m + '" data-row="' + x.row + '" data-amt="' + Math.abs(x.amount) + '" style="height:44px;font-size:13px">刪除</button></div>';
   }).join('') + '</div>';
   const line = '收入｜' + esc(E.incType) + (isSub ? '｜存回國旅專款' : E.incCat ? '｜' + esc(E.incCat) + '預算會增加' : '｜不加到科目預算');
   h += '<div class="dock"><div class="amount"><div class="bline">' + line + '</div>' +
@@ -855,7 +857,7 @@ $('v-entry').addEventListener('click', function (e) {
   else if (a === 'incdel') {
     if (!confirm('刪除這筆收入？收入表那一格和科目預算會一起還原。')) return;
     b.disabled = true;
-    return call('deleteLog', { y: +b.dataset.y, row: +b.dataset.row }).then(function (r) { toast(r.message); delete S.incCache[b.dataset.y + '-' + b.dataset.m]; afterWrite(); renderEntry(); })
+    return call('deleteLog', { y: +b.dataset.y, row: +b.dataset.row, type: '收入', amount: +b.dataset.amt, rid: ridOf(b) }).then(function (r) { toast(r.message); delete S.incCache[b.dataset.y + '-' + b.dataset.m]; afterWrite(); renderEntry(); })
       .catch(function (er) { b.disabled = false; err(er); });
   }
   else if (a === 'quick') { const q = S.quickList[+b.dataset.i].d; E.cat = q.cat; E.item = q.item; E.pay = q.pay; E.amt = String(q.amount); E.custom = (S.form.items[q.cat] || []).indexOf(q.item) < 0; E.customText = E.custom ? q.item : ''; toast('已帶入：' + q.item + ' $' + fmt(q.amount) + '，確認後按「記一筆」', 1800); }
@@ -887,6 +889,7 @@ document.addEventListener('keydown', function (e) {
 });
 // ---- 離線暫存 ----
 S.queue = lsGet('kakeiboQueue') || [];
+function ridOf(el) { if (!el) return newRid(); if (!el.dataset.rid) el.dataset.rid = newRid(); return el.dataset.rid; }   // 同一顆按鈕重按沿用同一個編號
 function newRid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }   // 請求編號：重送時後端用來辨認同一筆
 function isNetErr(e) { const m = String(e && e.message ? e.message : e); return (typeof navigator !== 'undefined' && navigator.onLine === false) || /network|fetch|load failed|連線失敗|Failed|timed? ?out/i.test(m); }
 function flushQueue(manual) {
@@ -931,7 +934,7 @@ function submitEntry() {
     call('addIncome', args).then(function (r) {
       E.amt = ''; E.note = ''; delete S.incCache[y + '-' + m]; afterWrite(); renderEntry();
       toast(r.message, 6000, { label: '復原', fn: function () {
-        call('deleteLog', { y: r.y, row: r.row }).then(function (x) { toast('已復原這筆收入'); delete S.incCache[y + '-' + m]; afterWrite(); renderEntry(); }).catch(err);
+        call('deleteLog', { y: r.y, row: r.row, type: '收入', amount: args.amount, rid: newRid() }).then(function (x) { toast('已復原這筆收入'); delete S.incCache[y + '-' + m]; afterWrite(); renderEntry(); }).catch(err);
       } });
     }).catch(function (e) {   // 收入不做離線暫存：失敗就保留畫面上的金額，請使用者連線後再按一次
       err(isNetErr(e) ? new Error('目前離線，收入沒有記錄，連線後再按一次') : e); renderEntry();
@@ -1098,9 +1101,9 @@ function openRepay(bw, after) {
     const b = e.target.closest('[data-rp]'); if (!b) return;
     const k = b.dataset.rp; if (k === 'cancel') return closeModal();
     let req;
-    if (k === 'repay') { const v = Math.round(evalExpr($('rpAmt').value)); if (!(v > 0) || v > bw.amount) { $('rpErr').textContent = '金額要在 $1～$' + fmt(bw.amount) + ' 之間'; return; } req = call('repay', { id: bw.id, amount: v }); }
-    if (k === 'defer') req = call('borrowDefer', { id: bw.id, until: $('rpUntil').value });
-    if (k === 'forgive') { if (!confirm('「' + bw.name + '」$' + fmt(bw.amount) + ' 不歸還，信封直接少這筆錢？')) return; req = call('borrowForgive', { id: bw.id }); }
+    if (k === 'repay') { const v = Math.round(evalExpr($('rpAmt').value)); if (!(v > 0) || v > bw.amount) { $('rpErr').textContent = '金額要在 $1～$' + fmt(bw.amount) + ' 之間'; return; } req = call('repay', { id: bw.id, amount: v, rid: ridOf(b) }); }
+    if (k === 'defer') req = call('borrowDefer', { id: bw.id, until: $('rpUntil').value, rid: ridOf(b) });
+    if (k === 'forgive') { if (!confirm('「' + bw.name + '」$' + fmt(bw.amount) + ' 不歸還，信封直接少這筆錢？')) return; req = call('borrowForgive', { id: bw.id, rid: ridOf(b) }); }
     b.disabled = true;
     req.then(function (r) { closeModal(); toast(r.message, 3600); clearCaches(); afterWrite(); if (after) after(); }).catch(function (er) { b.disabled = false; err(er); });
   };
@@ -1693,7 +1696,7 @@ $('v-cat').addEventListener('click', function (e) {
   if (b.dataset.act === 'back') show('charts');
   if (b.dataset.act === 'cct') { S.cct = +b.dataset.v; return renderCatPane(); }
   if (b.dataset.act === 'xfer') return openTransfer(S.catData);
-  if (b.dataset.act === 'xfdel') { if (!confirm('刪除這筆調撥？')) return; return call('deleteLog', { y: S.catData.y, row: +b.dataset.row }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); loadCat(); }).catch(err); }
+  if (b.dataset.act === 'xfdel') { if (!confirm('刪除這筆調撥？')) return; return call('deleteLog', { y: S.catData.y, row: +b.dataset.row, type: '調撥', amount: +b.dataset.amt, rid: ridOf(b) }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); loadCat(); }).catch(err); }
   if (b.dataset.act === 'prev') catStep(-1);
   if (b.dataset.act === 'next') catStep(1);
 });
@@ -1770,7 +1773,7 @@ function renderOtherLogs(d, q) {
     const desc = (LOG_DESC[x.type] || function () { return ''; })(x);
     return '<div class="li" style="gap:8px"><div class="col" style="flex:1;gap:1px;min-width:0"><span style="font-size:15px;font-weight:500"><span class="ltag">' + esc(x.type) + '</span>' + esc(x.type === '調撥' ? '科目調撥' : x.name) + '</span>' +
       '<span class="sub" style="font-size:12px">' + md(x.date) + '・' + esc(desc) + '</span></div><b style="' + (x.type === '收入' ? 'color:var(--green)' : '') + '">' + (x.type === '收入' ? '+' : '') + '$' + fmt(x.amount) + '</b>' +
-      (x.canDelete ? '<button class="tbtn" data-act="logdel" data-row="' + x.row + '" aria-label="刪除' + esc(x.type) + '：' + esc(x.name) + '" style="font-size:13px;padding:0 12px;color:var(--red)">刪除</button>' : '<span class="sub" style="font-size:12px;width:64px;text-align:center">到信封處理</span>') + '</div>';
+      (x.canDelete ? '<button class="tbtn" data-act="logdel" data-row="' + x.row + '" data-type="' + esc(x.type) + '" data-amt="' + Math.abs(x.amount) + '" aria-label="刪除' + esc(x.type) + '：' + esc(x.name) + '" style="font-size:13px;padding:0 12px;color:var(--red)">刪除</button>' : '<span class="sub" style="font-size:12px;width:64px;text-align:center">到信封處理</span>') + '</div>';
   }).join('') + '</div><div class="sub" style="font-size:12px;margin:6px 0 10px">刪除時，試算表的金額會一起還原。調用和歸還要到資產頁的預扣信封處理。</div>';
 }
 $('v-records').addEventListener('click', function (e) {
@@ -1784,7 +1787,7 @@ $('v-records').addEventListener('click', function (e) {
   if (a === 'logdel') {
     if (!confirm('刪除這筆紀錄？試算表的金額會一起還原。')) return;
     b.disabled = true;
-    call('deleteLog', { y: S.rec.y, row: +b.dataset.row }).then(function (r) { toast(r.message); delete S.recLogs[S.rec.y + '-' + S.rec.m]; S.incCache = {}; afterWrite(); renderRecords(); })
+    call('deleteLog', { y: S.rec.y, row: +b.dataset.row, type: b.dataset.type, amount: +b.dataset.amt, rid: ridOf(b) }).then(function (r) { toast(r.message); delete S.recLogs[S.rec.y + '-' + S.rec.m]; S.incCache = {}; afterWrite(); renderRecords(); })
       .catch(function (er) { b.disabled = false; err(er); });
   }
   if (a === 'bill') openBill();
@@ -1833,7 +1836,7 @@ function openEdit(r) {
     if (k === 'del') {
       if (!confirm('確定刪除這筆紀錄？')) return;
       busy(b, '刪除中…');
-      return call('delete', base).then(function () {
+      return call('delete', Object.assign({}, base, { date: r.date, item: r.item, amount: r.amount, rid: ridOf(b) })).then(function () {
         closeModal(); clearCaches(); loadRecords(); S.dashStale = true;
         toast('已刪除 ' + md(r.date) + '「' + r.item + '」$' + fmt(r.amount), 6000, { label: '復原', fn: function () {
           call('add', { date: r.date, cat: r.cat, item: r.item, amount: r.amount, pay: r.pay, note: r.note || '', rid: newRid(), noTopup: true })
@@ -1850,7 +1853,7 @@ function openEdit(r) {
       if (!travBad) setErr('edErr', '');
       if (bad || !refresh()) return;
       busy(b, '儲存中…');
-      call('update', Object.assign(base, { date: v.date, cat: v.cat, item: v.item, amount: Math.round(v.amt), pay: v.pay, note: v.note }))
+      call('update', Object.assign(base, { date: v.date, cat: v.cat, item: v.item, amount: Math.round(v.amt), pay: v.pay, note: v.note, was: { date: r.date, item: r.item, amount: r.amount }, rid: ridOf(b) }))
         .then(function () { closeModal(); toast('已更新'); clearCaches(); loadRecords(); S.dashStale = true; })
         .catch(function (er) { idle(b, '儲存'); setErr('edErr', '儲存失敗：' + (er && er.message ? er.message : er)); });
     }
@@ -2143,7 +2146,7 @@ function openTransfer(d) {
     const amt = evalExpr($('xfAmt').value.replace(/\*/g, '×').replace(/\//g, '÷'));
     if (isNaN(amt) || amt <= 0) return toast('請輸入金額');
     b.disabled = true;
-    call('transfer', { y: d.y, m: d.m, from: $('xfFrom').value, to: $('xfTo').value, amount: Math.round(amt), note: $('xfNote').value }).then(function (r) {
+    call('transfer', { y: d.y, m: d.m, from: $('xfFrom').value, to: $('xfTo').value, amount: Math.round(amt), note: $('xfNote').value, rid: ridOf(b) }).then(function (r) {
       closeModal(); toast(r.message); clearCaches(); afterWrite(); loadCat();
     }).catch(function (er) { b.disabled = false; err(er); });
   };
@@ -2154,7 +2157,7 @@ function loadTransfers(d) {
     const mine = list.filter(function (t) { return t.acct === d.cat || t.target === d.cat; });
     if (!mine.length) { box.innerHTML = ''; return; }
     box.innerHTML = '<div class="sub" style="font-size:12px;margin:8px 0 4px">本月調撥紀錄</div>' + mine.map(function (t) {
-      return '<div class="row" style="font-size:13px;padding:4px 0"><span>' + esc(t.acct) + ' → ' + esc(t.target) + ' <b>$' + fmt(t.amount) + '</b>' + (t.note ? '（' + esc(t.note) + '）' : '') + '</span><button class="chip" data-act="xfdel" data-row="' + t.row + '" style="height:30px;font-size:12px">刪除</button></div>';
+      return '<div class="row" style="font-size:13px;padding:4px 0"><span>' + esc(t.acct) + ' → ' + esc(t.target) + ' <b>$' + fmt(t.amount) + '</b>' + (t.note ? '（' + esc(t.note) + '）' : '') + '</span><button class="chip" data-act="xfdel" data-row="' + t.row + '" data-amt="' + Math.abs(t.amount) + '" style="height:30px;font-size:12px">刪除</button></div>';
     }).join('');
   }).catch(function () {});
 }
@@ -2218,7 +2221,7 @@ function renderBill(b) {
     if (k === 'fxcat') {
       const fx = S.fixAdd, date = $('fxDate').value, item = $('fxItem').value.trim() || '對帳補記';
       x.disabled = true;
-      return call('add', { date: date, cat: x.dataset.v, item: item, amount: fx.line.amount, pay: '信用卡', note: histNote(date) })
+      return call('add', { date: date, cat: x.dataset.v, item: item, amount: fx.line.amount, pay: '信用卡', note: histNote(date), rid: ridOf(x) })
         .then(function () { toast('已補記 ' + md(date) + '「' + item + '」$' + fmt(fx.line.amount) + '（刷卡）', 2600); clearCaches(); afterWrite(); rematch(); }).catch(err);
     }
     if (k === 'match') {
@@ -2231,7 +2234,7 @@ function renderBill(b) {
     }
     if (k === 'save') {
       const v = evalExpr($('billAmt').value); if (isNaN(v) || v <= 0) return toast('請輸入帳單金額');
-      x.disabled = true; call('setBill', { y: b.y, m: b.m, amount: Math.round(v) }).then(renderBill).catch(err);
+      x.disabled = true; call('setBill', { y: b.y, m: b.m, amount: Math.round(v), rid: ridOf(x) }).then(function (r2) { if (r2 && r2.duplicate) return openBill({ y: b.y, m: b.m }); renderBill(r2); }).catch(function (er) { x.disabled = false; err(er); });   // 重送被擋下時沒有帳單資料，重新讀取
     }
   };
 }
@@ -2255,7 +2258,8 @@ function lineDate(line, r) {   // 帳單上的「月/日」→ 完整日期（�
   return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
 }
 function recArgs(f, over) {
-  return Object.assign({ y: +f.date.slice(0, 4), m: +f.date.slice(5, 7), row: f.row, date: f.date, cat: f.cat, item: f.item, amount: f.amount, pay: f.pay, note: f.note || '' }, over || {});
+  return Object.assign({ y: +f.date.slice(0, 4), m: +f.date.slice(5, 7), row: f.row, date: f.date, cat: f.cat, item: f.item, amount: f.amount, pay: f.pay, note: f.note || '',
+                        was: { date: f.date, item: f.item, amount: f.amount } }, over || {});   // was：後端核對那一列還是原本那筆
 }
 function rematch() {
   const r = S.billMatch; if (!r || !S.billText) return;
@@ -2342,7 +2346,7 @@ function renderMatch(r) {
     dups.map(function (o) { return '<div style="padding:8px 10px;margin-bottom:6px;border-radius:10px;background:var(--amberSoft)"><div class="row" style="font-size:14px"><span>' + md(o.x.date) + '・' + esc(o.x.cat) + '・' + esc(o.x.item) + '</span><b class="amt-k">$' + fmt(o.x.amount) + '</b></div><button class="chip" data-b="fix" data-k="del" data-i="' + o.k + '" style="height:32px;font-size:12px;margin-top:6px;color:var(--red)">刪除這筆重複</button></div>'; }).join('');
   if (inPer) h += '<div style="font-size:13px;font-weight:700;color:var(--amberInk);margin:8px 0 4px">App 有、帳單沒有（' + inPer + ' 筆，已在下方清單用黃底標出）</div><div class="sub" style="font-size:12px;line-height:1.5">可能是：記錯支付方式（其實付現）、重複記帳、金額記錯，或要到下一期才入帳。</div>';
   if (r.cancelled && r.cancelled.length) h += '<div class="sub" style="font-size:12px;margin-top:6px">刷退抵銷：' + r.cancelled.map(function (c) { return esc(c.charge.desc) + ' $' + fmt(c.charge.amount) + ' 與刷退 ' + money(c.refund.amount); }).join('、') + '（互相抵掉，不用處理）</div>';
-  if (r.refunds.length) h += '<div class="sub" style="font-size:12px;margin-top:6px">帳單上的退款／回饋：' + r.refunds.map(function (x) { return (x.desc || '') + ' ' + money(x.amount); }).join('、') + '</div>';
+  if (r.refunds.length) h += '<div class="sub" style="font-size:12px;margin-top:6px">帳單上的退款／回饋：' + r.refunds.map(function (x) { return esc(x.desc || '') + ' ' + money(x.amount); }).join('、') + '</div>';
   if (!r.billOnly.length && !r.appOnly.length) h += '<div class="ok" style="font-weight:700;margin-top:6px">每一筆都對上了 ✓</div>';
   if (r.billInput != null && r.billInput === r.billTotal && !r.billOnly.length && !r.appOnly.length) h += '<div class="sub" style="font-size:12px">明細合計和本期應繳金額 $' + fmt(r.billInput) + ' 完全一致。</div>';
   box.innerHTML = h + '<div id="fixPanel"></div>';
@@ -2413,7 +2417,7 @@ function openInvoices() {
     if (k === 'add' || k === 'addcard') {
       const itemEl = $('ivItem' + i), item = (itemEl && itemEl.value.trim()) || x.inv.store;
       b.disabled = true;
-      return call('add', { date: x.inv.date, cat: x.cat, item: item, amount: x.inv.amount, pay: k === 'add' ? '現金' : '信用卡', note: '發票補記 ' + x.inv.no })
+      return call('add', { date: x.inv.date, cat: x.cat, item: item, amount: x.inv.amount, pay: k === 'add' ? '現金' : '信用卡', note: '發票補記 ' + x.inv.no, rid: ridOf(b) })
         .then(function () { toast('已補記 ' + md(x.inv.date) + '「' + item + '」$' + fmt(x.inv.amount), 2000); clearCaches(); afterWrite(); runInvoices(true); }).catch(err);
     }
     if (k === 'ignore') {
@@ -2692,7 +2696,7 @@ function efCard(d, isNow) {
     (isNow ? '<button class="chip" data-ev="efrepay" style="height:34px;font-size:12px">補回</button>' : '') + '</div>';
   if (e.uses.length) f += '<div style="margin-top:6px">' + e.uses.map(function (u) {
     return '<div class="row" style="padding:4px 0;border-top:1px solid var(--chip);font-size:12px"><span style="flex:1;min-width:0">' + esc(u.date) + ' ' + (u.amount > 0 ? '動用｜' + esc(u.cat) : '補回') + (u.reason ? '｜' + esc(u.reason) : '') + '</span><b style="margin:0 8px">' + (u.amount > 0 ? '−' : '+') + '$' + fmt(Math.abs(u.amount)) + '</b>' +
-      '<button class="chip" data-ev="efdel" data-row="' + u.row + '" style="height:28px;font-size:11px">刪除</button></div>';
+      '<button class="chip" data-ev="efdel" data-row="' + u.row + '" data-amt="' + Math.abs(u.amount) + '" style="height:28px;font-size:11px">刪除</button></div>';
   }).join('') + '</div>';
   else f += '<div style="margin-top:6px"><button class="chip" data-ev="efundo" style="height:28px;font-size:11px;color:var(--sub)">取消緊急備用金動用功能</button></div>';
   return f + '</div>';
@@ -2732,7 +2736,7 @@ function lifeFoot(d, it, isNow) {
     (isNow ? '<button class="tbtn" data-ev="lifepay" data-k="' + esc(it.key) + '" style="color:var(--green)">從生活備用支付</button>' : '') + '</div>';
   if (pays.length) f += '<div style="margin-top:6px">' + pays.map(function (p) {
     return '<div class="row" style="padding:4px 0;border-top:1px solid var(--chip);font-size:12px"><span style="flex:1;min-width:0">' + esc(p.date) + ' ' + esc(p.cat) + (p.reason ? '｜' + esc(p.reason) : '') + '</span><b style="margin:0 8px">$' + fmt(p.amount) + '</b>' +
-      '<button class="chip" data-ev="lifedel" data-row="' + p.row + '" style="height:28px;font-size:11px">刪除</button></div>';
+      '<button class="chip" data-ev="lifedel" data-row="' + p.row + '" data-amt="' + Math.abs(p.amount) + '" style="height:28px;font-size:11px">刪除</button></div>';
   }).join('') + '</div>';
   else f += '<div style="margin-top:6px"><button class="chip" data-ev="lifeundo" style="height:28px;font-size:11px;color:var(--sub)">取消生活備用信封</button></div>';
   return f;
@@ -2775,10 +2779,10 @@ $('v-env').addEventListener('click', function (e) {
   if (k === 'efrepay') return openEfUse(true);
   if (k === 'efsetup') { if (!confirm('啟用 ' + S.env.y + ' 年緊急備用金動用？會改動試算表（永豐新增一列、總表緊急備用金與收入表公式），改之前的內容會備份。')) return; b.disabled = true; return call('efSetup', { y: S.env.y }).then(function (r) { toast(r.message, 4200); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
   if (k === 'efundo') { if (!confirm('取消緊急備用金動用功能？試算表會還原成啟用前的樣子。')) return; b.disabled = true; return call('efUndo', { y: S.env.y }).then(function (r) { toast(r.message, 4200); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
-  if (k === 'efdel') { if (!confirm('刪除這筆紀錄？試算表的金額和科目預算會一起還原。')) return; b.disabled = true; return call('deleteLog', { y: S.env.y, row: +b.dataset.row }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
+  if (k === 'efdel') { if (!confirm('刪除這筆紀錄？試算表的金額和科目預算會一起還原。')) return; b.disabled = true; return call('deleteLog', { y: S.env.y, row: +b.dataset.row, amount: +b.dataset.amt, rid: ridOf(b) }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
   if (k === 'lifesetup') { if (!confirm('建立 ' + S.env.y + ' 年生活備用信封？會改動試算表（永豐新增兩列、總表永豐存入、各月「其他」預算），改之前的內容會備份。')) return; b.disabled = true; return call('lifeSetup', { y: S.env.y }).then(function (r) { toast(r.message, 4200); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
   if (k === 'lifeundo') { if (!confirm('取消生活備用信封？試算表會還原成建立前的樣子。')) return; b.disabled = true; return call('lifeUndo', { y: S.env.y }).then(function (r) { toast(r.message, 4200); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
-  if (k === 'lifedel') { if (!confirm('刪除這筆生活備用支付？永豐的支付金額和科目預算會一起扣回來。')) return; b.disabled = true; return call('deleteLog', { y: S.env.y, row: +b.dataset.row }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
+  if (k === 'lifedel') { if (!confirm('刪除這筆生活備用支付？永豐的支付金額和科目預算會一起扣回來。')) return; b.disabled = true; return call('deleteLog', { y: S.env.y, row: +b.dataset.row, amount: +b.dataset.amt, rid: ridOf(b) }).then(function (r) { toast(r.message); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); }); }
 });
 function openBorrow(key) {
   const it = S.env.accounts.reduce(function (s2, a) { return s2.concat(a.items); }, []).filter(function (x) { return x.key === key; })[0];
@@ -2803,7 +2807,7 @@ function openBorrow(key) {
     const note = $('bwNote').value;
     if (v > it.safe && !S.bw.force) { S.bw.force = true; draw('超過可安全調用的 $' + fmt(it.safe) + '。借出後，' + (it.next ? it.next.m + ' 月繳費時這個項目會不夠，要由其他項目墊付。' : '年底前會不夠。') + '確定要借，請再按一次「仍要調用」。'); $('bwAmt').value = v; $('bwNote').value = note; return; }
     b.disabled = true;
-    call('borrow', { key: key, amount: v, cat: S.bw.cat, note: note, force: S.bw.force }).then(function (r) { closeModal(); toast(r.message, 3600); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); });
+    call('borrow', { key: key, amount: v, cat: S.bw.cat, note: note, force: S.bw.force, rid: ridOf(b) }).then(function (r) { closeModal(); toast(r.message, 3600); clearCaches(); afterWrite(); openEnv(); }).catch(function (er) { b.disabled = false; err(er); });
   };
 }
 
