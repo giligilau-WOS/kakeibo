@@ -805,6 +805,18 @@ try {
     assert.ok(!m.borrowVisible, '沒點開時不顯示調用按鈕');
     assert.ok(m.back.width >= 44 && m.back.height >= 44, '返回按鈕至少 44px');
     await p2.screenshot({ path: join(OUT, '35-預扣信封.png') });
+    // 透支說明三種情況（虛構金額）：其他信封墊付、緩衝底金墊付、帳戶真的不夠才叫人補錢
+    const card = await p2.evaluate(() => {
+      const base = { overdraft: ['甲', '乙'], overdraftSum: -700, overdraftSumYE: -700, actual: 5000, actualYearEnd: 4000, lowActual: 4000 };
+      return [{ buffer: 0, bufferAfterOffset: -700, bufferAfterOffsetYE: -700 }, { buffer: 900, bufferAfterOffset: 200, bufferAfterOffsetYE: 200 }, { buffer: 0, bufferAfterOffset: -700, bufferAfterOffsetYE: -700, lowActual: -300 }, { buffer: 0, bufferAfterOffset: -700, bufferAfterOffsetYE: -900, overdraftSumYE: -900 }]
+        .map(o => { Object.assign(S.env.accounts[0], base, o); renderEnv(); return document.querySelector('#v-env').innerText; });
+    });
+    assert.match(card[0], /2 個信封透支共 \$700：甲、乙。[\s\S]*由其他信封的餘額墊付；帳戶實際還有 \$5,000（年底預估 \$4,000）/); assert.doesNotMatch(card[0], /補錢/);
+    assert.match(card[1], /由緩衝底金墊付，墊付後緩衝還剩 \$200/); assert.doesNotMatch(card[1], /補錢|其他信封的餘額/);
+    assert.match(card[2], /帳戶到年底前最多會不足 \$300，需要補錢進來/);
+    assert.match(card[3], /透支（目前共 \$700，年底預估共 \$900）/);
+    await p2.evaluate(() => { Object.assign(S.env.accounts[0], { overdraftSumYE: -700, bufferAfterOffsetYE: -700 }); renderEnv(); scrollTo(0, 0); });
+    await p2.screenshot({ path: join(OUT, '35b-透支說明.png') });
     const k = await p2.evaluate(() => S.env.accounts[0].items.find(x => x.safe > 0 && !x.life && !x.borrowed && x.balance >= 0).key);
     await p2.click('#v-env .envrow[data-k="' + k + '"]');
     assert.equal(await p2.getAttribute('#v-env .envrow[data-k="' + k + '"]', 'aria-expanded'), 'true');

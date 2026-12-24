@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.24-1200';
+const BACKEND_VERSION = '2026.12.24-1300';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2069,6 +2069,7 @@ const EFUSE = {
 const EF_LOG = '備用金動用', EF_REPAY_LOG = '備用金補回';
 const ENV = {
   // attr：不屬於任何項目的支出列，歸到指定信封（列號 → 信封列號）
+  // depRow：「本月預扣存入」那一列，和支出、結餘一樣在 payCol 起的 12 欄（不是右側預留表的欄位）
   // lines：在帳戶總覽單獨列出的進出（borrow:true 表示也是 App 調用寫入的列）
   2026: [{ acct: '台銀', sheet: '台銀帳戶(預扣及攤平)', payCol: 2, allocCol: 17, allocOffset: -6, depRow: 4, balRow: 7, borrowRow: 37,
            rows: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 35],
@@ -2173,7 +2174,7 @@ function borrowsOpen_(y, withForgiven) {
   return out;
 }
 function envRaw_(y) {
-  return cached_('ENV2_' + y, ttlFor_(y, 12), function () {
+  return cached_('ENV3_' + y, ttlFor_(y, 12), function () {
     const out = [];
     (ENV[y] || []).forEach(function (a) {
       const sh = ss_(y).getSheetByName(a.sheet), v = sh.getRange(1, 1, 70, 30).getValues();   // 讀到第 70 列（2027 國旅專款攤提）；用到更下面的列要一起加大
@@ -2190,7 +2191,7 @@ function envRaw_(y) {
                  life: !!(LIFE[y] && a.sheet === LIFE[y].sheet && row === LIFE[y].payRow) };
       });
       const lines = (a.lines || []).map(function (L) { return { row: L.row, label: L.label, borrow: !!L.borrow, pay: row12(L.row) }; });
-      out.push({ acct: a.acct, sheet: a.sheet, items: items, lines: lines, dep: a.depRow ? (function () { const p = []; for (let i = 0; i < 12; i++) p.push(n(a.depRow, a.allocCol + i)); return p; })() : null, bal: row12(a.balRow), opening: a.opening ? n(a.opening.row, a.opening.col) : 0,
+      out.push({ acct: a.acct, sheet: a.sheet, items: items, lines: lines, dep: a.depRow ? row12(a.depRow) : null, bal: row12(a.balRow), opening: a.opening ? n(a.opening.row, a.opening.col) : 0,
                  openingLabel: a.opening ? a.opening.label : '', carryIn: !!a.carryIn, carryActual: a.carryIn ? n(3, 2) : 0 });
     });
     return out;
@@ -2248,6 +2249,7 @@ function getEnvelopes_(y, m) {
     return { acct: a.acct, items: items, envSum: envSum, envYearEnd: envYE, actual: actual, actualYearEnd: actualYE, lines: lines,
              buffer: buffer, bufferYearEnd: bufferYE, tail: tail, tailYearEnd: tailYE, overdraft: neg.map(function (x) { return x.name; }), overdraftSum: negSum, overdraftSumYE: negYE,
              ahead: items.filter(function (x) { return x.balance < 0 && x.yearEnd >= 0; }).map(function (x) { return x.name; }),
+             lowActual: Math.min.apply(null, a.bal.slice(m - 1)),   // 這個月到年底，帳戶結餘最低會到多少
              bufferAfterOffset: buffer + negSum, bufferAfterOffsetYE: bufferYE + negYE,
              opening: a.opening, openingLabel: a.openingLabel,
              carryTotal: items.reduce(function (s, x) { return s + x.carry; }, 0), carryActual: a.carryIn ? a.carryActual : null };

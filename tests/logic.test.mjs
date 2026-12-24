@@ -411,6 +411,28 @@ test('信封調用：借出時水位減少借出額；歸還後帳上淨額為 0
   }
 });
 
+// 事故：緩衝底金的存入讀到「1月、2月…」標題列，存入當成 0，畫面顯示緩衝剩負幾十萬
+test('台銀總覽：緩衝底金＝多存沒分配的錢；信封＋緩衝＋單獨列出的進出剛好等於帳戶結餘，沒有尾差', () => {
+  let nonzero = 0;
+  for (let i = 0; i < RUNS; i++) {
+    const R = rng(5200 + i), { g, wb } = fresh(5200 + i);
+    for (let k = 0; k < 12; k++) wb.twExtra[k] = R.pick([0, 0, R.int(-3, 3), R.int(0, 5000)]);
+    if (R.bool()) wb.tw.set(37, 2 + R.int(0, 9), R.int(1, 5000));   // 使用者自己轉出回補日常戶
+    const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0);
+    if (it && R.bool()) { g.call('borrowEnvelope_', { key: it.key, amount: R.int(1, it.safe), cat: '其他' }); g.nextRequest(); }
+    const extra = n => wb.twExtra.slice(0, n).reduce((a, b) => a + b, 0);
+    [11, 12].forEach(m => {
+      const a = g.call('getEnvelopes_', 2026, m).accounts[0];
+      assert.equal(a.buffer, extra(m)); assert.equal(a.bufferYearEnd, extra(12));
+      assert.equal(a.tail, 0); assert.equal(a.tailYearEnd, 0);
+      assert.equal(a.envSum + a.buffer + a.lines.reduce((s, L) => s + L.now, 0), a.actual);
+      assert.equal(a.lowActual, Math.min(...Array.from({ length: 13 - m }, (_, k) => wb.tw.val(7, 1 + m + k))));
+    });
+    if (extra(12)) nonzero++;
+  }
+  assert.ok(nonzero > 100, '要有足夠多組緩衝不是 0：' + nonzero);
+});
+
 // 事故：試算表在可支配現金不足時會自動刪減科目預算，借進來的錢先被公式補回那些科目，
 // 使用者選的「其他」只多了一部分（借 6000 只多 2822）。調用的金額必須全部加到選的科目。
 test('信封調用：不論試算表有沒有自動刪減預算，選的科目剛好多出借入金額，其他科目不變', () => {

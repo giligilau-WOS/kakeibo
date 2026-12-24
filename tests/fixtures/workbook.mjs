@@ -95,7 +95,21 @@ export function buildWorkbook2026(g, opt = {}) {
     tw.set(row, 1, PREPAID.items.find(x => x[0] === row)[1]);
     tw.set(row - 6, 16, PREPAID.items.find(x => x[0] === row)[1]);   // 右側預留表的標題（P 欄）
   });
-  for (let m = 1; m <= 12; m++) { tw.set(4, 16 + m, 60000); tw.set(7, 1 + m, 80000 + m * 1000); tw.set(37, 1 + m, 0); }
+  for (let m = 1; m <= 12; m++) { tw.set(4, 16 + m, m + '月'); tw.set(37, 1 + m, 0); }   // Q4:AB4 是月份標題
+  // 版面照真實試算表：B4:M4「本月預扣存入」＝右側預留合計（twExtra：多存、沒分配到信封的錢），B7:M7 累計結餘＝存入 − 支出（第 11～37 列）
+  const twExtra = [];
+  const recalcTw = () => {
+    let bal = 0;
+    for (let m = 1; m <= 12; m++) {
+      let dep = Number(twExtra[m - 1]) || 0, out = 0;
+      for (let r = 5; r <= 29; r++) dep += Number(tw.val(r, 16 + m)) || 0;
+      for (let r = 11; r <= 37; r++) out += Number(tw.val(r, 1 + m)) || 0;
+      bal += dep - out; tw.set(4, 1 + m, dep); tw.set(7, 1 + m, bal);
+    }
+  };
+  book.readHooks.push((s, rg) => { if (s === tw && rg.r <= 7) recalcTw(); });
+  book.afterWrite = s => { if (s === tw) recalcTw(); };   // App 寫入後立刻重算，和真的試算表一樣（直接比對格子時不會拿到舊值）
+  recalcTw();
   buildCardSheets(g);
   // 其他會被讀到的表
   // 收入表：版面照 2026 真實試算表（A 欄標題、第 2 列總計、B:M＝1～12 月），金額虛構
@@ -108,7 +122,7 @@ export function buildWorkbook2026(g, opt = {}) {
   // 一卡通、試算表升級旗標（ensureSchema2_ 只跑一次；測試裡視為已升級）
   g.props.set('SCHEMA2_2026', '2026-11-01 00:00');
   if (opt.ecard !== false) g.props.set('ECARD', JSON.stringify({ bal: 320, date: '2026-11-01', seen: [] }));
-  return { book, tw, month: m => book.getSheetByName('2026年' + m + '月') };
+  return { book, tw, twExtra, month: m => book.getSheetByName('2026年' + m + '月') };
 }
 
 // 「卡費」表：版面（標題文字、列的相對位置）照真實試算表，訂閱名稱與金額是虛構的

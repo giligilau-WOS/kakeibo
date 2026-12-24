@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.24-1200';
+const APP_VERSION = '2026.12.24-1300';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.24-1200';
+const NEED_BACKEND = '2026.12.24-1300';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -2660,6 +2660,14 @@ function openEnv(ym) {
   const el = $('v-env'); if (!S.env) el.innerHTML = '<div class="loading">計算各項目水位…</div>'; else el.classList.add('dim');
   call('envelopes', S.envYM).then(function (d) { el.classList.remove('dim'); S.env = d; renderEnv(); }).catch(function (e) { el.classList.remove('dim'); err(e); });
 }
+// 透支說明：錢由誰墊付（緩衝底金夠就由它，不夠就是其他信封的餘額）；帳戶結餘真的會變成負數才提醒補錢
+function overdraftNote(a) {
+  const low = a.lowActual != null ? a.lowActual : Math.min(a.actual, a.actualYearEnd), same = a.overdraftSum === a.overdraftSumYE;
+  let t = '<b>' + a.overdraft.length + ' 個信封透支' + (same ? '共 $' + fmt(-a.overdraftSum) : '（目前共 $' + fmt(-a.overdraftSum) + '，年底預估共 $' + fmt(-a.overdraftSumYE) + '）') + '</b>：' + a.overdraft.map(esc).join('、') + '。<br>';
+  if (low < 0) return t + '<b>帳戶到年底前最多會不足 $' + fmt(-low) + '，需要補錢進來。</b>';
+  if (a.bufferAfterOffset >= 0 && a.bufferAfterOffsetYE >= 0) return t + '由緩衝底金墊付，墊付後緩衝還剩 <b>' + money(a.bufferAfterOffset) + '</b>（年底預估 ' + money(a.bufferAfterOffsetYE) + '）。';
+  return t + '緩衝底金不夠，由其他信封的餘額墊付；帳戶實際還有 <b>' + money(a.actual) + '</b>（年底預估 ' + money(a.actualYearEnd) + '），到年底前都夠用。';
+}
 function renderEnv() {
   const d = S.env, el = $('v-env'), t = todayYM(), isNow = d.y === t.y && d.m === t.m;
   let h = '<button class="chip" data-ev="back" style="border:none;background:none;padding:0 8px 0 0;min-width:64px;text-align:left;color:var(--blue)">‹ 資產</button>' + monthHeader(d, 'ev', '預扣信封｜各項目水位');
@@ -2691,8 +2699,7 @@ function renderEnv() {
     if (a.tail || a.tailYearEnd) tb += ln('<span class="sub">小數尾差</span>', a.tail, a.tailYearEnd);
     tb += ln('＝ ' + esc(a.acct) + '帳戶總結餘', a.actual, a.actualYearEnd, { bold: true });
     let note = '';
-    if (a.overdraft.length) note += '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;background:var(--overSoft);color:var(--redInk)"><b>需底金沖銷 ' + a.overdraft.length + ' 個：' + a.overdraft.map(esc).join('、') + '</b>（目前 ' + money(a.overdraftSum) + '，年底 ' + money(a.overdraftSumYE) + '）<br>' +
-      '由緩衝底金抵銷後，緩衝剩 <b>' + money(a.bufferAfterOffset) + '</b>；年底預估剩 <b>' + money(a.bufferAfterOffsetYE) + '</b>' + (a.bufferAfterOffsetYE < 0 ? '，年底前需要補一點進來' : '') + '。</div>';
+    if (a.overdraft.length) note += '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;background:var(--overSoft);color:var(--redInk)">' + overdraftNote(a) + '</div>';
     if (a.ahead.length) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">暫時超前支付、年底會回正：' + a.ahead.map(esc).join('、') + '。</div>';
     if (a.carryActual != null && a.carryTotal) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">2026 年底各信封結轉 $' + fmt(a.carryTotal) + '，實際轉入 $' + fmt(a.carryActual) + '。</div>';
     h += '<div class="card"><div class="row"><b style="font-size:16px">' + esc(a.acct) + '</b><span class="sub" style="font-size:12px">本月應繳視為已繳</span></div><div style="margin-top:8px">' + tb + '</div>' + note + '</div>';
@@ -2720,7 +2727,7 @@ function renderEnv() {
         (it.attrNote.length ? '<br>（含 ' + it.attrNote.map(esc).join('、') + '）' : '') +
         (it.borrowed ? '<br><span class="fast">已借出 $' + fmt(it.borrowed) + '</span>' : '') +
         '<br>年底預估 <b class="' + (it.yearEnd < 0 ? 'over' : '') + '">' + money(it.yearEnd) + '</b>' +
-        (it.life ? '' : '<br>下次繳費：' + (it.next ? it.next.m + ' 月 $' + fmt(it.next.amount) : '今年沒有了')) + (low ? '<br><span class="over">' + (it.yearEnd < 0 ? '透支，由緩衝底金沖銷' : '暫時超前支付，年底會回正') + '</span>' : '') + '</div>' +
+        (it.life ? '' : '<br>下次繳費：' + (it.next ? it.next.m + ' 月 $' + fmt(it.next.amount) : '今年沒有了')) + (low ? '<br><span class="over">' + (it.yearEnd < 0 ? '透支，由緩衝底金或其他信封墊付' : '暫時超前支付，年底會回正') + '</span>' : '') + '</div>' +
         (it.life ? lifeFoot(d, it, isNow) :
         '<div class="row" style="margin-top:8px"><span style="font-size:13px">可調用 <b class="' + (it.safe ? 'ok' : 'done') + '">$' + fmt(it.safe) + '</b></span>' +
         (isNow && it.safe > 0 ? '<button class="tbtn" data-ev="borrow" data-k="' + esc(it.key) + '" style="color:var(--green)">調用到日常</button>' : '') + '</div>') + '</div>';
