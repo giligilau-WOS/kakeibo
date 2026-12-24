@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.24-1300';
+const APP_VERSION = '2026.12.24-1400';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.24-1300';
+const NEED_BACKEND = '2026.12.24-1400';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -1237,6 +1237,7 @@ function renderToday() {
   if (d.prepaid && d.prepaid.due.length) {
     const pp = d.prepaid, paidN = pp.due.filter(function (x) { return x.paid; }).length;
     h += '<div class="card"><div class="row"><b style="font-size:15px">本月應繳（預扣帳戶）</b><span class="tag ' + (pp.overdue ? 'over overbg' : (pp.unpaid ? 'fast fastbg' : 'ok okbg')) + '">' + (pp.overdue ? pp.overdue + ' 項逾期' : (pp.unpaid ? '還有 ' + pp.unpaid + ' 項未繳' : '全部繳清')) + '</span></div>' +
+      '<div style="font-size:13px;line-height:1.6;margin-top:4px"><b>' + pp.m + ' 月預定要繳 ' + pp.due.length + ' 項</b>：' + pp.due.map(function (x) { return esc(x.name); }).join('、') + '</div>' +
       '<div style="margin:8px 0">' + bar(pp.totalPaid, 0, Math.max(pp.totalPlanned, pp.totalPaid)).replace('class="c"', 'class="c" style="background:var(--green)"') + '</div>' +
       '<div class="row" style="margin-bottom:6px"><span class="sub" style="font-size:12px">已繳 $' + fmt(pp.totalPaid) + ' ／ 應繳 $' + fmt(pp.totalPlanned) + '（' + paidN + '/' + pp.due.length + ' 項）</span><button class="tbtn" data-act="envgo" style="font-size:13px;padding:0 12px">各項目水位 ›</button></div>' +
       pp.due.map(function (x) {
@@ -1245,8 +1246,9 @@ function renderToday() {
         // 3 天內到期：橘色標示（逾期已經是紅色按鈕）
         const dl = x.paid || x.status === 'overdue' || !x.dueDate || !S.form ? null : Math.round((new Date(x.dueDate + 'T00:00:00') - new Date(S.form.today + 'T00:00:00')) / 864e5);
         const soon = dl != null && dl >= 0 && dl <= 3 ? '<span class="duetag fast">' + (dl === 0 ? '今天到期' : dl + ' 天後到期') + '</span>' : '';
-        return '<div class="row" style="padding:8px 0;border-top:1px solid var(--chip)"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(x.name) + soon + '</span><span class="sub" style="font-size:12px">' + esc(x.acct) + '｜期限 ' + md(x.dueDate) + '｜應繳 $' + fmt(x.planned) + (x.est ? '（估）' : '') + '</span></div>' + st + '</div>';
-      }).join('') + '</div>';
+        return '<div class="row" style="padding:8px 0;border-top:1px solid var(--chip)"><div class="col" style="flex:1;min-width:0;gap:1px"><span style="font-size:14px;font-weight:500">' + esc(x.name) + (x.every == null ? '' : ' <span class="sub ppfreq" style="font-size:12px;font-weight:400">' + (x.every ? '每月' : '本月才有') + '</span>') + soon + '</span><span class="sub" style="font-size:12px">' + esc(x.acct) + '｜期限 ' + md(x.dueDate) + '｜應繳 $' + fmt(x.planned) + (x.est ? '（估）' : '') + '</span></div>' + st + '</div>';
+      }).join('') +
+      (pp.justPaid && pp.justPaid.length ? '<div class="sub" style="font-size:12px;line-height:1.6;padding-top:8px;border-top:1px solid var(--chip)">這個月不用繳：' + pp.justPaid.map(esc).join('、') + '（' + (pp.m - 1) + ' 月已繳）</div>' : '') + '</div>';
   }
   h += investH;
   h += '<div style="text-align:center;margin:4px 0 12px"><button class="chip" data-act="cfg" style="font-size:14px;color:var(--ink)">⚙ 設定</button><div class="sub" style="font-size:12px;margin-top:6px">前端版本 ' + APP_VERSION + '｜後端版本 ' + esc(S.backend === undefined ? '尚未取得（連上後會自動補上）' : (S.backend || '舊版（沒有版本號）')) + '</div></div>';

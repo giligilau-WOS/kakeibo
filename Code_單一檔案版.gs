@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.24-1300';
+const BACKEND_VERSION = '2026.12.24-1400';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -1366,6 +1366,7 @@ function getCategoryMore_(y, m, cat) {
 
 // ===== 15. 預扣帳戶繳費、預算調撥、信用卡對帳（共用《App紀錄》表）=====
 const EVERY = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], EVEN = [2, 4, 6, 8, 10, 12];
+// 每項的月份只有「整年都還沒排金額」時才用；平常哪個月要繳以試算表排的金額為準（見 prepaidDue_）
 const PREPAID = {
   2026: [
     { acct: '台銀', sheet: '台銀帳戶(預扣及攤平)', firstCol: 2, items: [
@@ -1489,22 +1490,29 @@ function prepaidItems_(y) {
   return out;
 }
 function dueDate_(y, m, dueDay) { const d = dueDay || daysIn_(y, m); return y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(d, daysIn_(y, m))).padStart(2, '0'); }
+// 這個月要不要繳：試算表那個月有排金額就要；每月固定的項目沒填金額也算；整年都沒排金額才看 PREPAID 的月份
+function prepaidDue_(it, m) {
+  if (it.plan[m - 1] > 0 || it.months.length === 12) return true;
+  return !it.plan.some(function (x) { return x > 0; }) && it.months.indexOf(m) >= 0;
+}
 function getPrepaid_(y, m) {
   y = +y; m = +m;
   const items = prepaidItems_(y), log = readLog_(y).filter(function (r) { return r.type === '繳費'; }), today = todayStr_();
   const list = items.map(function (it) {
     const paid = log.filter(function (r) { return r.target === it.key && r.m === m; });
-    const due = it.months.indexOf(m) >= 0;
+    const due = prepaidDue_(it, m);
     let planned = it.plan[m - 1], est = false;
     if (!planned) { const nz = it.plan.filter(function (x) { return x > 0; }); if (nz.length) { planned = Math.round(nz.reduce(function (a, b) { return a + b; }, 0) / nz.length); est = true; } }
     const paidAmt = paid.reduce(function (s, r) { return s + r.amount; }, 0);
     const dd = dueDate_(y, m, it.dueDay);
     const status = paid.length ? 'paid' : (!due ? 'none' : (today > dd ? 'overdue' : (today >= dueDate_(y, m, Math.max(1, (it.dueDay || daysIn_(y, m)) - 5)) ? 'soon' : 'todo')));
-    return { key: it.key, acct: it.acct, name: it.name, due: due, dueDate: dd, planned: planned, est: est, paid: paidAmt,
+    return { key: it.key, acct: it.acct, name: it.name, due: due, every: it.months.length === 12, dueDate: dd, planned: planned, est: est, paid: paidAmt,
              paidDate: paid.length ? paid[paid.length - 1].date : '', logRows: paid.map(function (r) { return r.row; }), status: status };
   });
   const shown = list.filter(function (x) { return x.due || x.paid; });
-  return { y: y, m: m, items: list, due: shown,
+  // 上個月剛繳、這個月不用繳的（1 月不跨年看：兩年的列號不同）
+  const justPaid = list.filter(function (x) { return !x.due && !x.paid && log.some(function (r) { return r.target === x.key && r.m === m - 1; }); }).map(function (x) { return x.name; });
+  return { y: y, m: m, items: list, due: shown, justPaid: justPaid,
            totalPlanned: shown.filter(function (x) { return x.due; }).reduce(function (s, x) { return s + x.planned; }, 0),
            totalPaid: shown.reduce(function (s, x) { return s + x.paid; }, 0),
            unpaid: shown.filter(function (x) { return x.due && !x.paid; }).length,

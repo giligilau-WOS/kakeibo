@@ -411,6 +411,34 @@ test('信封調用：借出時水位減少借出額；歸還後帳上淨額為 0
   }
 });
 
+// 事故：要不要繳用寫死的月份判斷，雙月項目 11 月繳過，12 月又列出來
+test('本月應繳：以試算表排的月份為準；每月項目沒填金額也列；提早繳過就不再列', () => {
+  let early = 0;
+  for (let i = 0; i < RUNS; i++) {
+    const R = rng(6100 + i), { g, wb } = fresh(6100 + i), items = Array.from(g.get('PREPAID')[2026][0].items);   // 轉成這裡的陣列，deepEqual 才比得起來
+    items.forEach(([row]) => { const none = R.int(0, 5) === 0; for (let m = 1; m <= 12; m++) wb.tw.set(row, 1 + m, !none && R.bool() ? R.int(1, 9000) : R.pick(['', 0])); });
+    const val = (row, m) => Number(wb.tw.val(row, 1 + m)) || 0, all = Array.from({ length: 12 }, (_, k) => k + 1);
+    const want = m => items.filter(([row, , months]) => val(row, m) > 0 || months.length === 12 || (!all.some(k => val(row, k) > 0) && months.includes(m))).map(x => '台銀:' + x[0]);
+    const due = m => Array.from(g.call('getPrepaid_', 2026, m).due).map(x => x.key);
+    [R.int(1, 10), 11, 12].forEach(m => {
+      assert.deepEqual(due(m), want(m), m + ' 月');
+      const p = g.call('getPrepaid_', 2026, m); assert.equal(p.unpaid, want(m).length); assert.equal(p.justPaid.length, 0);
+    });
+    // 12 月才排的項目在 11 月提早繳：11 月列為已繳，12 月不再列，並出現在「上個月已繳」
+    const it = items.find(([row, , months]) => months.length < 12 && val(row, 11) === 0 && val(row, 12) > 0);
+    if (!it) continue;
+    early++;
+    const key = '台銀:' + it[0], before = val(it[0], 12);
+    g.call('recordPrepaid_', { key, amount: R.int(1, 9000), date: '2026-11-18' }); g.nextRequest();
+    assert.ok(due(11).includes(key)); assert.ok(!due(12).includes(key));
+    assert.deepEqual(Array.from(g.call('getPrepaid_', 2026, 12).justPaid), [it[1]]);
+    const row = g.call('readLog_', 2026).filter(l => l.type === '繳費' && l.target === key).pop().row;
+    g.call('deleteLog_', 2026, row); g.nextRequest();
+    assert.equal(val(it[0], 12), before); assert.ok(due(12).includes(key)); assert.equal(g.call('getPrepaid_', 2026, 12).justPaid.length, 0);
+  }
+  assert.ok(early > 100, '提早繳的情況要夠多：' + early);
+});
+
 // 事故：緩衝底金的存入讀到「1月、2月…」標題列，存入當成 0，畫面顯示緩衝剩負幾十萬
 test('台銀總覽：緩衝底金＝多存沒分配的錢；信封＋緩衝＋單獨列出的進出剛好等於帳戶結餘，沒有尾差', () => {
   let nonzero = 0;

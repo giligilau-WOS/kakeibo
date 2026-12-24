@@ -143,6 +143,17 @@ try {
     g.nextRequest(); const due = g.call('getDashboard_', '2026-11-18').prepaid.due.filter(x => !x.paid && x.status !== 'overdue' && x.dueDate <= '2026-11-21' && x.dueDate >= '2026-11-18');
     assert.equal(m.dueTags.length, due.length, '3 天內到期的項目都要標示');
     await p2.screenshot({ path: join(OUT, '26-今日頁.png') });
+    // 本月應繳：標題下列出本月項目、每項標週期、底部寫上個月已繳而這個月不用繳的（名稱虛構）
+    const pc = await p2.evaluate(() => {
+      const p = S.dash.prepaid, card = () => [...document.querySelectorAll('#v-today .card')].find(c => /本月應繳（預扣帳戶）/.test(c.innerText));
+      const t0 = card().innerText, freq = [...card().querySelectorAll('.ppfreq')].map(x => x.textContent);
+      p.justPaid = ['項目甲', '項目乙']; renderToday(); const c = card(); c.scrollIntoView({ block: 'center' });
+      return { t0, freq, t1: c.innerText, m: p.m, names: p.due.map(x => x.name), every: p.due.map(x => x.every ? '每月' : '本月才有') };
+    });
+    assert.ok(pc.t0.includes(pc.m + ' 月預定要繳 ' + pc.names.length + ' 項：' + pc.names.join('、')), pc.t0); assert.doesNotMatch(pc.t0, /這個月不用繳/);
+    assert.deepEqual(pc.freq, pc.every);
+    assert.ok(pc.t1.includes('這個月不用繳：項目甲、項目乙（' + (pc.m - 1) + ' 月已繳）'), pc.t1);
+    await p2.screenshot({ path: join(OUT, '26b-本月應繳.png') });
     await p2.click('#v-today .verse');
     assert.ok(await p2.evaluate(() => { const t = document.querySelector('#v-today .verse .t'); return document.querySelector('#v-today .verse').getAttribute('aria-expanded') === 'true' && t.scrollWidth <= t.clientWidth + 1 && getComputedStyle(t).whiteSpace !== 'nowrap'; }), '點經文要展開全文（不截斷）');
     assert.match(await p2.locator('#v-today .verse').innerText(), /和合本/);
