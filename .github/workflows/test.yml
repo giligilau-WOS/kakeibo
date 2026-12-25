@@ -49,6 +49,8 @@ jobs:
         run: node tests/e2e.mjs
       - name: 購車評估
         run: node tests/car-e2e.mjs
+      - name: 購車評估獨立驗算
+        run: node tests/car-oracle.mjs
       - name: 失敗時保留截圖
         if: failure()
         uses: actions/upload-artifact@v4

@@ -23,6 +23,8 @@
 | `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號、`.gs`／`.md` 疑似實際金額（`node tools/check.mjs`） |
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |
 | `.github/workflows/test.yml` | GitHub Actions：每次推送自動跑 `check.mjs` 與屬性測試；推到 `main` 再加跑兩組畫面流程測試。失敗會寄信通知，不會擋推送或部署 |
+| `tests/car-oracle.mjs` | 購車評估的獨立驗算：不看頁面的計算程式，另寫一份算法，用亂數假資料比對 |
+| `reports/` | 購車評估每次改版的驗收報告（由沒參與實作的 subagent 寫）。repo 公開，**不能寫金額**，`check.mjs` 會擋 |
 | `REVIEW.md` | Code review 規範與依 diff 觸發的檢查表 |
 | `.claude/skills/verify/` | 提交前驗證技能（`/verify`） |
 | `.claude/skills/ui-ux-pro-max/` | 外部 UI/UX 設計技能（MIT，來源見資料夾內 `SOURCE.txt`），改介面時參考；原樣複製，更新時整個資料夾換新，不要在裡面改 |
@@ -39,7 +41,7 @@
   - **手動（自我更新壞掉時的備援）**：打開 `https://raw.githubusercontent.com/giligilau-WOS/kakeibo/main/Code_單一檔案版.gs` 全選複製，到 Apps Script「Giau的家計簿 App」把「程式碼」全部取代貼上並儲存（`appsscript.json` 有改也要一起貼），再點「部署 → 管理部署 → 編輯（鉛筆）→ 版本：新版本 → 部署」。
 - 後端有改的話，回報時要明確寫出「需要更新後端（App 按立即更新）」。只改前端就不用。
 - 自我更新只會在 `BACKEND_VERSION` 變新時部署，所以改 `.gs` 或 `appsscript.json` 都必須調高它（`tools/check.mjs` 會擋）。`appsscript.json` 明確列了 `oauthScopes`，**程式用到新的 Google 服務時要同步加授權範圍**（`check.mjs` 會檢查常見服務），加了之後使用者要在編輯器執行一次 `更新到最新版` 重新授權。
-- **版本號**：改 `.gs` 要調高 `BACKEND_VERSION`；改 `index.html` 要調高 `APP_VERSION`；前端用到後端新功能時，把 `NEED_BACKEND` 調到對應的後端版本（`tools/check.mjs` 會擋忘記升版）。手機連到的後端比 `NEED_BACKEND` 舊時，App 頂端會提醒「後端還沒部署新版本」，今日頁底部也會顯示前後端版本。
+- **版本號**：改 `.gs` 要調高 `BACKEND_VERSION`；改 `index.html` 要調高 `APP_VERSION`；改 `car.html` 要調高 `CAR_VERSION`（印在核對單上）；前端用到後端新功能時，把 `NEED_BACKEND` 調到對應的後端版本（`tools/check.mjs` 會擋忘記升版）。手機連到的後端比 `NEED_BACKEND` 舊時，App 頂端會提醒「後端還沒部署新版本」，今日頁底部也會顯示前後端版本。
 - 使用者如果直接在 Apps Script 編輯器裡改了程式，要請他把整份貼回 repo，否則下次貼上時會覆蓋掉那些修改。
 
 ## 資料與帳戶模型

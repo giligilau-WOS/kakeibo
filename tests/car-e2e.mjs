@@ -9,6 +9,20 @@ const require = createRequire(import.meta.url);
 const path = { join };
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = require('playwright');
+// 分三段平行跑（每段各開瀏覽器，內容互不相干）：不帶 CAR_PART 時自己開三個子行程，全部跑完才算數；CAR_PART=1／2／3 只跑那一段
+const PART = +process.env.CAR_PART || 0, on = n => PART === n;
+if (!PART) {
+  const { spawn } = await import('node:child_process');
+  const res = await Promise.all([1, 2, 3].map(n => new Promise(done => {
+    const c = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, CAR_PART: String(n) } }); let out = '';
+    c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { out += d; });
+    c.on('close', code => done({ n, code, out }));
+  })));
+  for (const x of res) console.log(`── 第 ${x.n} 段（結束碼 ${x.code}）\n${x.out.trim()}`);
+  const bad = res.filter(x => x.code !== 0 || !/✔/.test(x.out));   // 整段沒跑到也算失敗
+  console.log(bad.length ? `第 ${bad.map(x => x.n).join('、')} 段失敗` : '全部通過');
+  process.exit(bad.length ? 1 : 0);
+}
 let failed = 0;
 const expect = (ok, what) => { if (!ok) { failed++; console.log('✘ ' + what); } else console.log('✔ ' + what); };
 // 假試算表：數字全部虛構（repo 是公開的，絕對不能用家裡真實的收入、預算、餘額）。
@@ -103,6 +117,8 @@ async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache 
   await pg.goto('file://' + path.join(root, 'car.html')); await pg.waitForTimeout(1500);
   return { pg, errs, calls };
 }
+// 三類計數全數相符時的文字：試算表比對 a/a・重算 b/b（提醒另外列，不算通過）
+const VF_ALL = /^試算表比對 ([1-9]\d*)\/\1・重算 ([1-9]\d*)\/\2(?!\d)/;
 const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidden ? '' : document.getElementById('gateT').textContent + '｜' + document.getElementById('gateS').textContent,
   src: document.getElementById('srcText').innerText.replace(/\s+/g, ' '), badge: document.getElementById('verifyBadge').textContent, head: document.getElementById('cHead').textContent, inc: document.getElementById('incMode').value }));
 (async () => {
@@ -110,14 +126,16 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   { const nc = b.newContext.bind(b); b.newContext = (o = {}) => nc(Object.assign({ serviceWorkers: 'block' }, o)); }   // 預設擋 Service Worker：避免它接手請求、繞過假後端（只有專門測離線開啟的步驟會打開）
   const ok = p => async body => body.method === 'carData' ? { ok: true, data: carData(p) } : body.method === 'version' ? { ok: true, data: { backend: 'x' } } : body.method === 'carProfile' ? { ok: true, data: Object.assign({}, body.args, { savedAt: 'now' }) } : { ok: false, error: '未知的功能：' + body.method };
 
-  let r = await page(b, { cfg: false, handler: ok(PROFILE) });
+  let r;
+  if (on(1)) {
+  r = await page(b, { cfg: false, handler: ok(PROFILE) });
   { const s = await st(r.pg); expect(/還沒連線/.test(s.gate) && !r.errs.length, '沒連線設定：顯示連線畫面、沒有錯誤'); }
   await r.pg.click('#gateB button'); await r.pg.fill('#cfgUrl', URL0 + '?k=pw'); await r.pg.fill('#cfgKey', ''); await r.pg.click('#cfgSave'); await r.pg.waitForTimeout(1200);
   { const s = await st(r.pg), cfg = JSON.parse(await r.pg.evaluate(() => localStorage.getItem('kakeiboCfg'))); expect(!s.gate && cfg.k === 'pw' && !/\?k=/.test(cfg.url) && r.calls.map(c => c.method).join() === 'version,carData', '貼上含 ?k= 的網址：拆出密碼、存進 kakeiboCfg、讀到資料'); }
   await r.pg.context().close();
 
   r = await page(b, { handler: ok(PROFILE) });
-  { const s = await st(r.pg); expect(!s.gate && /家計簿試算表/.test(s.src) && /通過/.test(s.badge) && /^買 CQ373/.test(s.head) && s.inc === 's1' && !r.errs.length, '正常讀取：有結論、帳目核對通過、保守用試算表收入'); }
+  { const s = await st(r.pg); expect(!s.gate && /家計簿試算表/.test(s.src) && VF_ALL.test(s.badge) && /^買 CQ373/.test(s.head) && s.inc === 's1' && !r.errs.length, '正常讀取：有結論、帳目核對通過、保守用試算表收入'); }
     for (const t of ['cars', 'trend', 'ledger']) { await r.pg.click('#tabbtn-' + t); await r.pg.waitForTimeout(300); }
   { // 逐月明細的緊急預備金區塊：存入、動用、水位放在一起，水位＝上月＋本月進出
     await r.pg.click('#ledgerSubTabs [data-sub="monthly"]'); await r.pg.waitForTimeout(200);
@@ -203,11 +221,12 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const lv = livingOf(x, 2028);
       // 模擬延到 2034 年底：84 期都在模擬期間內，完整利息＝模擬期間利息，最後車貸餘額是 0
       let lb = Math.max(0, x.rows.at(-1).loanBal), rest = 0, k = 0; while (lb > 0.5 && k < 12) { const it = lb * read().rate / 12; rest += it; lb -= Math.min(lb, x.paymentNow - it); k++; }
-      const d27 = x.rows.filter(z => z.y === 2027 && z.draw > 0.5);
+      // 2027 動用備用金：付了頭期可能就不用動用，所以用全額貸款的那一份看有沒有寫進時程
+      const keep = state.report, full = planSnapshot(); state.report = full; renderReport(); const fullTxt = document.getElementById('rpBody').innerText, d27 = full.r.rows.filter(z => z.y === 2027 && z.draw > 0.5); state.report = keep; renderReport();
       return { bad: /已補滿|1 月年終/.test(html), yearsOk, intOk: Math.abs(x.interestAll - x.interestTotal - rest) < 1 && html.includes(f(x.interestAll)) && rest === 0 && x.rows.at(-1).loanBal < 0.5,
         livOk: html.includes(`一般月份實際 ${f(livingOf(x, 2028).normal)} 元（約 ${f(livingOf(x, 2028).normal / 30)} 元/天`) && html.includes(`生活費用一般月份實際 ${f(livingOf(x, 2028).normal)}`),
         janOk: true,
-        d27Ok: d27.length > 0 && html.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('[data-total]').textContent) && n(el.querySelector('[data-total]').textContent) === x.netEnd && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: (() => { const ys = [...new Set(x.rows.filter(z => z.draw > 0.5).map(z => z.y))], m = html.match(/緊急備用金：(\d{4})(?:～(\d{4}))? 年會動用(?:，(\d{4}) 年起不再動用)?/);
+        d27Ok: d27.length > 0 && fullTxt.includes(f(d27.reduce((t, z) => t + z.draw, 0))), etfNote: /ETF 以年化/.test(html) && (() => { const el = document.getElementById('rpNet'), n = t => +t.replace(/[^\d-]/g, ''); return [...el.querySelectorAll('[data-n]')].reduce((t, e) => t + (e.hasAttribute('data-neg') ? -1 : 1) * n(e.textContent), 0) === n(el.querySelector('[data-total]').textContent) && n(el.querySelector('[data-total]').textContent) === x.netEnd && /郵局公教優存/.test(el.textContent) && /0050/.test(el.textContent); })(), titheS2: /含加薪奉獻/.test(html), cyc: (() => { const ys = [...new Set(x.rows.filter(z => z.draw > 0.5).map(z => z.y))], m = html.match(/緊急備用金：(\d{4})(?:～(\d{4}))? 年會動用(?:，(\d{4}) 年起不再動用)?/);
           return ys.length ? !!m && +m[1] === ys[0] && +(m[2] || m[1]) === ys[ys.length - 1] && (ys[ys.length - 1] === 2034 ? !m[3] : +m[3] === ys[ys.length - 1] + 1) : /到 2034 年不會動用/.test(html); })(), liv: html.includes(f(lv.normal)) && html.includes(f(lv.avg)), minTxt: html.includes(f(x.minBal)) && /不含稅保信封/.test(html), stress: [...document.querySelectorAll('#cStress th')].some(th => /4% 沒通過/.test(th.textContent)) };
     });
     await r.pg.click('#rpClose');
@@ -376,12 +395,12 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const rows = [...document.querySelectorAll('#ngScen tr')].slice(1).map(tr => [...tr.cells].map(c => c.textContent));
       const want = [[true, true], [true, false], [false, true], [false, false]].map(([a, b]) => S.car.price + carCost(Object.assign({}, S.p, { proj9: a, fskFree: b })).addon);
       const ng = document.getElementById('ngBody').innerText;
-      return { cost: tot === n(el.querySelector('[data-total]').textContent) && tot === S.r.principal0 && /太太年終直付/.test(el.textContent),
+      return { cost: tot === n(el.querySelector('[data-total]').textContent) && tot === S.need && L.list === S.need && S.down > 0 && tot - S.down === S.r.principal0 && document.getElementById('rpDown').textContent.includes(`${fmt(S.need)} − 頭期 ${fmt(S.down)} ＝ 實貸 ${fmt(S.r.principal0)}`) && /太太年終直付/.test(el.textContent),
         scen: rows.length === 4 && rows.every((c, i) => n(c[4]) === want[i] && (want[i] <= L.ok ? /達開口目標|可成交/.test(c[5]) : /超過/.test(c[5]))),
         rules: /車機三選一/.test(ng) && /保險禮包公式/.test(ng) && /撞單/.test(ng) && !/丙式險 2\.2 萬/.test(ng) };
     });
     await r.pg.click('#rpClose');
-    expect(rq.cost && rq.scen && rq.rules, '報告總價拆解表加總＝實貸並註明太太直付；談價攻略四種配件情境的實貸與落點正確、有防坑規則');
+    expect(rq.cost && rq.scen && rq.rules, '報告總價拆解表加總＝辦到好總價、減頭期＝實貸，談價用總價；註明太太直付；談價攻略四種配件情境的實貸與落點正確、有防坑規則');
   }
   { // 國旅專款：2027 補存＋預存明年；2028 起每月只存「每年撥出 ÷ 12」，家用與信封都不再每年多 5,000 的那種外推
     const t = await r.pg.evaluate(() => {
@@ -432,7 +451,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const flow = [...B.querySelectorAll('.rp-flow li')].map(e => e.innerText);
       const keepBudget = [...B.querySelectorAll('.rp-keep')].some(e => /三、預算怎麼調/.test(e.innerText) && e.querySelector('table.detail') && /一般月份實際/.test(e.innerText));
       return { tags: B.querySelectorAll('.rp-tag').length === settingsList(S.p).length,
-        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.payment0 + S.p.taxIns)) && /單車淨成本/.test(k[1]) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
+        kpi: k.length === 4 && /實貸總額/.test(k[0]) && k[0].includes(wan(x.principal0)) && k[1].includes(f(x.carMonthly)) && k[1].includes(f(x.paymentNow)) && /貸款月付/.test(k[1]) && k[2].includes(f(S.h.spare)) && k[3].includes(f(x.minBal)) && k[3].includes(f(t.bal + t.efWide)),
         tiers: (() => { const T = S.tiers, P = x.principal0, want = T.comfort != null && P <= T.comfort ? 0 : T.opt != null && P <= T.opt ? 1 : T.max != null && P <= T.max ? 2 : 3;
           const tds = [...B.querySelectorAll('.rp-tiers td')]; return tds.length === 3 && (want === 3 ? hits === 0 && over : hits === 1 && tds[want].classList.contains('hit') && !over); })(),
         flow: flow.length === 2 && /^來源/.test(flow[0]) && flow[0].includes(f(x.lump.total)) && /^去向/.test(flow[1]),
@@ -462,7 +481,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(tierRuns.every(([w, h]) => h === (w === 3 ? -1 : w)) && new Set(tierRuns.map(x => x[0])).size >= 3, '報告：能貸多少在寬裕／建議／極限／超過各種情況都標對格子' + ' ' + JSON.stringify(tierRuns));
   }
   await r.pg.click('#tabbtn-buy'); await r.pg.click('#cNegoBtn'); await r.pg.waitForTimeout(300); expect(await r.pg.$eval('#ngDlg', e => e.open), '談價小卡打得開'); await r.pg.click('#ngClose');
-  await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(/通過/.test(await r.pg.$eval('#rpMeta', e => e.textContent)), '報告打得開、核對通過'); await r.pg.click('#rpClose');
+  await r.pg.click('#cReportBtn'); await r.pg.waitForTimeout(300); expect(VF_ALL.test((await r.pg.$eval('#rpMeta', e => e.textContent)).split('帳目核對 ')[1] || ''), '報告打得開、核對沒有不符'); await r.pg.click('#rpClose');
   { // 列印／存成 PDF：內容放進 #printArea、切淺色、檔名帶車型日期；印完還原
     await r.pg.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); window.print = () => { const a = document.getElementById('printArea'); window.__p = { title: document.title, theme: document.documentElement.getAttribute('data-theme'), html: a.innerHTML, land: a.className, page: (document.getElementById('printPage') || {}).textContent || '' }; }; });
     const run = async (open, btn) => { await open(); await r.pg.click(btn); await r.pg.waitForTimeout(200); const x = await r.pg.evaluate(() => window.__p); await r.pg.evaluate(() => window.dispatchEvent(new Event('afterprint'))); const after = await r.pg.evaluate(() => [document.title, document.documentElement.getAttribute('data-theme'), getComputedStyle(document.getElementById('printArea')).display]); return { x, after }; };
@@ -551,7 +570,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   await r.pg.context().close();
 
   r = await page(b, { handler: ok(null) });
-  { const s = await st(r.pg); expect(s.inc === 's1' && /通過/.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
+  { const s = await st(r.pg); expect(s.inc === 's1' && VF_ALL.test(s.badge) && !/不準/.test(s.src), '沒有個人參數：保守直接用試算表收入、核對通過'); }
   { const u = await r.pg.evaluate(() => { document.getElementById('reportBtn').click(); const t = document.getElementById('carCostSum').textContent, rp = document.getElementById('rpBody').innerText; document.getElementById('rpClose').click(); return [t, rp]; });
     expect(/還沒填：空車折讓、首年保費、第 2 年起保費、小白每月稅險保/.test(u[0]) && /還沒填：空車折讓/.test(u[1]), '沒存過車價欄位：進階設定與報告都提醒還沒填哪些'); }
   { // 沒存過的欄位顯示使用中的值與來源；樂觀用估算值
@@ -590,6 +609,8 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
   { const s = await st(r.pg); expect(!s.gate && /上次讀到/.test(s.src) && /密碼不對/.test(s.src), '密碼錯但有快取：顯示上次資料並說明原因'); }
   await r.pg.context().close();
 
+  }
+  if (on(2)) {
   { // 審計收尾：燈號分級、行動清單排序、負零、新支出文案
     r = await page(b, { handler: ok(PROFILE) });
     const lv = await r.pg.evaluate(() => {
@@ -679,7 +700,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const ng = await pg.evaluate(() => { const S = planSnapshot(), L = negoLines(S); return { L, opt: S.tiers.opt, list: S.r.principal0 }; });
     expect(ng.L.fit === (ng.opt != null && ng.opt >= ng.list) && (ng.L.fit ? /比報價/.test(ngTxt) : /比可以成交再少 2 萬/.test(ngTxt) && !/比報價 [\d.]+ 萬 少 2 萬/.test(ngTxt)) &&
       (ng.L.overWalk === /已超過放棄線/.test(ngTxt)), '談價小卡：開口目標說明和數字一致，超過放棄線有提醒');
-    const fitCase = await pg.evaluate(() => { const L = negoLines({ r: { principal0: 758800 }, tiers: { opt: 758800, max: 800000 } }); return L.fit && !L.overWalk; });
+    const fitCase = await pg.evaluate(() => { const L = negoLines({ need: 758800, tiers: { opt: 758800, max: 800000 } }); return L.fit && !L.overWalk; });
     expect(fitCase, '談價：報價剛好等於建議額度時算「在建議內」（不被取整誤判）');
     // 3) 結論橫幅：要付頭期的分支，燈號＝付頭期後重算的燈號
     const bn = await pg.evaluate(() => {
@@ -997,13 +1018,13 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const first = await m.pg.evaluate(() => {
       const inView = id => { const r = document.getElementById(id).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; };
       const k = [...document.querySelectorAll('#cKpi .hkpi')];
-      return { pill: inView('cPill'), head: inView('cHead'), kpi: inView('cKpi') && k.length === 3, sum: document.getElementById('topSum').textContent,
+      return { pill: inView('cPill'), head: inView('cHead'), kpi: inView('cKpi') && k.length === 3, sum: document.getElementById('topSum').textContent, vf: inView('verifyBadge') && document.getElementById('verifyBadge').textContent,
         folds: [...document.querySelectorAll('details.fold')].map(d => d.open), scroll: document.documentElement.scrollWidth };
     });
     const hiddenTop = !(await vis('#incBadge')) && !(await vis('#scnBar')) && !(await vis('#srcBar'));
     expect(first.pill && first.head && first.kpi && first.scroll === 390, '手機首屏：燈號、一句話結論、3 個數字都在第一個畫面內，不橫向捲動');
-    expect(hiddenTop && /收入：保守/.test(first.sum) && /核對/.test(first.sum), '手機頂端：收入、核對、情境、資料來源收成一行摘要（寫出收入與核對結果）');
-    expect(first.folds.length === 7 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、交車月、頭期、資產累積、壓力表、怎麼省預設收起');
+    expect(hiddenTop && /收入：保守/.test(first.sum) && !/試算表比對/.test(first.sum) && first.vf && VF_ALL.test(first.vf), '手機頂端：收入、情境、資料來源收成一行摘要；核對結果改在常駐狀態列、不重複');
+    expect(first.folds.length === 9 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、交車月、頭期、資產累積、壓力表、怎麼省、購車菜單、簽約 3 件事預設收起');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
     const opened = (await vis('#incBadge')) && (await vis('#scnBar')) && (await vis('#srcBar')) && await m.pg.evaluate(() => document.getElementById('topToggle').getAttribute('aria-expanded') === 'true');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
@@ -1013,9 +1034,11 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const warnShown = await m.pg.evaluate(() => { const s = document.getElementById('srcBar'), old = s.className; s.classList.add('warn'); const r = s.getBoundingClientRect().height > 0; s.className = old; return r; });
     expect(warnShown, '手機頂端：資料讀取有警告時，收起狀態照樣顯示資料來源列');
     // 帳目核對不符時，摘要用紅字
-    const badSum = await m.pg.evaluate(() => { const v = document.getElementById('verifyBadge'), oc = v.className, ot = v.textContent; v.className = 'pill-btn bad'; v.textContent = '❌ 帳目核對 1 項不符'; renderTopSum();
-      const r = !!document.querySelector('#topSum .bad') && /1 項不符/.test(document.getElementById('topSum').textContent); v.className = oc; v.textContent = ot; renderTopSum(); return r; });
-    expect(badSum, '手機頂端：帳目核對有不符時，摘要用紅字寫出來');
+    await m.pg.evaluate(() => { SHEET27.income += 1000; renderVerify(); }); await m.pg.waitForFunction(() => document.getElementById('verifyBadge').getAnimations().length === 0);
+    const badSum = await m.pg.evaluate(() => {
+      const v = document.getElementById('verifyBadge'), c = verifyCount(state.verify), r = v.getBoundingClientRect(), red = document.createElement('i'); red.style.color = 'var(--red-ink)'; document.body.appendChild(red);
+      const o = { bad: c.bad > 0, txt: v.textContent.includes(`${c.bad} 項不符`), color: getComputedStyle(v).color === getComputedStyle(red).color, seen: r.height > 0 && r.bottom <= innerHeight }; red.remove(); SHEET27.income -= 1000; renderVerify(); return o; });
+    expect(badSum.bad && badSum.txt && badSum.color && badSum.seen, '手機頂端：帳目核對有不符時，收起狀態也看得到紅字「n 項不符」' + JSON.stringify(badSum));
     // 點開卡片看得到內容
     await m.pg.click('#foldCmp > summary'); await m.pg.waitForTimeout(100);
     expect(await vis('#cCompare .cmp-col'), '手機：點「兩種花法的比較」展開兩欄');
@@ -1050,6 +1073,159 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(desk.folds.every(Boolean) && desk.top === 'none' && desk.inc, '桌機：卡片預設展開、頂端照舊全部顯示（沒有手機摘要列）');
     await d.pg.context().close();
   }
+  { // 閱讀動線（C 節）一：分段標題、狀態列、養車口徑、每月剩顏色、按基準先確認
+    const D8 = n => new Date(Date.now() - n * 864e5).toISOString();
+    let at = D8(0), fail = false, active = '', actual27 = [];
+    const presets = [{ id: 'p1', name: '計畫甲', savedAt: 'now', s: { regular: 24000 } }];
+    const handler = async body => body.method !== 'carData' ? { ok: true, data: { backend: 'x' } } : fail ? { ok: false, error: '密碼不對' } : { ok: true, data: Object.assign(carData(PROFILE), { at, presets, presetActive: active, actual27 }) };
+    const r = await page(b, { handler }), pg = r.pg, dlg = [];
+    let answer = false; pg.on('dialog', d => { dlg.push(d.message()); return answer ? d.accept() : d.dismiss(); });
+    // C1：改「目前設定」的生活費 → 第一段（結論、壓力、怎麼省）一個字都不變，第二段（挑車、交車月、頭期、009816）都跟著變；情境比較自成一段
+    const snap = () => pg.evaluate(() => { showTab('buy'); renderScnCompare(); const T = e => e.textContent, out = {}; let sec = '';
+      for (const e of document.getElementById('tab-buy').children) { if (e.classList.contains('basis')) { sec = e.id; out[sec] = { title: T(e), hidden: e.hidden, cards: [] }; } else if (!e.hidden) out[sec].cards.push([(e.querySelector('table[id], #cPick, #cKpi') || e).id, T(e)]); }
+      return out; });
+    const s0 = await snap(); await pg.evaluate(() => { const e = document.getElementById('regular'); e.value = +e.value - 3000; e.dispatchEvent(new Event('input', { bubbles: true })); }); const s1 = await snap();
+    const ids = s => [...s.secPlan.cards, ...s.secStress.cards].map(c => c[0]).join() + '｜' + s.secNow.cards.map(c => c[0]).join() + '｜' + s.secScn.cards.map(c => c[0]).join();
+    const same = k => s0[k].cards.map((c, i) => c[1] === s1[k].cards[i][1]);
+    expect(ids(s0) === 'cKpi,cStress,cSave｜cPick,monthTable,downTable,accTable｜scnTable' && [...same('secPlan'), ...same('secStress')].every(Boolean) && same('secNow').every(x => !x) && /^照目前設定/.test(s0.secNow.title) && s0.secNow.title !== s1.secNow.title,
+      '結論頁分段：改目前設定時，第一段不變、「照目前設定」那段每張卡都變' + JSON.stringify([ids(s0), same('secPlan'), same('secStress'), same('secNow')]));
+    const basis = await pg.evaluate(() => {
+      const out = [], seen = new Set(), ar = D.actualRegular, ai = D.actualIrregular, tw0 = D.tw, car0 = state.car, inc = document.getElementById('incMode'), inc0 = inc.value, $ = id => document.getElementById(id);
+      for (const [act, car, im, twd] of [[null, 'CQ373', 's1', 0], [[9000, 0], 'CQ335', 's2', 0], [null, 'YETI', 's2', 0], [null, 'CQ335', 's2', -12000]]) {
+        D.tw = tw0 + twd; [D.actualRegular, D.actualIrregular] = act || [ar, ai]; state.car = car; $('car').value = car; inc.value = im; render();
+        const p = read(), bp = planOf(p, car), nq = nowQ(p), title = $('secPlan').textContent, shown = $('cKpi').querySelector('.v').textContent, stress = health(bp.plan, car).spare, txt = v => (v < 0 ? '缺 ' : '') + fmt(Math.abs(v));
+        const m = title.match(/頭期 ([\d.]+) 萬/), want = title === '照現在的花法' ? health(nq, car).spare : title === '照 2027 預算' && car === 'YETI' || title === '照調整後的花法' ? stress
+          : m && title.startsWith('照調整後的花法＋頭期') ? health(bp.plan, car, { loanOverride: state.concl.A.need - Math.round(m[1] * 10000) }).spare : NaN;
+        seen.add(m ? 'down' : title); const st = [...$('cStress').rows].find(t => /每月剩/.test(t.textContent)).cells[1].textContent;
+        out.push(shown === txt(want) && st === txt(stress) && $('secStress').hidden === /^照(調整後的花法|2027 預算| 2027 預算)$/.test(title) && ($('secStress').hidden || /^照調整後的花法（全額貸款）$/.test($('secStress').textContent)));
+      }
+      D.actualRegular = ar; D.actualIrregular = ai; D.tw = tw0; state.car = car0; $('car').value = car0; inc.value = inc0; render();
+      return { ok: out, seen: [...seen] };
+    });
+    expect(basis.ok.every(Boolean) && basis.seen.length === 4, '結論頁標題＝數字真正用的花法（現在／調整後／加頭期／大白），壓力表不同套時另外標' + JSON.stringify(basis));
+    // C8：每月養車每一處同一個值；副標加得起來；顏色門檻一致
+    const car = await pg.evaluate(() => {
+      const $ = id => document.getElementById(id), n = t => +t.replace(/[^\d-]/g, ''), out = [], num = e => n(e.textContent); showTab('cars');
+      for (const [dest, white] of [['cash', true], ['paydown', true], ['paydown', false], ['etf', true]]) {
+        state.dest = dest; $('fillEF').checked = false; $('wifeWhite').checked = white; render();
+        const p = read(), x = simulate(p, state.car), v = Math.round(x.paymentNow + p.taxIns - (white ? p.whiteMonthly : 0));
+        const parts = $('t1s').textContent.match(/^貸款月付(?:（還本後）)? ([\d,]+) ＋ 稅險 ([\d,]+)(?: − 太太接手小白 ([\d,]+))?/).slice(1).map(t => t ? n(t) : 0);
+        presets = [{ id: 'x', name: '同', s: captureScenario() }]; renderScnCompare(); state.report = snapshot(); renderReport();
+        const rp = [...$('rpBody').querySelectorAll('.rp-kpi')].find(e => /^每月養車/.test(e.textContent)), rpP = rp.querySelector('.s').innerHTML.match(/^貸款月付(?:（還本後）)? ([\d,]+) ＋ 稅險 ([\d,]+)(?: − 太太接手小白 ([\d,]+))?/).slice(1).map(t => t ? n(t) : 0);
+        const got = { t1: num($('t1')), sum: parts[0] + parts[1] - parts[2], card: n([...document.querySelector('.car-card.selected').querySelectorAll('.cc-nums > div')].find(e => /每月養車/.test(e.textContent)).querySelector('.nv').textContent),
+          lump: num($('lumpTable').querySelector('tr.sel').cells[2]), scn: num($('scnTable').querySelector('tr[data-scn]').cells[4]), rp: num(rp.querySelector('.v')), rpSum: rpP[0] + rpP[1] - rpP[2], why: Math.round(whyOf('carMonthly').value) };
+        out.push(Object.values(got).every(g => Math.abs(g - v) <= (0)) && (dest !== 'paydown' || x.payment0 - x.paymentNow > 100) ? true : { v, got });
+      }
+      state.dest = 'cash'; $('fillEF').checked = true; $('wifeWhite').checked = true; render();
+      const cls = [[-5, 'neg'], [999, 'neg'], [1000, 'mid'], [1999, 'mid'], [2000, 'pos']].every(([v, c]) => spareCls(v) === c), H = { h: health(read(), state.car) };
+      const cards = CARS.every((c, i) => { const v = health(read(), c.id).spare, e = [...document.querySelectorAll('#carCards .cc-meta div')].filter(d => /每月剩（最差年）/.test(d.textContent))[i].querySelector('b'); return e.classList.contains(spareCls(v)); });
+      showTab('buy');
+      return { out, cls, cards, t3: $('t3').classList.contains(spareCls(H.h.spare)) && $('t3k').textContent === `每月剩（最差年 ${H.h.worstYear}）`, k: $('cKpi').querySelector('.v').classList.contains(spareCls(state.concl.kpi.h.spare)) };
+    });
+    expect(car.out.every(x => x === true), '每月養車：挑車頁、車卡、退稅表、情境比較、報告、算式同一個值（還本後月付＋稅險−小白），副標三項加得起來' + (car.out.every(x => x === true) ? '' : JSON.stringify(car.out)));
+    expect(car.cls && car.cards && car.t3 && car.k, '每月剩：標「最差年」，不到 1,000 紅、1,000～1,999 黃、2,000 以上綠，各處同一個門檻' + JSON.stringify([car.cls, car.cards, car.t3, car.k]));
+    // C9：備用金目標不寫死、走勢圖每年都有最低點（到 2034）、基準先確認
+    const c9 = await pg.evaluate(() => { const $ = id => document.getElementById(id), keep = D.efTarget; let cfg = null;
+      window.Chart = class { constructor(el, c) { if (el.id === 'chart') cfg = c; this.data = c.data; } destroy() {} resize() {} static register() {} }; window.Chart.defaults = { font: {} };
+      D.efTarget = 80000; render(); const t = $('fillEFAmt').textContent + $('lumpQ').textContent; D.efTarget = keep; render(); delete window.Chart;
+      const rows = state.lastR.rows, mins = cfg.data.datasets.find(d => d.isMin).data, hit = mins.map((v, i) => v == null ? -1 : i).filter(i => i >= 0);
+      return { ef: t, n: hit.length, last: hit.at(-1), low: hit.every((i, y) => Math.floor(i / 12) === y && rows.slice(y * 12, y * 12 + 12).filter(z => z.i > 0).every(z => z.bal + z.ef >= rows[i].bal + rows[i].ef - 1e-6)) }; });
+    expect(/^8萬/.test(c9.ef) && /先補備用金到 8\.0 萬/.test(c9.ef) && !/15/.test(c9.ef.replace(/[\d,]{6,}/g, '')), '補備用金的目標讀設定，不寫死 15 萬（' + c9.ef + '）');
+    expect(c9.n === 8 && c9.last >= 84 && c9.low, '走勢圖：2027～2034 每年都標最低點' + JSON.stringify([c9.n, c9.last, c9.low]));
+    const set = () => pg.evaluate(() => JSON.stringify([state.car, captureScenario()]));
+    await pg.click('#tabbtn-ledger'); const b0 = await set(); await pg.click('#asSheet'); const b1 = await set(); answer = true; await pg.click('#asSheet'); const b2 = await set();
+    expect(b0 === b1 && b1 !== b2 && /YETI/.test(b2) && dlg.length === 2 && ['續開大白', '試算表原值', '做法 A', '2027'].every(t => dlg[0].includes(t)), '套用 2027 原試算表基準：先說明會改什麼，取消就一項都不動');
+    const words = await pg.evaluate(() => { renderActual(); return document.getElementById('sub-actual').textContent + runVerify().map(x => x.name).join() + document.body.textContent; });
+    const ev = await pg.evaluate(() => [0, 1, 2].map(i => (document.querySelector(`#cal [data-cal-m="${i}"] .mcell-event`) || { textContent: '' }).textContent));
+    expect(ev[0] === '年終入帳' && ev[1] === '考績入帳' && !/年終|考績/.test(ev[2]), '壓力月曆：1 月標年終、2 月標考績' + JSON.stringify(ev));
+    expect(!/第 1[18] 列）|看板照試算表。|每年 2 月年終入帳|年終和考績的月份照試算表/.test(words), '文字：沒有寫死的列號，年終月份的說法一致');
+    // C2：狀態列
+    const stat = async () => { await pg.click('#stData'); await pg.waitForFunction(() => src.mode !== 'loading'); return pg.evaluate(() => { const e = id => document.getElementById(id); return { t: e('stData').textContent, warn: e('stData').classList.contains('warn'), plan: e('stPlan').hidden ? '' : e('stPlan').textContent, cls: e('stPlan').className, src: e('srcText').textContent, bar: e('srcBar').className, vf: e('verifyBadge').textContent, sum: e('vfSum').textContent }; }); };
+    at = D8(6); const q6 = await stat(); at = D8(8); const q8 = await stat();
+    expect(!q6.warn && / 讀取/.test(q6.t) && q8.warn && /8 天前，請更新/.test(q8.t) && !q6.plan, '狀態列：讀取時間；7 天以上沒更新變黃提醒；沒有執行中的計畫就不顯示進度' + JSON.stringify([q6.t, q8.t, q6.plan]));
+    at = D8(0); active = 'p1'; const a0 = await stat(); actual27 = [{ m: 1, spent: 60000, ef: 0 }]; const a1 = await stat();
+    await pg.click('#tabbtn-buy'); await pg.click('#stPlan');
+    const goA = await pg.evaluate(() => !document.getElementById('sub-actual').hidden && !document.getElementById('tab-ledger').hidden && document.getElementById('stPlan').title === actHeadline(actualVsPlan()));
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForFunction(() => innerWidth === 390 && [...document.querySelectorAll('.st-line .pill-btn')].every(e => !e.getAnimations().length)); const one = await pg.evaluate(() => { window.scrollTo(0, 0); const t = ['stData', 'verifyBadge', 'stPlan'].map(i => document.getElementById(i).getBoundingClientRect()); return { ok: t.every(x => x.height >= 40 && Math.abs(x.top - t[0].top) < 1 && x.right <= 390), t: t.map(x => [x.top, x.right, x.height]), s: document.getElementById('stLine').innerText }; }); await pg.setViewportSize({ width: 1300, height: 900 });
+    expect(one.ok, '狀態列（手機）：讀取時間、核對、計畫進度排成一行，每顆至少 40px 高' + JSON.stringify(one));
+    expect(/還沒開始/.test(a0.plan) && /計畫落後/.test(a1.plan) && /bad/.test(a1.cls) && goA, '狀態列：有執行中的計畫就顯示進度，點了到「實際 vs 計畫」' + JSON.stringify([a0.plan, a1.plan, goA]));
+    fail = true; const f1 = await stat(), f2 = await stat();
+    await pg.evaluate(() => { const d = JSON.parse(localStorage.getItem('kakeiboCarCache')); d.total = d.total.map(x => String(x[1] || '').startsWith('永豐稅保專款餘額') ? x.map((v, i) => i > 1 && i < 14 ? String(+String(v).replace(/,/g, '') + 5000) : v) : x); useData(d, 'live'); });
+    const f3 = await stat();
+    expect(f1.warn && /沒更新到/.test(f1.t) && /warn/.test(f1.bar) && /密碼不對/.test(f1.src) && f1.src === f2.src, '連不上時：狀態列與資料來源列都看得出用的是上次的資料，重試不會越疊越長');
+    expect(/bad/.test(f3.bar) && /對不上/.test(f3.src) && /密碼不對/.test(f3.src), '連不上又對不上試算表：兩個警告都留著，維持紅字' + JSON.stringify([f3.bar, f3.src.slice(0, 80)]));
+    expect(!r.errs.length, '閱讀動線一：沒有錯誤' + r.errs.join('；'));
+    await pg.context().close();
+  }
+  { // 閱讀動線（C 節）二：可動用、逐月明細收合、月曆明細插入、分頁黏頂與還原、手機核對表
+    const r = await page(b, { handler: ok(PROFILE) }), pg = r.pg;
+    await pg.click('#tabbtn-trend'); await pg.check('#calAll');
+    const av = await pg.evaluate(() => { const $ = id => document.getElementById(id), n = t => +t.replace(/[^\d-]/g, ''), R = state.lastR.rows, want = R.map(x => Math.round(x.bal + x.ef)), mi = R.slice(1).reduce((k, x, i) => x.bal + x.ef < R[k].bal + R[k].ef ? i + 1 : k, 1), o = {};
+      const cells = [...document.querySelectorAll('#cal .mcell-av')]; o.cal = cells.length === 96 && cells.every((c, i) => n(c.querySelector('b').textContent) === want[i]);
+      const tight = [...document.querySelectorAll('#cal .tight')]; o.calT = tight.length === 1 && +tight[0].closest('[data-cal-m]').dataset.calM === mi;
+      state.calOpen = true; state.selectedCalMonth = mi; render(); const s = [...$('monthInspector').querySelectorAll('span')].find(e => e.textContent.startsWith('可動用')); o.ins = n(s.querySelector('b').textContent) === want[mi] && !!s.querySelector('.tight'); state.calOpen = false; render();
+      let marks = 0; o.det = YRS.every(y => { $('detailYear').value = 2027 + y; renderDetail(state.lastR, read()); const tr = [...$('detailTable').rows].find(t => t.cells[0].textContent.startsWith('可動用')); const tg = tr.querySelectorAll('.tight'); marks += tg.length; return [...tr.cells].slice(1, 13).every((c, m) => n(c.firstChild.textContent) === want[y * 12 + m]) && (!tg.length || tg[0].closest('td').cellIndex === mi % 12 + 1 && y === Math.floor(mi / 12)); }) && marks === 1;
+      const row = t => [...$('yearTable').rows].find(x => x.cells[0].textContent.startsWith(t)); o.yr = [...row('可動用').cells].slice(1).every((c, y) => n(c.textContent) === want[y * 12 + 11]) && row('可動用').cells.length === 9;
+      const low = row('年內最低可動用'); o.low = [...low.cells].slice(1).every((c, y) => n(c.firstChild.textContent) === Math.min(...want.slice(Math.max(1, y * 12), y * 12 + 12))) && low.querySelectorAll('.tight').length === 1 && low.querySelector('.tight').closest('td').cellIndex === Math.floor(mi / 12) + 1;
+      $('detailYear').value = $('calYear').value = 2027; render(); return o; });
+    expect(Object.values(av).every(Boolean), '可動用＝日常平衡金＋永豐：月曆 96 個月、月份明細、逐月明細 8 年、年表都相同，最吃緊的月份只標一個 ' + JSON.stringify(av));
+    await pg.uncheck('#calAll');
+    // 逐月明細：水位在最上面、分組可收合、重畫不跑掉、跳過來全部展開、列印不少列
+    await pg.click('#tabbtn-ledger');
+    const top = await pg.evaluate(() => [...document.querySelectorAll('#detailTable tr.grp')].map(t => t.cells[0].textContent)[0]);
+    const vis = () => pg.evaluate(() => { const T = document.getElementById('detailTable'), inc = [...T.querySelectorAll('tr[data-g="inc"]')]; return { all: T.rows.length, hid: [...T.rows].filter(x => x.hidden).length, inc: inc.map(x => x.hidden).join(), tot: inc.filter(x => x.classList.contains('tot')).map(x => x.getBoundingClientRect().height > 0).join(), exp: T.querySelector('[data-grp="inc"]').getAttribute('aria-expanded'), foc: document.activeElement.dataset.grp || '' }; });
+    const v0 = await vis(); await pg.focus('[data-grp="inc"]'); await pg.keyboard.press('Enter'); const v1 = await vis(); await pg.evaluate(() => render()); const v2 = await vis();
+    expect(top === '月底水位' && v0.hid === 0 && /true/.test(v1.inc) && v1.tot === 'true' && v1.exp === 'false' && v1.foc === 'inc' && v2.inc === v1.inc && v2.exp === 'false' && v2.all === v0.all, '逐月明細：月底水位在最上面；收合只留合計、焦點不掉、重畫後維持收合' + JSON.stringify([top, v1, v2]));
+    await pg.click('#dtFold'); await pg.click('#dtFold');
+    const pr = await pg.evaluate(() => { const T = document.getElementById('detailTable'), folded = [...T.rows].filter(x => x.hidden).length; window.print = () => window.dispatchEvent(new Event('beforeprint')); document.getElementById('dtPrint').click(); const A = document.querySelector('#printArea table'); return { folded, rows: A.rows.length === T.rows.length, hid: A.querySelectorAll('[hidden], button').length, same: [...A.rows].every((x, i) => x.textContent === T.rows[i].textContent) }; });
+    await pg.evaluate(() => window.dispatchEvent(new Event('afterprint'))); await pg.click('#tabbtn-buy'); await pg.click('[data-why="kTight"]'); await pg.click('#whyJump');
+    const j = await vis();
+    expect(pr.folded > 10 && pr.rows && pr.same && !pr.hid && j.hid === 0, '逐月明細：全部收合時列印照樣印每一列；從算式跳過來自動全部展開' + JSON.stringify([pr, j.hid]));
+    // 月曆：明細插在同一列下方（桌機 4 格、平板 3 格、手機 2 格），再點收起，Enter 不丟焦點
+    await pg.click('#tabbtn-trend'); await pg.selectOption('#calYear', '2027');
+    const place = () => pg.evaluate(() => { const B = document.getElementById('monthInspector'), c = document.querySelector('#cal .mcell.active'); if (B.hidden || !c) return null; const bx = B.getBoundingClientRect(), T = e => e.offsetTop, E = e => e.offsetTop + e.offsetHeight, tops = [...document.querySelectorAll('#cal .mcell')].map(T), my = T(c);   // 用版面位置比：滑鼠停在格子上會上浮 1px，不算換列
+      return { col: tops.filter(x => x === my).length, below: B.offsetParent === c.offsetParent && T(B) >= E(c), next: tops.filter(x => x > my).every(x => x >= E(B) - 1), between: !tops.some(x => x > my && x < T(B)), wide: Math.abs(bx.width - B.parentNode.getBoundingClientRect().width) < 2, w: document.documentElement.scrollWidth <= innerWidth }; });
+    const P = {}; for (const [w, c] of [[1280, 4], [800, 3], [390, 2]]) { await pg.setViewportSize({ width: w, height: 844 }); const at = [];
+      for (const i of [0, 5, 11]) { if (w === 1280 || i !== 11) await pg.click(`#cal [data-cal-m="${i}"]`); else await pg.focus(`#cal [data-cal-m="${i}"]`).then(() => pg.keyboard.press('Enter')); const x = await place(); at.push(!!x && x.col === c && x.below && x.next && x.between && x.wide && x.w); }
+      P[w] = at; await pg.click('#cal [data-cal-m="11"]'); at.push(await place() === null); }
+    expect(Object.values(P).flat().every(Boolean), '壓力月曆：明細插在點的那一列下方（一列 4／3／2 格都對），再點同一月收起' + JSON.stringify(P));
+    await pg.focus('#cal [data-cal-m="4"]'); await pg.keyboard.press('Enter');
+    const foc = await pg.evaluate(() => [document.activeElement.dataset.calM, document.activeElement.getAttribute('aria-expanded'), document.getElementById('monthInspector').textContent.includes('2027 年 5 月')]);
+    await pg.setViewportSize({ width: 1280, height: 900 }); await pg.waitForFunction(() => document.getElementById('monthInspector').previousElementSibling.dataset.calM === '7');
+    const pt = await pg.evaluate(() => { document.getElementById('trPrint').click(); const A = document.getElementById('printArea'), o = { n: A.querySelectorAll('.cal-grid > *').length, ins: A.querySelectorAll('.month-inspector').length }; window.dispatchEvent(new Event('afterprint')); return o; });
+    expect(foc[0] === '4' && foc[1] === 'true' && foc[2] && (await place()).col === 4 && pt.n === 12 && !pt.ins, '壓力月曆：Enter 展開後焦點留在那一格；改變寬度會重排；列印只印 12 個月' + JSON.stringify([foc, pt]));
+    // C5：車卡緊接試算橫幅
+    const ord = await pg.evaluate(() => ({ next: document.getElementById('heroBanner').nextElementSibling.contains(document.getElementById('carCards')), folds: ['menuBox', 'frMenu'].every(i => document.getElementById(i).closest('details.fold')) && !!document.querySelector('.musts').closest('details.fold'), sum: document.getElementById('frMenu').textContent.includes(wan(state.lastR.principal0)) }));
+    expect(ord.next && ord.folds && ord.sum, '挑車頁：車型卡緊接在試算橫幅下面；菜單與簽約 3 件事可收合，收合時看得到實貸' + JSON.stringify(ord));
+    // C6：網址記住分頁與子頁，重新整理回到原處，不增加上一頁紀錄
+    const len = await pg.evaluate(() => history.length); await pg.click('#tabbtn-ledger'); await pg.click('#ledgerSubTabs [data-sub="verify"]'); const h1 = await pg.evaluate(() => location.hash);
+    const where = () => pg.evaluate(() => [...document.querySelectorAll('.main-tabs [aria-selected="true"]')].map(e => e.id).join() + ['monthly', 'verify', 'actual'].filter(s => document.getElementById('sub-' + s).getBoundingClientRect().height > 0).join());
+    const re = async () => { await pg.reload(); await pg.waitForFunction(() => document.getElementById('gate').hidden && src.mode === 'live'); };
+    await re(); const w1 = await where(); await pg.click('#tabbtn-trend'); await re(); const w2 = await where(); await pg.click('#tabbtn-buy'); const h2 = await pg.evaluate(() => [location.hash, history.length]);
+    await pg.evaluate(() => { location.hash = '#nego'; }); await re(); await pg.waitForFunction(() => document.getElementById('ngDlg').open); const ng = await pg.evaluate(() => { const g = () => [...document.querySelectorAll('#ngCard .ng-line .v')].map(e => e.textContent).join(), a = g(); openNego(); return [document.getElementById('ngDlg').open, location.hash, a !== '' && a === g()]; }); await pg.click('#ngClose'); const ng2 = await pg.evaluate(() => [document.getElementById('ngDlg').open, location.hash]);
+    expect(h1 === '#ledger-verify' && w1 === 'tabbtn-ledgerverify' && w2 === 'tabbtn-trend' && h2[0] === '' && h2[1] === len && ng[0] && ng[1] === '#nego' && ng[2] && !ng2[0] && ng2[1] === '', '分頁：重新整理留在原分頁與子頁，不增加上一頁紀錄；#nego 照樣開談價小卡，而且用讀到的資料算' + JSON.stringify([h1, w1, w2, h2, len, ng, ng2]));
+    // 手機：分頁列黏頂、不和車型列互相遮，跳到核對項目不被蓋住；核對表直排
+    const m = await page(b, { handler: ok(PROFILE), w: 390 }); await m.pg.setViewportSize({ width: 390, height: 844 });
+    const name = await m.pg.evaluate(() => document.getElementById('tabbtn-ledger').innerText.replace(/\s/g, ''));
+    await m.pg.click('#tabbtn-ledger'); await m.pg.click('#ledgerSubTabs [data-sub="verify"]');
+    const st = []; for (const id of await m.pg.evaluate(() => { const a = state.verify.map(x => x.id); return [a[1], a[Math.floor(a.length / 2)], a.at(-1)]; })) {
+      await m.pg.evaluate(id => whyGo('verify', id), id);
+      st.push(await m.pg.evaluate(id => { const R = e => e.getBoundingClientRect(), nav = R(document.querySelector('.main-tabs')), car = R(document.getElementById('car')), row = R(document.querySelector(`#vfTable tr[data-vf="${id}"]`)), bar = R(document.getElementById('stickyBar')); return scrollY > 200 && bar.top === 0 && car.bottom <= nav.top && nav.bottom <= bar.bottom && bar.height <= 110 && row.top >= bar.bottom && row.bottom <= innerHeight && document.elementFromPoint(nav.left + 30, (nav.top + nav.bottom) / 2).closest('.main-tabs') !== null; }, id)); }
+    const back = await m.pg.evaluate(() => { document.getElementById('tabbtn-trend').click(); return Math.abs(document.getElementById('main').getBoundingClientRect().top - document.getElementById('stickyBar').getBoundingClientRect().bottom); });
+    expect(name === '4.明細' && st.every(Boolean) && back < 2, '手機：第 4 頁叫「明細」；分頁列黏頂且不被車型列遮住，跳到的核對項目沒被蓋住；換頁從頭看' + JSON.stringify([name, st, back]));
+    await m.pg.click('#tabbtn-ledger'); await m.pg.click('#ledgerSubTabs [data-sub="verify"]');
+    const vf = await m.pg.evaluate(() => { const T = document.getElementById('vfTable'), W = T.getBoundingClientRect().width, R = e => e.getBoundingClientRect(), rows = [...T.querySelectorAll('tr[data-vf]')]; return { n: rows.length > 10, ok: rows.every(t => { const [k, a, s, h] = [...t.cells].map(R); return k.width === 0 && a.width >= W * 0.6 && Math.abs(s.top - a.top) < 4 && s.right <= a.left && h.top >= a.bottom - 1 && h.width >= W * 0.85; }), sw: document.documentElement.scrollWidth, tw: T.closest('.tbl').scrollWidth <= T.closest('.tbl').clientWidth }; });
+    expect(vf.n && vf.ok && vf.sw === 390 && vf.tw, '手機核對表：每項直排，「結果＋檢查項目」一行、算式滿版一行，不橫向捲動' + JSON.stringify(vf));
+    // 手機逐月明細：預設只列水位與合計；第一欄 130px，1 月的數字看得到
+    await m.pg.click('#ledgerSubTabs [data-sub="monthly"]');
+    const md = await m.pg.evaluate(() => { document.querySelector('#detailTable').scrollIntoView(); const T = document.getElementById('detailTable'), rows = [...T.rows].filter(t => t.getBoundingClientRect().height > 0 && t.cells.length > 12), w = rows.map(t => t.cells[0].getBoundingClientRect().width), tr = [...T.rows].find(t => t.cells[0].textContent.startsWith('可動用')), c = tr.cells[1].getBoundingClientRect();
+      const small = T.rows.length > rows.length + 10; document.getElementById('dtFold').click(); const src = [...T.querySelectorAll('.src')].filter(e => e.offsetParent); return { small, w: w.every(x => x <= 131), seen: document.elementFromPoint(c.left + c.width / 2, (c.top + c.bottom) / 2) === tr.cells[1], src: src.length > 5 && src.every(e => getComputedStyle(e).display === 'block' && e.getBoundingClientRect().width <= 131), page: document.documentElement.scrollWidth }; });
+    expect(md.small && md.w && md.seen && md.src && md.page === 390, '手機逐月明細：預設收合、項目欄 130px 來源換行、第一個月的數字看得到' + JSON.stringify(md));
+    expect(!r.errs.length && !m.errs.length, '閱讀動線二：沒有錯誤' + r.errs.concat(m.errs).join('；'));
+    await m.pg.context().close(); await pg.context().close();
+  }
+  }
+  if (on(3)) {
   { // 第 4 批：決策輔助（自動挑車、幾月交車最穩、頭期付多少、情境差在哪裡）
     r = await page(b, { handler: ok(PROFILE) });
     const pg = r.pg;
@@ -1312,16 +1488,166 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(mob.peek === 'none' && mob.w === 390 && !r7.errs.length, '手機：不顯示設定摘要格、不橫向捲動、沒有錯誤');
     await pg.context().close();
   }
+  { // 帳目核對分三類：試算表比對／重算／提醒分開算；每一項核對都要抓得到錯；缺列要提醒；四種誤報不能再出現
+    const { pg, errs } = await page(b, { handler: ok(PROFILE) });
+    await pg.evaluate(() => { document.getElementById('etfYearly').checked = false; render(); });
+    // 1) 逐項注入一次錯誤 → 那一項要變「不符」，還原後恢復。清單要涵蓋所有 sheet／calc 項目（新增核對沒寫注入就會失敗）
+    const inj = await pg.evaluate(() => {
+      const wrapSim = (fn) => () => { const old = simulate; simulate = (p, c, o) => { const r = old(p, c, o); if (c === state.car) fn(r, p); return r; }; return () => { simulate = old; }; };
+      const row = (i, k) => wrapSim(r => { r.rows[i][k] += 100; }), top = k => wrapSim(r => { r[k] += 100; });
+      const wrap = (get, set, fn) => () => { const old = get(); set((...a) => fn(old(...a))); return () => set(old); };
+      const cell = (arr, i) => () => { arr()[i] += 100; return () => { arr()[i] -= 100; }; };
+      const val = (obj, k) => () => { obj[k] += 100; return () => { obj[k] -= 100; }; };
+      const L = +document.getElementById('lumpMonth').value - 1;
+      const T = [
+        ['flow', row(40, 'net')], ['balRoll', row(40, 'bal')], ['efRoll', row(40, 'ef')], ['loanPay', top('payment0')], ['loanPrincipal', top('interestTotal')],
+        ['menuTotal', wrap(() => carCost, f => { carCost = f; }, o => Object.assign({}, o, { addon: o.addon + 100 }))], ['menuTotal', top('principal0')],
+        ['lumpFlow', row(L, 'lumpCash')], ['lumpFlow', row(L, 'lumpEF')], ['lumpFlow', row(L, 'loanBal')], ['lumpFlow', row(L, 'etf')], ['lumpFlow', wrapSim(r => { r.lump = Object.assign({}, r.lump, { total: r.lump.total + 100 }); })],
+        ['netEnd', top('netEnd')], ['envRoll', row(40, 'total')],
+        ['drawOrder', wrapSim(r => { const z = r.rows[40]; z.bal = -100; z.ef = 5000; })], ['postRoll', row(40, 'postBal')],
+        ['spare28', wrap(() => steady, f => { steady = f; }, o => Object.assign({}, o, { monthly: o.monthly + 100 }))],
+        ['worstSpare', wrap(() => health, f => { health = f; }, o => Object.assign({}, o, { spare: o.spare + 100 }))], ['worstSpare', wrap(() => health, f => { health = f; }, o => Object.assign({}, o, { worstYear: 2028 }))],
+        ['loanTiers', wrap(() => loanTiers, f => { loanTiers = f; }, o => Object.assign({}, o, { max: (o.max || 0) + 5000 }))], ['loanTiers', wrap(() => loanTiers, f => { loanTiers = f; }, o => Object.assign({}, o, { max: null }))],
+        ['downPay', wrap(() => colOf, f => { colOf = f; }, o => Object.assign({}, o, { down: (o.down || 0) + 10000 }))], ['downPay', wrap(() => colOf, f => { colOf = f; }, o => Object.assign({}, o, { down: Math.max(0, (o.down || 0) - 10000) }))],
+        ['bonus28', row(12, 'bonus'), 's2'], ['retro', wrapSim(r => { r.rows.find(z => z.retro).retro += 100; }), 's2'], ['tithe', row(0, 'titheX')],
+        ['post27', cell(() => D.postEnd27, 11)], ['envJan', val(D.envJan, 'pay')], ['income27', val(SHEET27, 'income')], ['reserved27', val(SHEET27, 'reserved')],
+        ['budget27', cell(() => D.budget27, 6)], ['refill27', cell(() => SHEET27.refill, 5)], ['pool27', cell(() => SHEET27.pool, 5)],
+        ['actualCats', () => { D.actual27[0].spent += 100; return () => { D.actual27[0].spent -= 100; }; }]];
+      const keep = D.actual27, inc = document.getElementById('incMode'), fail = [], seen = new Set(), cur = captureScenario();
+      applyScenarioDom({ regular: 20000, lifeEnv: 0, optIrr: 0 });   // 三段可貸金額都算得出來、也要付頭期的設定
+      D.actual27 = [{ m: 1, spent: 1100, cats: { 食物: 1000, 其他: 100 }, ef: 0 }];
+      try {
+        for (const mode of ['s1', 's2']) {
+          inc.value = mode;
+          const clean = runVerify(), c0 = verifyCount(clean);
+          if (c0.bad) fail.push(mode + ' 注入前就不符：' + clean.filter(x => x.level === 'bad').map(x => x.id).join('、'));
+          clean.filter(x => x.kind !== 'warn').forEach(x => seen.add(x.id));
+          for (const [id, put, only] of T) {
+            if ((only || 's1') !== mode) continue;
+            const undo = put(); let out; try { out = runVerify(); } finally { undo(); }
+            const it = out.find(x => x.id === id), c = verifyCount(out), k = it && it.kind + 'Ok';
+            if (!it || it.level !== 'bad') fail.push(`${id} 注入錯誤後沒有變不符`);
+            else if (!(c.bad >= 1 && c[k] < c0[k] && c.cls === 'bad' && c.text.startsWith(`${c.bad} 項不符・`) && out[0].level === 'bad')) fail.push(`${id} 不符時計數或排序不對：${c.text}`);
+          }
+          if (verifyCount(runVerify()).bad) fail.push(mode + ' 還原後仍有不符');
+        }
+      } finally { D.actual27 = keep; applyScenarioDom(cur); render(); }
+      return { fail, uncovered: [...seen].filter(id => !T.some(t => t[0] === id)), n: seen.size };
+    });
+    expect(!inj.fail.length && !inj.uncovered.length && inj.n >= 24, `帳目核對：${inj.n} 項試算表比對與重算，各注入一次錯誤都變成「不符」、排最前面、不算通過` + [...inj.fail, ...inj.uncovered.map(x => '沒寫注入：' + x)].map(x => '\n    ' + x).join(''));
+    // 2) 計數與畫面：提醒不算通過；徽章、核對區、報告、手機摘要是同一段文字；表格分段依序
+    const cnt = await pg.evaluate(async () => {
+      const mk = (kind, level) => ({ id: 'x', kind, level }), tx = a => verifyCount(a).text;
+      const pure = [tx([mk('sheet', 'ok'), mk('calc', 'ok'), mk('calc', 'ok')]), tx([mk('sheet', 'ok'), mk('calc', 'bad'), mk('warn', 'warn'), mk('warn', 'ok')])];
+      const c0 = verifyCount(runVerify());
+      D.plan27Fallback = true;
+      const out = renderVerify(), c = verifyCount(out); await null; await null;
+      state.report = snapshot(); renderReport();
+      const res = { pure, c0, c, item: out.find(x => x.id === 'budget27'), badge: document.getElementById('verifyBadge').textContent, cls: document.getElementById('verifyBadge').className, sum: document.getElementById('vfSum').textContent, top: document.getElementById('topSum').textContent, rp: document.getElementById('rpMeta').textContent,
+        secs: [...document.querySelectorAll('#vfTable .vf-h')].map(t => t.textContent), rows: [...document.querySelectorAll('#vfTable [data-vf]')].map(t => t.dataset.vf).join() === out.map(x => x.id).join() };
+      D.plan27Fallback = false; renderVerify(); return res;
+    });
+    expect(cnt.pure[0] === '試算表比對 1/1・重算 2/2' && cnt.pure[1] === '1 項不符・試算表比對 1/1・重算 0/1（1 提醒）', '核對計數：三類分開，提醒不算通過也不算不符' + JSON.stringify(cnt.pure));
+    expect(cnt.item.kind === 'warn' && cnt.item.level === 'warn' && cnt.c.sheetAll === cnt.c0.sheetAll - 1 && cnt.c.sheetOk === cnt.c.sheetAll && cnt.c.warn === cnt.c0.warn + 1 && !cnt.c.bad && /warn/.test(cnt.cls),
+      '讀不到月表預算時：那一項改成提醒，不再拿第 5 列比第 5 列當通過');
+    expect([cnt.badge, cnt.sum, cnt.rp].every(t => t.includes(cnt.c.text)) && !cnt.top.includes(cnt.c.text), '核對結果：狀態列、核對區、報告是同一段文字（' + cnt.c.text + '）');
+    expect(cnt.rows && /^提醒（/.test(cnt.secs[0]) && /^和試算表比對（/.test(cnt.secs[1]) && /^重算與規則（.*重算只能證明前後一致，不代表和試算表相同/.test(cnt.secs[2]), '核對表：依提醒→試算表比對→重算分段，並說明重算的限制');
+    // 3) R-13：記帳後第 5 列變實支，不能變成不符；還沒開始的月份不同才算不符；全年都記帳後列提醒
+    const r13 = await pg.evaluate(() => {
+      const keep = [D.dataAt, D.actual27, D.budget27Sheet, D.budget27Sheet.slice()], get = () => { const x = runVerify().find(v => v.id === 'budget27'); return x.kind + '/' + x.level; };
+      try {
+        D.dataAt = '2027-03-15T01:00:00Z'; D.actual27 = [1, 2].map(m => ({ m, spent: 1000, cats: { 食物: 1000 }, ef: 0 }));
+        [0, 1, 2].forEach(i => { D.budget27Sheet[i] += 3000; });
+        const rec = get(); D.dataAt = '2027-02-28T16:30:00Z'; const tz = get();   // 台北時間已經是 3 月 1 日
+        D.budget27Sheet[3] += 100; const fut = get(); D.budget27Sheet[3] -= 100;
+        D.dataAt = '2028-01-05T01:00:00Z'; const all = get();
+        return { rec, tz, fut, all };
+      } finally { D.dataAt = keep[0]; D.actual27 = keep[1]; D.budget27Sheet = keep[3]; }
+    });
+    expect(r13.rec === 'sheet/ok' && r13.tz === 'sheet/ok' && r13.fut === 'sheet/bad' && r13.all === 'warn/warn', '每月日常預算：已過完與進行中的月份（台北時間）不比、未來月份不同才不符、全年都記帳後列提醒 ' + JSON.stringify(r13));
+    // 4) 四種誤報
+    const fp = await pg.evaluate(() => {
+      const bad = () => runVerify().filter(x => x.level === 'bad').map(x => x.id), o = {};
+      const lumps = state.etfLumps; state.etfLumps = [{ y: 2027, m: 4, amt: 3000, src: 'bal' }, { y: 2027, m: 9, amt: 2000, src: 'ext' }];
+      o.lumps = bad(); state.etfLumps = lumps;
+      document.getElementById('efMerge').checked = true; o.merge = bad(); document.getElementById('efMerge').checked = false;
+      const rate = document.getElementById('rate'), r0 = rate.value; rate.value = 0;
+      o.zero = bad(); o.zeroTxt = runVerify().find(x => x.id === 'loanPay').how; o.zeroPay = simulate(read(), state.car).payment0 * 84 - simulate(read(), state.car).principal0;
+      const tw = D.tw; D.tw += 4000; const z = budgetPlan(read(), state.car); rate.value = 0.0001; const e = budgetPlan(read(), state.car); D.tw = tw; rate.value = r0;
+      o.short = z.short; o.down = [z.downPay, e.downPay];
+      const pay = D.pay; D.pay += 60000; const t = loanTiers(read(), state.car); o.cap = [t.max, runVerify().find(x => x.id === 'loanTiers').level, runVerify().find(x => x.id === 'loanTiers').how]; D.pay = pay;
+      return o;
+    });
+    expect(!fp.lumps.length && !fp.merge.length, '誤報 1：設了一次投入 009816 或做法 B，和試算表比對不受影響 ' + [...fp.lumps, ...fp.merge].join('、'));
+    expect(!fp.zero.length && /利率 0/.test(fp.zeroTxt) && !/—|NaN/.test(fp.zeroTxt) && Math.abs(fp.zeroPay) < 0.01, '誤報 2：利率 0 時月付＝本金÷84，核對沒有不符 ' + fp.zero.join('、'));
+    expect(fp.short > 0 && fp.down[0] > 0 && fp.down[0] === fp.down[1], '利率 0 時一鍵配預算的頭期算得出來（舊寫法是 NaN）' + JSON.stringify(fp.down));
+    expect(fp.cap[0] === 1500000 && fp.cap[1] === 'ok' && /搜尋上限/.test(fp.cap[2]), '誤報 3：可貸金額碰到搜尋上限不算不符，並寫明是上限');
+    await pg.click('#tabbtn-buy'); await pg.click('#cReportBtn');
+    const rep = await pg.evaluate(() => {
+      const get = () => { const x = runVerify().find(v => v.id === 'reportFresh'); return [x.level, x.how]; }, el = document.getElementById('regular'), v0 = el.value, o = { differ: state.report.p.regular !== read().regular };
+      o.fresh = get(); el.value = +v0 + 100; o.changed = get(); el.value = v0; o.back = get();
+      state.etfLumps.push({ y: 2028, m: 3, amt: 1000, src: 'bal' }); o.lump = get(); state.etfLumps.pop();
+      const at = D.dataAt; D.dataAt = 'x'; o.reload = get(); D.dataAt = at; D.efTarget += 1000; o.target = get(); D.efTarget -= 1000;
+      state.report = snapshot(); o.now = get(); return o;
+    });
+    await pg.click('#rpClose');
+    expect(rep.differ && rep.fresh[0] === 'ok' && /調整後的花法/.test(rep.fresh[1]) && rep.back[0] === 'ok' && rep.reload[0] === 'ok' && rep.now[0] === 'ok' && /當時的畫面設定/.test(rep.now[1]), '誤報 4：結論頁報告用調整後的花法產出，寫明用哪套設定，不說成「改過設定」');
+    expect(rep.changed[0] === 'warn' && rep.lump[0] === 'warn' && rep.target[0] === 'warn', '報告產出後真的改了生活費、一次投入或備用金目標才提醒');
+    // 5) 建議頭期是真的最小：需要的金額每 100 元掃一輪，都是「付了達標、少付 1 萬不達標」
+    const dn = await pg.evaluate(() => {
+      const el = document.getElementById('pfIns1'), v0 = el.value, tw = D.tw; let bad = 0, over = 0, n = 0;
+      D.tw -= 2000;
+      for (let k = 0; k < 100; k++) { el.value = +v0 + k * 100; const q = planOf(read(), state.car).plan, c = colOf(q, state.car); if (!c.down) continue; n++;
+        const ok = L => { const h = health(q, state.car, { loanOverride: L }); return h.r.firstBreak === null && h.spare >= 1000; };
+        if (!ok(c.need - c.down) || ok(c.need - c.down + 10000)) bad++;
+        if (c.down < Math.ceil((c.need - c.opt) / 10000) * 10000) over++; }
+      el.value = v0; D.tw = tw; render(); return { bad, over, n };
+    });
+    expect(dn.n > 50 && !dn.bad && dn.over > 0, `建議頭期：${dn.n} 種金額都是最小的整萬（其中 ${dn.over} 種舊算法會多報 1 萬）` + (dn.bad ? `，${dn.bad} 種不對` : ''));
+    // 6) 亂數設定（固定種子）：核對都沒有不符
+    const fz = await pg.evaluate(() => {
+      let s = 7; const R = (a, b) => { s = (s * 1103515245 + 12345) % 2147483648; return a + Math.floor(s / 2147483648 * (b - a + 1)); }, el = id => document.getElementById(id);
+      const cur = captureScenario(), res = [];
+      for (let k = 0; k < 24; k++) {
+        applyScenarioDom({ car: CARS[R(0, 5)].id, dest: ['cash', 'paydown', 'etf'][R(0, 2)], yetiMode: ['sell', 'trade'][R(0, 1)], incMode: ['s1', 's2', 'sheet'][R(0, 2)], startMonth: R(1, 6), lumpMonth: R(4, 8), regular: R(17000, 34000), lifeEnv: R(0, 5000), optIrr: R(0, 6000), edu: R(0, 3000), rate: R(0, 40) / 10, inflate: R(0, 3), prepayPct: R(0, 2),
+          fillEF: !!R(0, 1), efMerge: !!R(0, 1), postToEtf: !!R(0, 1), etfYearly: !!R(0, 1), lockEF: !!R(0, 1), dca: !!R(0, 1), wifeWhite: !!R(0, 1), keyless: !!R(0, 1), vanTradeIn: !!R(0, 1), etfLumps: R(0, 1) ? [{ y: R(2027, 2034), m: R(1, 12), amt: R(1, 30) * 1000, src: ['bal', 'ext'][R(0, 1)] }] : [] });
+        const bad = runVerify().filter(x => x.level === 'bad'); if (bad.length) res.push(JSON.stringify(captureScenario()) + bad.map(x => x.id + '：' + x.how).join('；'));
+      }
+      applyScenarioDom(cur); render(); return res;
+    });
+    expect(!fz.length, '亂數 24 組設定：核對都沒有誤報不符' + fz.map(x => '\n    ' + x).join(''));
+    // 7) 手機看核對表：不橫向捲動
+    await pg.setViewportSize({ width: 390, height: 844 });
+    await pg.click('#tabbtn-ledger'); await pg.click('#ledgerSubTabs [data-sub="verify"]');
+    const mob = await pg.evaluate(() => ({ w: document.documentElement.scrollWidth, secs: document.querySelectorAll('#vfTable .vf-h').length }));
+    await pg.screenshot({ path: join(tmpdir(), 'car-verify.png'), fullPage: true }); console.log('  截圖', join(tmpdir(), 'car-verify.png'));
+    expect(mob.w === 390 && mob.secs >= 2 && !errs.length, '核對表（手機）：有分段標題、不橫向捲動、沒有錯誤' + errs.join('；'));
+    await pg.context().close();
+    // 8) 永豐表缺車稅或車險列：資料來源列與核對區都提醒，不擋整頁、不算通過
+    const ROWS = ['大白牌照稅', '大白汽車燃料費', '小白牌照稅', '小白汽車燃料費', '車險', '【專款】國旅專款攤提'], drop = names => { const d = carData(PROFILE); d.yongfeng = d.yongfeng.filter(x => !names.some(n => String(x[0]).startsWith(n))); return d; };
+    const m = await page(b, { w: 390, handler: async body => ({ ok: true, data: body.method === 'carData' ? drop(['車險']) : { backend: 'x' } }) });
+    const mt = await m.pg.evaluate(ds => {
+      const look = () => { const it = runVerify().find(x => x.id === 'missingRows'); return { src: document.getElementById('srcText').textContent, cls: document.getElementById('srcBar').className, it: it ? it.kind + it.level + it.how : '' }; };
+      const o = { gate: document.getElementById('gate').hidden, vis: document.getElementById('srcBar').getBoundingClientRect().height > 0, first: look(), each: [] };
+      for (const d of ds) { useData(d, 'live'); renderSrc(); o.each.push(look()); }
+      return o;
+    }, [...ROWS.map(n => drop([n])), (() => { const d = carData(PROFILE); d.yongfeng.find(x => x[0].startsWith('車險'))[3] = '待確認'; return d; })(), (() => { const d = carData(PROFILE), x = d.yongfeng.find(x => x[0].startsWith('車險')); for (let k = 1; k <= 12; k++) x[k] = ''; return d; })(), carData(PROFILE)]);
+    const hit = (x, n) => /warn/.test(x.cls) && x.src.includes(`永豐表讀不到 ${n}`) && x.it.startsWith('warnwarn') && x.it.includes(n);
+    expect(mt.gate && mt.vis && hit(mt.first, '車險') && ROWS.every((n, i) => hit(mt.each[i], n)) && hit(mt.each[6], '車險') && /待確認/.test(mt.each[6].src) && hit(mt.each[7], '車險') && /整列空白/.test(mt.each[7].src), '永豐表缺大白稅、小白稅、車險、國旅攤提任一列（或內容不是數字、整列空白）：手機也看得到警告、核對區列提醒、不擋整頁');
+    expect(!/讀不到/.test(mt.each[8].src) && !/warn/.test(mt.each[8].cls) && !mt.each[8].it && !m.errs.length, '六列都讀得到時不提醒');
+    await m.pg.context().close();
+  }
   { // 第 5 批-A：總表第 5 列在該月記帳後變實支 → 計畫用後端 plan27（月表 H8），和試算表對帳仍用第 5 列
     const orig = B.budget27.slice();
     B.budget27[2] += 3000;   // 3 月已記帳：第 5 列變成實支（和 3 月分科預算不同）
     const dActual = carData(PROFILE); delete dActual.plan27;   // 這一段要測「沒有 plan27」
     B.budget27 = orig;
+    const recorded = [1, 2].map(m => ({ m, budget: 0, spent: orig[m - 1], cats: { 食物: orig[m - 1] }, ef: 0 }));   // 後端只回已過完的月份；3 月進行中
     const plan27 = orig.slice(); plan27[0] += 4000;   // 1 月計畫和第 5 列不同，用來確認模擬吃的是 plan27
     let r1 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: dActual } : { ok: true, data: { backend: 'x' } } });
     const g1 = await st(r1.pg);
     await r1.pg.context().close();
-    let r2 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign({}, dActual, { plan27 }) } : { ok: true, data: { backend: 'x' } } });
+    let r2 = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: Object.assign({}, dActual, { plan27, at: '2027-03-20T01:00:00Z', actual27: recorded }) } : { ok: true, data: { backend: 'x' } } });
     const g2 = await st(r2.pg), v2 = await r2.pg.evaluate(p27 => {
       const p = read(), x = simulate(p, 'YETI').rows[0], bad = runVerify().filter(q => q.group === '試算表' && q.level === 'bad');
       return { b0: D.budget27[0] === p27[0], s2: D.budget27Sheet[2] === p27[2] + 3000, daily: x.daily === p.regular + p27[0] - D.baseMonth + x.titheX, bad: bad.map(q => q.name).join('、') };
@@ -1438,11 +1764,206 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     expect(/讀不到 2027 各月的日常支出計畫/.test(await r3.pg.evaluate(() => document.getElementById('srcText').innerText)), '讀不到 2027 計畫時，資料來源列提醒（不默默改用總表第 5 列）');
     await r3.pg.context().close();
   }
+  { // 結論頁按出來的報告：燈號、每月剩、最吃緊、實貸要和結論一樣（事故：結論說付頭期後可以買，報告卻用全額貸款說不建議）
+    const x = await page(b, { handler: ok(PROFILE) }), pg = x.pg;
+    const o = await pg.evaluate(() => {
+      const bad = [], seen = {}, set = (k, v) => { document.getElementById(k).value = v; }, tw = D.tw, base = captureScenario();
+      for (const car of ['CQ335', 'CQ375', 'CQ3C3']) for (const dTw of [-22000, -9000, -2000, 0, 6000]) for (const reg of [18000, 30000]) {
+        state.car = car; document.getElementById('car').value = car; D.tw = tw + dTw; set('regular', reg); render();
+        document.getElementById('cReportBtn').click();
+        const S = state.report, k = state.concl.kpi, B = document.getElementById('rpBody'), t = B.innerText, pill = document.getElementById('cPill').className.split(' ').pop(), id = [car, dTw, reg].join();
+        const why = whyOf('principalRp'), tag = B.querySelector('.rp-tag-h').textContent;
+        seen[(S.basis === 'nowSpend' ? 'now' : S.down > 0 ? 'down' : 'full') + '/' + S.h.level] = 1;
+        if (S.h !== k.h || !B.querySelector('.rp-banner').classList.contains(S.h.level) || (k.down != null && pill !== S.h.level)) bad.push(id + ' 燈號 ' + pill + '/' + S.h.level);
+        if (S.r.principal0 !== S.need - S.down || S.need !== S.car.price + carCost(S.p).addon || why.value !== S.r.principal0 || why.bad) bad.push(id + ' 實貸');
+        if (tag !== S.label || why.basis.label !== S.label || (S.down > 0) !== /付頭期/.test(tag) || (S.down > 0) !== !!document.getElementById('rpDown') || (S.down > 0) === /84 期全額貸款/.test(t)) bad.push(id + ' 標示 ' + tag);
+        if (S.basis !== 'nowSpend' && S.p.regular !== budgetPlan(read(), car).regular) bad.push(id + ' 花法');
+        if (negoLines(S).list !== S.need) bad.push(id + ' 談價');
+        const lt = loanTiers(k.q, car), cells = [...B.querySelectorAll('.rp-tiers .v')].map(e => e.textContent).join(), now = S.basis === 'nowSpend';
+        if (cells !== [lt.comfort, lt.opt, lt.max].map(v => v == null ? '—' : wan(v)).join()) bad.push(id + ' 能貸多少用錯花法');
+        if (now === /新預算/.test(t)) bad.push(id + ' 預算表');
+        if (!B.querySelector('.rp-tags').textContent.includes(`生活費 ${now ? '照現在的花法' : '一鍵配預算'}（${fmt(S.p.regular + S.p.irregular)}）`)) bad.push(id + ' 生活費標籤');
+        if ((S.down > 0) !== t.includes(`交車前備好頭期 ${wan(S.down)}`) || B.querySelector('#rpCost [data-total]').closest('tr').cells[0].textContent !== (S.down > 0 ? '辦到好總價' : '實貸')) bad.push(id + ' 頭期文字');
+        document.getElementById('rpClose').click();
+      }
+      D.tw = tw; applyScenarioDom(base); render(); return { bad, seen: Object.keys(seen).sort() };
+    });
+    expect(!o.bad.length && ['now/', 'down/', 'full/'].every(k => o.seen.some(s => s.startsWith(k))), '報告和結論頁同一份：燈號、頭期、實貸、標示都一致（' + o.seen.join('、') + '）' + o.bad.slice(0, 4).join('；'));
+    // 最差年連年終、考績都不夠時，不能寫「由年終撐」；續開大白的養車標題不寫貸款
+    const w = await pg.evaluate(() => { const tw = D.tw, f = () => { render(); const r = state.lastR, net = r.rows.filter(z => z.y === r.worstYear).reduce((t, z) => t + z.net, 0); return [net < 0, monthFlow(r).net < 0, monthFlow(r).text]; }, a = []; for (const d of [-60000, -30000, -25000, -20000, -15000, 0, 9000]) { D.tw = tw + d; a.push(f()); } D.tw = tw;
+      const k = () => document.getElementById('t1k').textContent; render(); const n = k(); state.car = 'YETI'; render(); const y = k(); state.car = 'CQ373'; render(); return { a, n, y, back: k() }; });
+    expect(w.a.every(([short, neg, t]) => /仍不夠/.test(t) === (short && neg) && /考績撐/.test(t) === (!short && neg)) && w.a.some(z => z[0]) && w.a.some(z => !z[0] && z[1]), '平常月份不夠時：加上年終夠不夠分開寫 ' + JSON.stringify(w.a.map(z => z.slice(0, 2))));
+    expect(/貸款月付/.test(w.n) && w.n === w.back && /大白維修/.test(w.y) && !/貸款/.test(w.y), '挑車頁：續開大白時養車標題寫大白維修，不寫貸款');
+    expect(!x.errs.length, '報告對結論：沒有錯誤 ' + x.errs.join('；')); await pg.context().close();
+  }
+  { // 點數字看算式（#whyDlg）：算式取自畫面同一份結果，逐項加總＝畫面數字；來源列號、焦點、跳轉、列印核對單
+    const why = await page(b, { handler: ok(PROFILE) }), pg = why.pg;
+    // 1) 固定種子的亂數設定：每個可點的數字，畫出來的各項相加（含四捨五入那行）＝按鈕上的數字；拆細也要加得起來
+    const fz = await pg.evaluate(() => {
+      let seed = 20261225; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, pick = a => a[Math.floor(rnd() * a.length)], int = (a, z, s) => a + Math.floor(rnd() * ((z - a) / s + 1)) * s;
+      const num = t => { const v = Number(t.replace(/[^\d.-]/g, '')); return /缺/.test(t) ? -v : v; }, sumV = els => els.reduce((t, e) => t + Number(e.dataset.v), 0);
+      const base = captureScenario(), tw0 = D.tw, bad = [], seen = {}, paths = new Set(); let differ = 0, rounds = 0, splits = 0, N = 0;
+      const kids = (el, sel) => [...el.children].filter(e => e.matches(sel));
+      const check = (tag, key, b) => {
+        const before = JSON.stringify([read(), state.car, state.dest]), w = whyOf(key), fail = m => bad.push(`${tag} ${key}：${m}`);
+        if (!w) return fail('沒有算式');
+        renderWhy(key); seen[key] = (seen[key] || 0) + 1;
+        if (document.getElementById('whyVal').textContent !== b.textContent) fail(`浮層 ${document.getElementById('whyVal').textContent}、按鈕 ${b.textContent}`);
+        if (JSON.stringify([read(), state.car, state.dest]) !== before) fail('設定被改了');
+        const body = document.getElementById('whyBody');
+        if (body.querySelector('.why-err')) fail('顯示加總對不上');
+        if (w.basis.diff.length) differ++;
+        if (w.kind === 'down') { paths.add(isNaN(w.value) ? 'yeti' : w.value === null ? 'no' : w.value === 0 ? 'zero' : 'pay'); if (w.value > 0 && !(w.lines.length === 2 && w.lines[0].ok && !w.lines[1].ok)) fail('付／少付 1 萬的結果不對'); if (w.value === null && w.lines[0].ok) fail('不貸款應該不達標'); if (w.value === 0 && !w.lines[0].ok) fail('全額貸款應該達標'); return; }
+        const sec = body.querySelector('.why-sec'), rows = kids(sec, '[data-v]'), r = kids(sec, '.round[data-v]');
+        if (rows.length - r.length > 10) fail(`大項太多 ${rows.length}`);
+        if (sumV(rows) !== num(b.textContent)) fail(`加總 ${sumV(rows)}、畫面 ${b.textContent}`);
+        if (r.length) { rounds++; if (Math.abs(sumV(r)) > (rows.length + 1) / 2 || !sumV(r)) fail('四捨五入差太大或是 0'); }
+        body.querySelectorAll('.why-split').forEach(s => { splits++; const own = Number(s.closest('[data-v]').dataset.v); if (sumV(kids(s, '[data-v]')) !== own) fail(`拆細加總 ${sumV(kids(s, '[data-v]'))} ≠ ${own}`); });
+        // 項目的金額要放在對的名字下面：和逐月結果各自重加的數字比（加總對、但彼此放錯也要抓到）
+        if (key === 'spareNow' || key === 'tightNow') {
+          const R = state.lastR.rows, i = state.lastR.minBalIdx, S = key === 'tightNow' ? [R[i]] : R.filter(x => x.y === w.jump.y), av = f => S.reduce((t, x) => t + f(x), 0) / S.length, of = (l, a = w.terms) => { const t = a.find(x => x.label === l); return t ? t.sign * t.amt : 0; };
+          const want = [['日常生活費', -av(x => x.living)], ['剛性預留', -av(x => x.fixed + x.white)]].concat(key === 'spareNow' ? [['薪資實領', av(x => x.pay)], ['年終＋考績', av(x => x.bonus)], ['貸款月付', -av(x => x.loan)], ['太太接手小白省下', av(x => x.white)]] : [[`上個月底（${ym(R[i - 1])}）`, R[i - 1].bal + R[i - 1].ef], ['當月收入', S[0].inc]]);
+          want.forEach(([l, v]) => { if (Math.abs(of(l) - v) > 0.01) fail(`${l} ${of(l)} ≠ ${v}`); });
+        }
+        // 每一個最末端的項目都要有來源
+        const leaf = [...sec.querySelectorAll('[data-v]:not(.round)')].filter(e => !e.querySelector('.why-split') && !e.querySelector('.why-srcs li'));
+        if (leaf.length) fail('沒有來源：' + leaf.map(e => e.textContent).join('、'));
+      };
+      for (let n = 0; n < 72; n++) {
+        applyScenarioDom({ car: pick(['CQ335', 'CQ333', 'CQ375', 'CQ373', 'CQ3C3', 'CQ373', 'CQ333', 'YETI']), dest: pick(['cash', 'paydown', 'etf']), yetiMode: pick(['sell', 'trade']), incMode: pick(['s1', 's2', 's2', 'sheet']),
+          etfLumps: rnd() < 0.3 ? [{ y: 2027 + int(1, 5, 1), m: int(1, 12, 1), amt: int(5000, 60000, 5000), src: pick(['bal', 'ext']) }] : [],
+          startMonth: int(1, 6, 1), lumpMonth: int(1, 9, 1), regular: int(14000, 30000, 137), lifeEnv: int(0, 6000, 500), optIrr: int(0, 5000, 333), edu: pick([0, 0, 1500]), eduYear: int(2027, 2030, 1), subsCut: pick([0, 0, 300]), yetiRepair: int(0, 40000, 7000), rate: pick([0, 1.7, 2.145, 3]), loanFee: pick([0, 5600]), prepayPct: pick([0, 1]),
+          merit: pick([2, 1.5]), etfRate: pick([0, 5, 7]), inflate: pick([0, 1, 2]), meritRetro: rnd() < 0.5, dca: rnd() < 0.7, lockEF: rnd() < 0.8, fillEF: rnd() < 0.7, efMerge: rnd() < 0.4, postToEtf: rnd() < 0.5, etfYearly: rnd() < 0.5, vanTradeIn: rnd() < 0.5, proj9: rnd() < 0.5, fskFree: rnd() < 0.5, keyless: rnd() < 0.5, wifeWhite: rnd() < 0.6 });
+        D.tw = tw0 + pick([0, 0, -6000, -12000, 30000]);   // 假資料的房貸預留：造出寬裕到「不用頭期」與「頭期再多也不夠」
+        render(); showTab('buy'); N++;
+        const tag = `第 ${n + 1} 組 ${state.car}`;
+        if (n % 4 === 0 && state.car !== 'YETI') { state.report = n % 8 ? snapshot() : planSnapshot(); renderReport(); } else document.getElementById('rpBody').innerHTML = '';
+        const btns = [...document.querySelectorAll('[data-why]')], keys = btns.map(e => e.dataset.why);
+        if (new Set(keys).size !== keys.length) bad.push(tag + ' 同一個 key 有兩顆按鈕：' + keys.join());
+        const must = ['kSpare', 'kDown', 'kTight', 'carMonthly', 'spareNow', 'tightNow'].concat(state.car === 'YETI' ? [] : ['principal', 'lump', 'net']);
+        if (must.some(k => !keys.includes(k))) bad.push(tag + ' 少了可點的數字：' + must.filter(k => !keys.includes(k)).join());
+        btns.forEach(e => check(tag, e.dataset.why, e));
+      }
+      D.tw = tw0; state.report = null; document.getElementById('rpBody').innerHTML = ''; applyScenarioDom(base); state.etfLumps = []; render();
+      return { N, bad: bad.slice(0, 6), nBad: bad.length, seen, paths: [...paths].sort().join(), differ, rounds, splits };
+    });
+    expect(fz.N >= 60 && !fz.nBad && Object.keys(fz.seen).length === 13 && fz.paths === 'no,pay,yeti,zero' && fz.differ > 50 && fz.rounds > 20 && fz.splits > 300,
+      `算式浮層：${fz.N} 組亂數設定，13 種數字各項加總（含四捨五入）＝畫面數字、拆細也對、每項都有來源、不改設定` + (fz.nBad ? `（${fz.nBad} 個錯：${fz.bad.join('｜')}）` : `（結論與挑車頁共 ${Object.values(fz.seen).reduce((t, v) => t + v, 0)} 次）`));
+    // 2) 加總真的對不上時要說出來，不能當成四捨五入吞掉
+    const guard = await pg.evaluate(() => { const t = (label, v) => whyTerm(label, v, []), good = whyBal(301, 300.8, [t('a', 100.4), t('b', 200.4)]), off = whyBal(302, 302, [t('a', 100.4), t('b', 200.4)]), big = whyBal(310, 300.8, [t('a', 100.4), t('b', 200.4)]);
+      return { good, off, big, txt: whyRows([t('a', 1)], off).includes('程式錯誤') }; });
+    expect(guard.good.round === 1 && !guard.good.bad && guard.off.bad && guard.big.bad && guard.txt, '算式浮層：取整差列出來；真的差 1 元以上（或超過項數一半）要顯示程式錯誤');
+    // 3) 滑鼠、鍵盤、Esc、背景、重畫後焦點；開關不改設定與 KPI
+    const snap = () => pg.evaluate(() => JSON.stringify([read(), captureScenario(), [...document.querySelectorAll('#cKpi .v')].map(e => e.textContent)])), dlg = () => pg.evaluate(() => ({ open: document.getElementById('whyDlg').open, act: document.activeElement.dataset.why || document.activeElement.id || document.activeElement.tagName }));
+    await pg.click('#tabbtn-buy');
+    const s0 = await snap();
+    await pg.focus('[data-why="kTight"]'); await pg.keyboard.press('Enter'); const o1 = await dlg();
+    await pg.keyboard.press('Escape'); await pg.waitForFunction(() => document.activeElement.dataset.why === 'kTight'); const o2 = await dlg();
+    await pg.click('[data-why="kDown"]'); await pg.mouse.click(4, 4); await pg.waitForFunction(() => document.activeElement.dataset.why === 'kDown'); const o3 = await dlg();
+    await pg.click('[data-why="kSpare"]'); await pg.click('#whyClose'); await pg.waitForFunction(() => document.activeElement.dataset.why === 'kSpare');
+    expect(o1.open && !o2.open && o2.act === 'kTight' && !o3.open && s0 === await snap(), '算式浮層：Enter 可開，Esc／點背景／關閉鈕都能關，焦點回到原數字，設定與 KPI 不變');
+    // 開著時資料變了：浮層跟著換成新數字（不留舊值），關閉後焦點回到重畫後的新節點
+    await pg.click('[data-why="kSpare"]');
+    const live = await pg.evaluate(() => { const old = document.querySelector('[data-why="kSpare"]'), v0 = document.getElementById('whyVal').textContent; D.tw -= 19000; render(); const now = document.querySelector('[data-why="kSpare"]');
+      return { gone: !old.isConnected, v0, v1: document.getElementById('whyVal').textContent, b1: now.textContent }; });
+    await pg.keyboard.press('Escape'); await pg.waitForFunction(() => document.activeElement.dataset.why === 'kSpare');
+    await pg.evaluate(() => { D.tw += 19000; render(); });
+    await pg.click('[data-why="kSpare"]'); const back = await pg.textContent('#whyVal'); await pg.keyboard.press('Escape');
+    expect(live.gone && live.v1 === live.b1 && live.v1 !== live.v0 && back === live.v0, `算式浮層：改設定後數字會更新（${live.v0} → ${live.v1}），重畫後焦點仍回得去`);
+    await pg.click('#tabbtn-cars'); await pg.click('[data-why="lump"]');
+    await pg.evaluate(() => { state.car = 'YETI'; document.getElementById('car').value = 'YETI'; render(); }); await pg.waitForFunction(() => document.activeElement.id === 'tabbtn-cars');
+    expect(!(await dlg()).open, '算式浮層：換成續開大白後沒有這個數字，浮層關閉、焦點回到分頁鈕'); await pg.evaluate(() => { state.car = 'CQ373'; document.getElementById('car').value = 'CQ373'; render(); });
+    // 4) 用的花法和畫面一致：「調整後」和「目前設定」差很多時，結論頁用前者、挑車頁用後者，並寫出差在哪裡
+    const two = await pg.evaluate(() => { showTab('buy'); const p = read(), h = health(p, state.car), K = whyOf('kSpare'), C = whyOf('spareNow'), bp = budgetPlan(p, state.car), down = state.concl.A.down, live = K.terms.find(t => t.label === '日常生活費').amt, liveC = C.terms.find(t => t.label === '日常生活費').amt;
+      const hp = health(bp.plan, state.car, { loanOverride: state.concl.A.need - down }), avg = r => r.rows.filter(x => x.y === K.jump.y).reduce((t, x) => t + x.living, 0) / 12;
+      renderWhy('kSpare'); const t = document.getElementById('whyBody').innerText; renderWhy('spareNow'); const u = document.getElementById('whyBody').innerText;
+      return { gap: liveC - live, k: Math.abs(live - avg(hp.r)) < 0.01 && Math.abs(K.value - hp.spare) < 1e-6, c: Math.abs(C.value - h.spare) < 1e-6, t: down > 0 && t.includes(`固定日用 ${fmt(p.regular)} → ${fmt(bp.regular)}`) && t.includes(`頭期 0 → ${wan(down)}`) && /核對用「目前設定」算/.test(t), u: /和目前設定相同/.test(u) && !/核對用「目前設定」算/.test(u) }; });
+    expect(two.gap > 3000 && two.k && two.c && two.t && two.u, `算式浮層：結論頁用調整後的花法、挑車頁用目前設定（生活費差 ${Math.round(two.gap)}），並列出與目前設定的差異` + (two.k && two.c && two.t && two.u ? '' : JSON.stringify(two)));
+    // 退稅去向不同要列出來；挑車建議的淨值用「目前設定」
+    const wd = await pg.evaluate(() => { const d0 = state.dest, out = []; for (const d of ['cash', 'paydown', 'etf']) { state.dest = d; render(); const q = state.concl.kpi.q; const w = whyOf('kSpare'); out.push([q.dest !== d, w.basis.diff.some(x => x.startsWith('退稅去向 '))]); } state.dest = d0; D.tw -= 19000; render(); renderDecide();
+      const n = whyOf('netPick'); D.tw += 19000; render(); renderDecide(); return { out, pick: n.basis.label === '目前設定' && !n.basis.diff.filter(x => !x.startsWith('車型')).length }; });
+    expect(wd.out.every(([a, b]) => a === b) && wd.out.some(x => x[0]) && wd.pick, '算式浮層：去向和目前設定不同時列出來；挑車建議的淨值標「目前設定」' + JSON.stringify(wd));
+    // 5) 看那個月的明細、跳到核對項目
+    const y0 = await pg.evaluate(() => whyOf('kTight').jump); await pg.click('#tabbtn-buy'); await pg.click('[data-why="kTight"]'); await pg.click('#whyJump');
+    const j = await pg.evaluate(() => { const m = [...document.querySelectorAll('#detailTable .mark')], r = m[0].getBoundingClientRect(); return { open: document.getElementById('whyDlg').open, tab: !document.getElementById('tab-ledger').hidden && !document.getElementById('sub-monthly').hidden, y: +document.getElementById('detailYear').value, head: m[0].textContent, n: m.length, rows: document.getElementById('detailTable').rows.length, seen: r.top >= 0 && r.bottom <= innerHeight, box: document.activeElement.contains(m[0]) }; });
+    expect(!j.open && j.tab && j.y === y0.y && j.head === `${y0.m} 月` && j.n === j.rows && j.seen && j.box, `算式浮層：「看明細」跳到 ${y0.y} 年並標出 ${y0.m} 月`);
+    // 結論用的花法和明細不同：跳過去後明細上方要說明；換頁或自己換年份就收掉。用目前設定的數字跳過去則不顯示
+    const ds = () => pg.evaluate(() => { const e = document.getElementById('dtBasis'); return e.hidden ? '' : e.textContent; }), dA = await ds();
+    await pg.click('#tabbtn-buy'); await pg.click('#tabbtn-ledger'); const dB = await ds(); await pg.click('#tabbtn-cars'); await pg.click('[data-why="tightNow"]'); await pg.click('#whyJump'); const dC = await ds();
+    expect(/調整後的花法/.test(dA) && /目前設定/.test(dA) && !dB && !dC, '算式浮層：從結論數字跳到明細時，寫明兩邊設定不同；換頁就收掉 ' + JSON.stringify([dA, dB, dC]));
+    await pg.click('#tabbtn-buy'); await pg.click('[data-why="kTight"]'); await pg.click('[data-goto-vf="pool27"]');
+    const jv = await pg.evaluate(() => { const t = document.querySelector('#vfTable tr.hit'), r = t && t.getBoundingClientRect(); return !!t && t.dataset.vf === 'pool27' && r.top >= 0 && r.bottom <= innerHeight && !document.getElementById('sub-verify').hidden; });
+    expect(jv, '算式浮層：點相關核對跳到核對區那一列');
+    // 6) 從報告裡開：疊在報告上，關閉後報告還在、焦點回到報告裡的數字
+    await pg.click('#tabbtn-buy'); await pg.click('#cReportBtn'); await pg.click('[data-why="lumpRp"]'); const rp1 = await dlg(); await pg.keyboard.press('Escape'); await pg.waitForFunction(() => document.activeElement.dataset.why === 'lumpRp');
+    const rp2 = await pg.evaluate(() => [document.getElementById('whyDlg').open, document.getElementById('rpDlg').open]);
+    expect(rp1.open && !rp2[0] && rp2[1], '算式浮層：報告裡的退稅與賣車款也能點，關閉後回到報告');
+    // 報告列印出來是純數字，沒有按鈕
+    const rpP = await pg.evaluate(() => { let html = ''; window.print = () => { html = document.getElementById('printArea').innerHTML; window.dispatchEvent(new Event('beforeprint')); }; document.getElementById('rpPrint').click(); window.dispatchEvent(new Event('afterprint')); return { why: /data-why/.test(html), net: html.includes(`<b data-total="">${fmt(state.report.r.netEnd)}</b>`) }; });
+    expect(!rpP.why && rpP.net, '列印報告：可點的數字印成純文字');
+    // 7) 列印核對單：點擊當下同步呼叫；在別的分頁改過設定，結論數字也要是新的
+    const vp = await pg.evaluate(() => {
+      document.getElementById('tabbtn-ledger').click(); document.querySelector('#ledgerSubTabs [data-sub="verify"]').click();
+      document.getElementById('regular').value = 21000; document.getElementById('dest').querySelector('[data-v="paydown"]').click();
+      let n = 0, t = ''; window.print = () => { n++; t = document.title; window.dispatchEvent(new Event('beforeprint')); };
+      const title0 = document.title; document.getElementById('vfPrint').click(); const sync = n, A = document.getElementById('printArea'), txt = A.textContent; window.dispatchEvent(new Event('afterprint'));
+      const vf = runVerify(), p = read(), c = colOf(budgetPlan(p, state.car).plan, state.car), h = c.down > 0 ? health(budgetPlan(p, state.car).plan, state.car, { loanOverride: c.need - c.down }) : c.h, key = k => A.querySelector(`.why-print[data-key="${k}"]`);
+      return { sync, t, title: document.title === title0, rows: vf.every(x => { const tr = A.querySelector(`tr[data-vf="${x.id}"]`); return tr && tr.textContent.includes(x.name) && tr.textContent.includes(x.how); }) && A.querySelectorAll('tr[data-vf]').length === vf.length, cnt: txt.includes('核對結果：' + verifyCount(vf).text), secs: [...A.querySelectorAll('.vf-h')].length >= 3,
+        keys: [...A.querySelectorAll('.why-print')].map(e => e.dataset.key).join(), spare: key('kSpare').querySelector('h3 .num').textContent === (h.spare >= 0 ? '' : '缺 ') + fmt(Math.abs(h.spare)) && key('spareNow').querySelector('h3 .num').textContent === document.querySelector('#t3').textContent, srcs: /試算表 收入表「薪資」第 3 列/.test(txt) && A.querySelectorAll('.why-split .why-srcs').length > 10,
+        meta: /資料讀取：2026\/12\/3/.test(txt) && /列印：20\d\d\//.test(txt) && txt.includes('網頁版本 ' + CAR_VERSION) && txt.includes('後端 x（需要 ' + NEED_BACKEND) && txt.includes('車型：CQ373') && settingsList(p).every(s => txt.includes(s)), clean: !A.querySelector('button, details, dialog') };
+    });
+    expect(vp.sync === 1 && /^帳目核對單_CQ373_20\d{6}$/.test(vp.t) && vp.title && vp.rows && vp.cnt && vp.secs && vp.keys === 'kSpare,kDown,kTight,carMonthly,spareNow,tightNow,principal,lump,net' && vp.spare && vp.srcs && vp.meta && vp.clean, '列印核對單：點擊當下同步列印；全部核對項目、各數字算式與來源、讀取時間（含年份）、版本、設定都在' + (vp.rows && vp.spare && vp.meta ? '' : JSON.stringify(vp)));
+    // 在別的分頁換車再印：結論那三個數字要是新車的
+    const vc = await pg.evaluate(() => { const c0 = state.car, get = () => { let h = ''; window.print = () => { h = document.querySelector('#printArea .why-print[data-key="kDown"]').textContent; window.dispatchEvent(new Event('beforeprint')); }; document.getElementById('vfPrint').click(); window.dispatchEvent(new Event('afterprint')); return h; };
+      const a = get(); state.car = c0 === 'CQ335' ? 'CQ3C3' : 'CQ335'; const b = get(), q = budgetPlan(read(), state.car).plan, down = colOf(q, state.car).down, want = state.concl.kpi.carId === state.car && b.includes(down === 0 ? '0' : wan(down)); state.car = c0; render(); return { diff: a !== b, want }; });
+    expect(vc.diff && vc.want, '列印核對單：換車後直接列印，結論數字跟著換 ' + JSON.stringify(vc));
+    expect(!why.errs.length, '算式浮層：沒有錯誤 ' + why.errs.join('；')); await pg.context().close();
+
+    // 8) 來源列號：對照假資料的位置；每張表最前面插一列後，號碼都要＋1；讀不到的列要寫「找不到」
+    const pos = d => { const at = (v, c, q) => v.findIndex(x => String(x[c] || '').startsWith(q)) + 1; return { tw: at(d.total, 1, '【剛性預留】台銀'), budget5: at(d.total, 1, '每月日常支出'), pay: at(d.income, 0, '薪資'), pool: at(d.yongfeng, 0, '(=) 日常平衡金餘額'), travelAdj: at(d.yongfeng, 0, '【專款】國旅專款攤提'), postOpen: at(d.post, 0, '上期結餘'), march: at(d.march, 0, '預算') + 5 }; };   // 3 月表從第 6 列開始讀
+    const src = async d => { const x = await page(b, { handler: async body => body.method === 'carData' ? { ok: true, data: d } : { ok: true, data: { backend: 'x' } } });
+      const o = await x.pg.evaluate(() => { const all = Object.fromEntries(Object.entries(D.srcRows).map(([k, v]) => [k, v.row])); renderWhy('spareNow'); const t = document.getElementById('whyBody').textContent; showTab('ledger'); return { all, pay: t.match(/收入表「薪資」第 (\d+) 列/), tw: t.match(/總表「【剛性預留】台銀_房貸」第 (\d+) 列/), miss: [...document.querySelectorAll('#whyBody .miss')].map(e => e.textContent).join(), detail: document.getElementById('detailTable').textContent.match(/台銀：房貸＋電費總表第 (\d+) 列/), vf: runVerify().find(v => v.id === 'pool27').name, gate: document.getElementById('gate').hidden }; });
+      await x.pg.context().close(); return o; };
+    const d1 = carData(PROFILE), d2 = carData(PROFILE), d3 = carData(PROFILE);
+    ['total', 'income', 'yongfeng', 'post', 'march'].forEach(k => d2[k].unshift([''])); d3.yongfeng = d3.yongfeng.filter(x => !String(x[0]).startsWith('車險'));
+    const [a1, a2, a3] = await Promise.all([src(d1), src(d2), src(d3)]), P1 = pos(d1);
+    const okRows = o => Object.entries(pos(o === a1 ? d1 : d2)).every(([k, v]) => o.all[k] === v);
+    expect(P1.march === 7 && okRows(a1) && okRows(a2) && Object.keys(a1.all).length > 25 && Object.keys(a1.all).filter(k => a1.all[k] === null).join() === 'lifeAlloc' && Object.keys(a1.all).every(k => k === 'lifeAlloc' ? a2.all[k] === null : k === 'plan27' ? a1.all[k] === 8 && a2.all[k] === 8 : a2.all[k] === a1.all[k] + 1), '來源列號：和試算表位置相同（3 月表從第 6 列起算），前面插一列後全部＋1');
+    expect([a1, a2].every(o => +o.pay[1] === o.all.pay && +o.tw[1] === o.all.tw && +o.detail[1] === o.all.tw && o.vf.includes(`永豐表第 ${o.all.pool} 列`)) && !a1.miss, '來源列號：浮層、逐月明細、核對項目寫的都是讀到的列號，沒有寫死');
+    expect(a3.gate && a3.all.carIns === null && /找不到「車險」，先當 0/.test(a3.miss), '來源：試算表讀不到的列在算式裡標「找不到」');
+
+    // 9) 手機 390 寬、深色：不橫向捲動、整格點得到、跳到明細看得到標出的月份
+    const m = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' }), res = [];
+    for (const [tab, keys] of [['buy', ['kSpare', 'kDown', 'kTight']], ['cars', ['carMonthly', 'spareNow', 'tightNow', 'principal', 'lump', 'net']]]) {
+      await m.pg.click('#tabbtn-' + tab);
+      if (tab === 'cars') await m.pg.click('#menuCard summary');   // 購車菜單在手機預設收起，實貸總額在裡面
+      for (const k of keys) {
+        const hit = await m.pg.evaluate(k => { const e = document.querySelector(`[data-why="${k}"]`), cell = e.closest('.hkpi'); e.scrollIntoView({ block: 'center', inline: 'center' }); const r = (cell || e).getBoundingClientRect(), x = e.getBoundingClientRect(), cy = cell ? (r.top + r.bottom) / 2 : (x.top + x.bottom) / 2, ys = cell ? [r.top + 2, r.bottom - 2] : [cy - 19, cy + 19];
+          return ys.every(y => document.elementFromPoint((x.left + x.right) / 2, y) === e) && ys[1] - ys[0] >= 38; }, k);
+        await m.pg.click(`[data-why="${k}"]`);
+        res.push(await m.pg.evaluate(([k, hit]) => { document.querySelectorAll('#whyDlg details').forEach(d => { d.open = true; }); const d = document.getElementById('whyDlg'), r = d.getBoundingClientRect(), fs = [...d.querySelectorAll('*')].filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())).map(e => parseFloat(getComputedStyle(e).fontSize));
+          return { k, hit, ok: d.open && document.documentElement.scrollWidth === 390 && d.scrollWidth <= d.clientWidth && r.left >= 0 && r.right <= 390 && fs.every(v => v >= 18 || [12, 13.5, 15, 16].includes(v)), dark: getComputedStyle(d).backgroundColor === 'rgb(11, 18, 32)' }; }, [k, hit]));
+        await m.pg.keyboard.press('Escape'); await m.pg.waitForFunction(() => !document.getElementById('whyDlg').open);
+      }
+    }
+    expect(res.length === 9 && res.every(x => x.hit && x.ok && x.dark), '手機深色：9 個數字整格點得到（至少 40px），浮層與拆細不橫向捲動、字級一致' + (res.every(x => x.hit && x.ok && x.dark) ? '' : JSON.stringify(res)));
+    await m.pg.click('#tabbtn-buy'); await m.pg.click('[data-why="kTight"]'); await m.pg.click('#whyJump');
+    const mk = await m.pg.evaluate(() => { const c = document.querySelector('#detailTable .mark'), r = c.getBoundingClientRect(); return [r.left + 3, r.right - 3].every(x => document.elementFromPoint(x, (r.top + r.bottom) / 2) === c) && document.documentElement.scrollWidth === 390; });
+    expect(mk && !m.errs.length, '手機：跳到明細後，標出的月份沒有被固定的項目欄蓋住');
+    await m.pg.context().close();
+  }
   r = await page(b, { handler: ok(PROFILE), w: 390, scheme: 'dark' });
   expect(await r.pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !r.errs.length, '手機 390 寬、深色：不橫向捲動、沒有錯誤');
+  // 手機上可以左右捲的表格：固定的第一欄不能超過一半，右邊要看得到金額（事故：iPhone 自動放大字體，項目欄把金額整個蓋住）
+  const wide = await r.pg.evaluate(() => { const bad = [], seen = []; for (const t of TABS) { showTab(t); document.querySelectorAll('#tab-' + t + ' details').forEach(d => { d.open = true; });
+      for (const sub of t === 'ledger' ? document.querySelectorAll('#ledgerSubTabs [data-sub]') : [null]) { if (sub) sub.click();
+        document.querySelectorAll('#tab-' + t + ' table').forEach(T => { const w = T.parentElement.clientWidth, c = T.rows[0] && [...T.rows].find(x => x.cells.length > 1 && x.offsetHeight); if (!c || !w || T.offsetWidth <= w + 1 || getComputedStyle(c.cells[0]).position !== 'sticky') return; seen.push(T.id); const f = c.cells[0].offsetWidth / w; if (f > 0.5) bad.push((T.id || T.className) + ' ' + f.toFixed(2)); }); } }
+    showTab('buy'); return { bad, seen, adj: getComputedStyle(document.documentElement).textSizeAdjust || getComputedStyle(document.documentElement).webkitTextSizeAdjust }; });
+  expect(!wide.bad.length && wide.seen.includes('detailTable') && wide.adj === '100%', '手機：可左右捲的表格，固定欄不超過一半，看得到金額；iPhone 不自動放大字體 ' + JSON.stringify(wide));
   await r.pg.screenshot({ path: join(tmpdir(), 'car-phone.png') }); console.log('  截圖', join(tmpdir(), 'car-phone.png'));
   await r.pg.context().close();
+  }
   await b.close();
-  console.log(failed ? failed + ' 項失敗' : '全部通過');
+  console.log(failed ? failed + ' 項失敗' : '這一段通過');
   process.exit(failed ? 1 : 0);
 })();

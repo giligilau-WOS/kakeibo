@@ -10,11 +10,12 @@
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
 //   4. 版本號：改了 .gs／index.html 就要調高 BACKEND_VERSION／APP_VERSION；前端需要的後端版本不能比 repo 的後端新
-import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { reportAmounts } from './report-amounts.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'kakeibo-check-'));
@@ -85,7 +86,11 @@ syntax('sw.js', readFileSync(join(root, 'sw.js'), 'utf8'));
 {
   const PUBLIC = new Set(['16,000', '8,000', '24,000', '1,000', '10,000,000']);   // 國旅補助額度、保險費扣除上限、介面範例、參數檢查上限
   const files = readdirSync(root).filter(f => /\.(gs|md)$/.test(f));
+  // 驗收報告（reports/*.md）更嚴：「1234 元」「12.3 萬」這種沒有千分位的寫法也擋（tools/report-amounts.mjs，有測試）；報告只寫項目、結果、版本，不寫金額
+  const reports = existsSync(join(root, 'reports')) ? readdirSync(join(root, 'reports')).filter(f => /\.md$/.test(f)).map(f => 'reports/' + f) : [];
   const bad = [];
+  for (const f of reports) bad.push(...reportAmounts(readFileSync(join(root, f), 'utf8')).map(h => f + ':' + h));
+  files.push(...reports);
   for (const f of files) {
     readFileSync(join(root, f), 'utf8').split('\n').forEach((line, i) => {
       // 陣列最後一個元素是四位數以上（例：["選單", "H12", 金額]），排除 20xx 年份
@@ -146,7 +151,7 @@ else {
   if (!base) console.log('－ 版本號：找不到 main 分支，略過「有改檔案就要升版本」的檢查');
   else {
     const show = f => { try { return execFileSync('git', ['-C', root, 'show', base + ':' + f], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch (e) { return null; } };
-    for (const [file, name, now] of [[GS, 'BACKEND_VERSION', backendV], ['index.html', 'APP_VERSION', appV]]) {
+    for (const [file, name, now] of [[GS, 'BACKEND_VERSION', backendV], ['index.html', 'APP_VERSION', appV], ['car.html', 'CAR_VERSION', verOf(readFileSync(join(root, 'car.html'), 'utf8'), 'CAR_VERSION') || '']]) {
       const before = show(file), cur = readFileSync(join(root, file), 'utf8');
       if (before === null || before === cur) continue;
       const was = verOf(before, name);
