@@ -156,7 +156,11 @@
     @media (max-width: 720px) { .control-grid.only-car .ctrl-peek { display: none !important; } }
     #cStress td, #cStress th, #cSave td, #cSave th { white-space: normal; }
     .t-green { color: var(--green); } .t-amber { color: var(--amber); } .t-red { color: var(--red); }
-    #ngDlg { width: min(560px, 100vw); max-height: 100dvh; }
+    #ngDlg { width: min(560px, 100vw); max-height: 100dvh; margin-top: 0; }   /* 貼齊上緣：內容變長時按鈕不會跟著跳走 */
+    #ngDlg::backdrop { background: #0F172A; backdrop-filter: none; }   /* 展間會被旁邊的人看到：後面的結論頁（頭期、月付）整個遮住 */
+    @media (max-width: 600px) { #ngDlg { width: 100vw; max-width: none; min-height: 100dvh; margin: 0; border-radius: 0; } }
+    table.detail td small { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+    .ng-hold { width: 100%; min-height: 48px; margin: 12px 0 0; justify-content: center; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
     .ng-lines { display: grid; gap: 10px; margin: 12px 0; }
     .ng-warn { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-bg, #FEF2F2); color: var(--red); font-weight: 800; font-size: var(--fs-sm); }
     .ng-line { display: flex; justify-content: space-between; align-items: baseline; border-radius: 12px; padding: 12px 16px; border: 1px solid var(--line); }
@@ -1170,7 +1174,6 @@
 
     /* Charts & Lists */
     .chartbox { position: relative; height: 310px; }
-    .musts { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
     .irr { columns: 2; font-size: var(--fs-sm); margin: 10px 0 0; padding-left: 18px; }
     ul.notes { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); color: var(--sub); }
 
@@ -1519,11 +1522,26 @@
         </div>
       </section>
 
+      <section class="card" id="vsCard">
+        <details class="fold"><summary><span class="fs"><h2>買車，還是續開大白？</h2><span class="fold-res" id="frVs"></span></span></summary>
+        <p class="lead">兩邊用同一套花法，只差車子。</p>
+        <div class="tbl"><table class="detail" id="cVs"></table></div>
+        <p class="lead" id="cVsNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
+        </details>
+      </section>
+
       <section class="card">
         <details class="fold"><summary><span class="fs"><h2>如果情況變差，還撐得住嗎？</h2><span class="fold-res" id="frStress"></span></span></summary>
         <p class="lead">都用上面結論的設定（含頭期），每一欄只改一個條件。</p>
         <div class="tbl"><table class="detail" id="cStress"></table></div>
         <p class="lead" id="cStressNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
+        </details>
+      </section>
+
+      <section class="card" id="mustCard">
+        <details class="fold"><summary><span class="fs"><h2>下訂前必過清單</h2><span class="fold-res" id="frMust"></span></span></summary>
+        <p class="lead">有一項沒確認，就先不要付訂金。勾選只存在這台裝置；換車型要重新確認。</p>
+        <div class="check" id="mustList"></div>
         </details>
       </section>
 
@@ -1708,18 +1726,6 @@
         </details>
       </section>
 
-      <!-- 3 Must-Checks Before Signing -->
-      <section class="card">
-        <details class="fold"><summary><span class="fs"><h2>簽約前一定要確認的 3 件事</h2><span class="fold-res">退稅資格與時間・土銀還本規則・生活費紀律</span></span></summary>
-        <p class="lead">這三點直接影響退稅入帳與每月還款金額，下訂前務必向業代與銀行確認。</p>
-        <ol class="musts">
-          <li><b>退稅資格與入帳時間</b>：新購小客車退稅（5 萬）、舊換新退稅（5 萬）能不能領、是否必須報廢大白，請業代或國稅局確認。賣中古車和舊換新只能二選一。</li>
-          <li><b>土銀提前還本規則</b>：確認「貼心相貸」部分提前還本後是「降低貸款月付」還是「縮短期數」，以及是否有綁約違約金（開辦費等約 5,300～5,600 元已計入模擬）。</li>
-          <li><b>一般月份生活費紀律</b>：本評估假設一般月份能控制在設定預算內；對照 2026 年 <span class="actLbl">—</span>實際平均每月支出為 <span class="actSum">—</span> 元。</li>
-        </ol>
-        </details>
-      </section>
-
       <section class="card">
         <h2>退稅和賣車的錢怎麼用最划算？</h2>
         <p class="lead" id="lumpQ"></p>
@@ -1833,7 +1839,7 @@
               <li><b>緊急預備金</b>：第一層是永豐緊急備用金，每年年終補到進階設定的目標（做法 B 扣掉郵局優存）；退稅和賣車款可以先補。郵局公教優存是試算表的「定海神針」：做法 A 只進不出，不轉 009816、不補日常；做法 B（郵局合併計算備用金）時，超過目標的部分缺錢時先拿來補日常（在賣 009816 之前），不缺錢的年度轉 009816（那一年（1～12 月）只要有一個月動用備用金或借稅保信封，整年都不轉）。</li>
               <li><b>多的錢買 009816</b>（進階設定可關）：每年 2 月（年終 1/27 已入帳，2027 起）先補緊急備用金到目標，再只留到下次年終前要用的錢，其餘買 009816。之後哪個月不夠：先動用備用金，還不夠才賣 009816，最後才借稅保信封；賣 009816 的月份燈號照樣算「第一層歸零」。</li>
               <li><b>生活備用信封</b>（「預留突發雜支」）：每月從「其他」預算撥 4,000 存進永豐活存，支付醫療、修繕、家具家用、紅包禮金。</li>
-              <li><b>貸款費用</b>：土銀個金 Q&amp;A：開辦費、票信查詢費、徵信調查費等合計約 5,300～5,600 元，預設 5,600、起貸當月從日常付。</li>
+              <li><b>貸款費用</b>：一般信貸的開辦費、票信查詢費、徵信調查費合計約 5,300～5,600 元（土銀個金 Q&amp;A），先用 5,600 估、起貸當月從日常付。「貼心相貸」的公告只列票信查詢費 100 元，實際多少要問銀行。</li>
               <li><b>2026 實際花費</b>從 7 月起算（1～5 月沒記刷卡），規則：扣掉 2027 年改列卡費的固定訂閱（YouTube、iCloud、Google、insta360、Hami、Whoscall、愛爾達、Claude、PCHOME 分期）與國旅專款；名稱尾巴多了「：」的帳單補登重複只算一筆；其他、娛樂、教育的單筆 2,000 以上算「不規則支出」（食物、油料的現金是每日合計，不算）。讀到試算表時會自動納入新的完整月份。</li>
               <li><b>收入</b>：收入與個人參數存在後端（不在網頁程式裡），在進階設定修改後按「儲存到後端」。年終實際 1/27 入帳，看板記在 1 月；考績記在 2 月。試算表兩筆都記在 2 月；存備用金、買 009816 也在 2 月，和試算表相同。</li>
               <li><b>其他假設</b>：之後收入持平；J Space 2034 年底殘值以定價 35% 估，大白以 1 萬估；提前還本假設降貸款月付、期數不變；投資報酬不保證。</li>
@@ -1870,10 +1876,11 @@
           <label class="f-row">交車起貸月份
             <select id="startMonth"><option value="1">1 月</option><option value="2">2 月</option><option value="3" selected>3 月</option><option value="4">4 月</option><option value="5">5 月</option><option value="6">6 月</option></select>
           </label>
-          <label class="f-row">年利率 %<input id="rate" type="number" step="0.05" value="2.145" /></label>
+          <label class="f-row">年利率 %<input id="rate" type="number" step="0.005" value="2.27" /></label>
           <label class="f-row">貸款開辦費等（元）<input id="loanFee" type="number" step="100" value="5600" /></label>
           <label class="f-row">提前還本違約金 %<input id="prepayPct" type="number" step="0.5" value="0" /></label>
         </div>
+        <p id="rateHint" class="sm" style="margin:8px 0 0;color:var(--muted);font-size:var(--fs-xs)"></p>
       </div>
 
       <div class="adv-box">
@@ -2005,6 +2012,7 @@
         </div>
         <button type="button" class="btn sm" id="ngClose" style="white-space:nowrap;flex-shrink:0">關閉</button>
       </div>
+      <button type="button" class="btn ng-hold" id="ngHold">按住顯示，放開就藏起來</button>
       <div id="ngCard"></div>
     </div>
   </dialog>
@@ -2432,6 +2440,8 @@
       return maxWhere(10000, 60000, L => { const h = health(p, carId, { regular: L - lf, irregular: lf, lifeEnv: lf }); return h.ok && h.spare >= (buf || 0); }, 100);
     }
 
+    // 土銀「貼心相貸」：郵局 2 年期定儲機動利率＋0.425%，機動計息。只看過搜尋摘要，以銀行答覆為準；郵局調息時改這裡和 #rate 的預設值
+    const LOAN = { base: 1.845, add: 0.425, from: '2026/12/23', end: '2027/6/30' }, LOAN_RATE = +(LOAN.base + LOAN.add).toFixed(3);
     const LOAN_CAP = 1500000;   // 可貸金額搜尋上限
     function loanTiers(p, carId) {
       const ref = carId === 'YETI' ? 'CQ333' : carId;
@@ -2935,6 +2945,8 @@
       // ---- Horizontal Loan Gauge Ruler ----
       const tiers = loanTiers(p, state.car);
       const destTxt = { cash: '留現金', paydown: '提前還本', etf: '買 009816' }[p.dest];
+      { const one = 300000, up = 0.0025, more = (pmt(one, (p.rate + up) / 12, 84) - pmt(one, p.rate / 12, 84)), now = +(p.rate * 100).toFixed(3);
+        $('rateHint').innerHTML = `土銀「貼心相貸」是機動利率：郵局 2 年期定儲 ${LOAN.base}%（${LOAN.from} 起）＋${LOAN.add}% ＝ <b>${LOAN_RATE}%</b>。${now === LOAN_RATE ? '' : `<b>你現在填的是 ${now}%。</b>`}每升 0.25 個百分點，每貸 30 萬月付約多 ${fmt(more)}。方案辦到 ${LOAN.end}。開辦費先用多的估（5,600），公告只列票信查詢費 100，請問銀行；以上都以銀行答覆為準。`; }
       $('loanHint').textContent = `怎麼算的：照目前每月生活費 ${fmt(nowLiv)} 元，貸款 7 年 84 期、年利率 ${(p.rate * 100).toFixed(3)}%，退稅與賣車款「${p.fillEF ? '先補預備金，剩下' : ''}${destTxt}」，算出貸到這個金額時，最差的一年（車貸期間、含通膨）扣掉養車每月還剩多少，而且到 ${YLAST} 年存款不會見底。` + (yeti ? '目前選續開大白，以 CQ333 當參考。' : '');
 
       // 刻度條顏色對齊三級燈號：寬裕格（每月剩 2,000）以內綠、建議格（剩 1,000）以內黃、超過建議就紅
@@ -3706,6 +3718,7 @@
         ${(() => { const c = p.etfYearly ? churnOf(r) : null; return c ? `<li>${c.text}。</li>` : ''; })()}
         ${D.gemini ? `<li>Gemini 年費 2027 年 11 月到期，之後改月費 ${fmt(D.gemini)}（可在進階設定勾選停掉）。</li>` : ''}
         <li>退稅資格與入帳月份，要向業代或國稅局確認。</li>
+        <li>「貼心相貸」是機動利率，郵局調息月付就會變；方案辦到 ${LOAN.end}，要問清楚看的是申請、核准還是撥款日。</li>
         <li>土銀提前還本是降貸款月付還是縮短期數、違約金比例，要先問；本報告假設降貸款月付、違約金 ${p.prepayPct}%。</li>
         <li>一般月份要真的控制在${S.basis === 'nowSpend' ? ` ${fmt(p.regular + p.irregular)} ` : '新預算'}內；2026 年 ${D.actualLabel}實際平均是 ${fmt(D.actualRegular + D.actualIrregular)}。</li>
       </ul>`;
@@ -3776,16 +3789,36 @@
       bindChecks('#ngBody', car.id);
     }
 
+    const readChecks = () => { try { const v = JSON.parse(localStorage.getItem('jspaceChecks') || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
     function bindChecks(root, carId) {
-      let saved = {};
-      try { saved = JSON.parse(localStorage.getItem('jspaceChecks') || '{}'); } catch (e) {}
+      const saved = readChecks();
       document.querySelectorAll(root + ' [data-ck]').forEach(c => {
         c.checked = !!saved[carId + ':' + c.dataset.ck];
-        c.addEventListener('change', () => {
-          saved[carId + ':' + c.dataset.ck] = c.checked;
-          try { localStorage.setItem('jspaceChecks', JSON.stringify(saved)); } catch (e) {}
+        c.addEventListener('change', () => {   // 畫面上有好幾份清單，存之前重讀一次，不然會蓋掉別份剛勾的
+          const now = readChecks(); now[carId + ':' + c.dataset.ck] = c.checked;
+          try { localStorage.setItem('jspaceChecks', JSON.stringify(now)); } catch (e) {}
         });
       });
+    }
+    // 下訂前必過清單（鍵不能改，勾選紀錄用它存）
+    function mustItems(p, car) {
+      const isPass = car.cert === '小客車', swap = p.yetiMode !== 'sell' && (isPass || p.vanTradeIn);
+      return [
+        ['drive', '<b>全家試乘過</b>：安全座椅裝得下、滑門與第三排實際用過、市區和快速道路都開過。'],
+        ['park', '<b>車位停得進去</b>：量過家裡和常去地方的長、寬、高（機械車位看限高與限重）。'],
+        ['loan', `<b>土銀已回覆能貸多少</b>：方案辦到 ${LOAN.end}，要問清楚看的是申請、核准還是撥款日；${p.startMonth >= 5 ? `你選 ${p.startMonth} 月交車，<b>延誤就可能錯過</b>；` : ''}也問開辦費多少、要不要保證人、部分還本後降月付還是縮年限、有沒有違約金。`],
+        ['tax', `<b>退稅資格問過國稅局或業代</b>：${[isPass && '新購小客車貨物稅退稅', swap && '大白報廢的舊換新退稅'].filter(Boolean).join('、') || '客貨車的退稅'}能不能領、誰代辦、幾月入帳。${p.yetiMode === 'sell' ? '大白賣掉就不能再領舊換新。' : '大白賣掉和舊換新只能選一個。'}`],
+        ['deposit', '<b>訂金可退條件寫進合約</b>：貸款沒核准、延遲交車，都要全額退。'],
+        ['date', `<b>交車期限寫進合約</b>：預計 2027 年 ${p.startMonth} 月，寫明最晚哪一天、超過可以退訂。`]
+      ];
+    }
+    const mustLeft = carId => { const c = readChecks(); return mustItems(read(), CARS.find(x => x.id === carId)).filter(x => !c[carId + ':must-' + x[0]]).length; };
+    function renderMust(p, car) {
+      const items = mustItems(p, car), sum = () => { const n = mustLeft(car.id); $('frMust').className = 'fold-res ' + (n ? 'amber' : 'green'); $('frMust').textContent = n ? `還有 ${n} 項沒確認，先不要付訂金` : `${items.length} 項都確認了`; };
+      $('mustList').innerHTML = items.map(([k, t]) => `<label><input type="checkbox" data-ck="must-${k}"> <span>${t}</span></label>`).join('');
+      bindChecks('#mustList', car.id);
+      document.querySelectorAll('#mustList [data-ck]').forEach(c => c.addEventListener('change', sum));
+      sum();
     }
 
     function plainText(el) {
@@ -4203,6 +4236,24 @@
 
     // 結論句：一句結論（大字）＋原因（小字，同一個標題裡，讀屏時一起念）
     function setHead(id, head, why) { $(id).innerHTML = esc(head) + (why ? `<span class="hero-why">${esc(why)}</span>` : ''); }
+    // 買車和續開大白並排：同一套花法（結論那一套，含頭期），只差車子。小白的稅險保不管誰付，全家都要付，所以兩邊都算（不算成買車省下的）
+    function renderVs(carId) {
+      const K = state.concl.kpi, d = K.down || 0, q = Object.assign({}, K.q, { wifeWhite: false }), w = carCost(K.q).white;
+      const b = health(q, carId, d > 0 ? { loanOverride: K.need - d } : {}), y = health(q, 'YETI'), nb = b.r.netEnd - d, ny = y.r.netEnd, less = ny - nb;
+      state.concl.vs = { b, y, nb, ny };
+      const m = v => v >= 0 ? fmt(v) : '缺 ' + fmt(-v), row = (k, x, z, cx = '', cz = '') => `<tr><td>${k}</td><td class="num ${cx}">${x}</td><td class="num ${cz}">${z}</td></tr>`, yr = h => `<br><small>${h.worstYear} 年</small>`, at = h => `<br><small>${ym(h.r.rows[h.r.minBalIdx])}</small>`;
+      $('cVs').innerHTML = `<tr><th></th><th>買 ${carId}</th><th>續開大白</th></tr>` +
+        row('要付頭期', K.down == null ? '再多也不夠' : d ? wan(d) : '0', '0', K.down == null ? 't-red' : '') +
+        row('每月剩（最差年）', m(b.spare) + yr(b), m(y.spare) + yr(y), spareCls(b.spare), spareCls(y.spare)) +
+        row('最吃緊時還剩', fmt(b.r.minBal) + at(b), fmt(y.r.minBal) + at(y), b.r.minBal < 0 ? 't-red' : '', y.r.minBal < 0 ? 't-red' : '') +
+        row(`${YLAST} 年底淨值`, wan(nb), wan(ny));
+      $('frVs').textContent = less >= 0 ? `買車到 ${YLAST} 年底，淨值少 ${wanUp(less)}` : `買車到 ${YLAST} 年底，淨值多 ${wanUp(-less)}`;
+      $('cVsNote').textContent = (less >= 0 ? `換算下來，買車平均每月多花約 ${fmt(less / MONTHS)}。` : '') +
+        `大白每年維修抓 ${fmt(q.yetiRepair)}，沒算大修或中途換車；真的要換車，差距會縮小。淨值已扣頭期，新車殘值抓定價的 35%。` +
+        (w > 0 ? `小白的稅險保每月 ${fmt(w)} 兩邊都算，因為全家還是要付，所以買車這欄會比上面的結論少。` : '') +
+        (K.basis === 'plan' && y.level !== 'red' ? '不買車的話，也可以不用把生活費降這麼多。' : '');
+    }
+
     function renderConclusion() {
       const p = read(), carId = state.car, car = CARS.find(c => c.id === carId), yeti = carId === 'YETI';
       const bp = planOf(p, carId), nq = nowQ(p), N = colOf(nq, carId), A = colOf(bp.plan, carId);
@@ -4273,6 +4324,9 @@
         col(A, yeti ? '照 2027 預算' : '照調整後的花法', yeti ? '試算表的一般月份預算' : '依娛樂→訂閱→其他→食物→油料的順序調降', 'plan');
       $('cReportBtn').disabled = yeti;
       $('cNegoBtn').disabled = yeti;
+
+      $('vsCard').hidden = $('mustCard').hidden = yeti;
+      if (!yeti) { renderVs(carId); renderMust(p, car); }
 
       // 壓力測試
       const K = state.concl.kpi, base = K.q, sheet = p.incMode === 'sheet', cut = !yeti && K.down > 0 ? { loanOverride: K.need - K.down } : {};
@@ -4545,19 +4599,25 @@
       ];
     }
 
+    // 展間模式：底線、月付、頭期預設藏起來，按住才顯示
+    function showFloor(on) { const e = $('ngSecret'); if (e) e.hidden = !on; $('ngHold').classList.toggle('primary', on); }
+
     function openNego() {
       if (state.car === 'YETI') { showTab('buy'); return; }
       const S = state.report = planSnapshot(), L = negoLines(S), per1 = S.per1;
       $('ngTitle').textContent = `談價小卡｜${S.car.id}`;
-      $('ngMeta').textContent = `${S.car.name}｜比業代報價單的總額（車價＋配件、規費，扣折讓）`;
-      $('ngCard').innerHTML = `${L.none ? `<p class="ng-warn">${ic('alert')}${NEGO_NONE}</p>` : `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
+      $('ngMeta').textContent = `${S.car.name}`;
+      const left = mustLeft(S.car.id);
+      showFloor(false);
+      $('ngCard').innerHTML = `<div id="ngSecret" hidden>${L.none ? `<p class="ng-warn">${ic('alert')}${NEGO_NONE}</p>` : `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
           <div class="ng-line g"><span class="k">開口目標<small>${L.fit ? `比報價 ${wan(L.list)} 少 2 萬` : `比可以成交再少 2 萬（報價 ${wan(L.list)} 已超過）`}</small></span><span class="v">${wan(L.goal)}</span></div>
           <div class="ng-line a"><span class="k">可以成交<small>每月還留 1,000（最低安全線）</small></span><span class="v">${wan(L.ok)}</span></div>
           <div class="ng-line r"><span class="k">放棄線<small>超過就不簽，回家重算</small></span><span class="v">${wan(L.walk)}</span></div>
         </div>
         <p id="ngBasis" style="margin:0 0 12px;font-size:var(--fs-sm)">${negoBasis(S, L)}</p>`}
         <p style="margin:0 0 12px;font-size:var(--fs-sm)">每少 1 萬：貸款月付少 <b>${fmt(per1)}</b>，7 年少付 <b>${fmt(per1 * 84)}</b>。</p>
-        <p style="margin:0 0 6px;font-size:var(--fs-sm);font-weight:800">先談空車價，不講月付和預算；舊車最後分開談；不當場簽。</p>
+        <p style="margin:0 0 6px;font-size:var(--fs-sm);font-weight:800">先談空車價，不講月付和預算；舊車最後分開談；不當場簽。</p></div>
+        ${left ? `<p id="ngLeft" style="margin:12px 0 0;font-size:var(--fs-sm)">下訂前還有 <b>${left} 項</b>沒確認（在結論頁的「下訂前必過清單」）。</p>` : ''}
         <h3 style="font-size:var(--fs-sm);margin:14px 0 6px">要問業代的事</h3>
         <div class="check">${negoQs(S).map((q, i) => `<label><input type="checkbox" data-ck="${i}"> <span>${q}</span></label>`).join('')}</div>`;
       bindChecks('#ngCard', S.car.id);
@@ -4570,7 +4630,7 @@
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '', fail: false, base: null };   // fail：最近一次讀取失敗；base：資料本身的警告（對不上、讀不到某列），讀取失敗時要一起留著
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
     const NEED_BACKEND = '2026.12.21-1200';
-    const CAR_VERSION = '2026.12.25-2200';   // 這一頁的版本（印在核對單上）；改 car.html 時調高
+    const CAR_VERSION = '2026.12.26-1000';   // 這一頁的版本（印在核對單上）；改 car.html 時調高
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -5121,6 +5181,14 @@
         if (d.showModal) d.showModal(); else d.setAttribute('open', '');
       });
       $('cNegoBtn').addEventListener('click', openNego);
+      { const h = $('ngHold'), off = () => showFloor(false), key = e => e.key === ' ' || e.key === 'Enter';
+        h.addEventListener('pointerdown', e => { if (e.button) return; try { h.setPointerCapture(e.pointerId); } catch (err) {} showFloor(true); });
+        h.addEventListener('pointermove', e => { const r = h.getBoundingClientRect(), out = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; if (out) off(); });   // 手指滑出按鈕就藏，要再按一次才顯示
+        ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(t => h.addEventListener(t, off));
+        h.addEventListener('keydown', e => { if (key(e)) { e.preventDefault(); showFloor(true); } });
+        h.addEventListener('keyup', e => { if (key(e)) off(); });
+        h.addEventListener('contextmenu', e => e.preventDefault());   // 長按不要跳出選單
+        $('ngDlg').addEventListener('close', off); window.addEventListener('blur', off); document.addEventListener('visibilitychange', off); }
       $('ngClose').addEventListener('click', () => { const d = $('ngDlg'); if (d.close) d.close(); else d.removeAttribute('open'); if (location.hash === '#nego') saveSpot(); });
       $('ngDlg').addEventListener('click', e => { if (e.target === $('ngDlg')) $('ngClose').click(); });
 

@@ -108,6 +108,8 @@ function carData(profile) {
     months: [7, 8, 9, 10, 11].map(m => ({ m, values: fx[`2026年${m}月!K16:P515`] })), subs: fx['卡費!A1:N20'], post: fx['郵局優存帳戶!A1:O12'],
     plan27: B.budget27.slice() };   // 真的後端一定會給各月計畫（月表 H8）；測「讀不到」時再拿掉
 }
+// 談價小卡的底線要按住才看得到：真的用滑鼠按住再讀文字
+const holdText = async pg => { await pg.hover('#ngHold'); await pg.mouse.down(); const t = await pg.evaluate(() => document.getElementById('ngCard').innerText); await pg.mouse.up(); return t; };
 async function page(b, { cfg = true, handler, w = 1300, scheme = 'light', cache, cash = 9000000, base = 'file://' + root } = {}) {   // cash：看板外能付頭期的錢（預設夠付；null＝沒填）
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme });
   const pg = await ctx.newPage(); const errs = []; const calls = [];
@@ -690,7 +692,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     await pg.click('#tabbtn-buy');
     const before = await pg.evaluate(() => JSON.stringify(captureScenario())), n0 = await conclNow();
     await pg.click('#cNegoBtn'); await pg.waitForTimeout(200);
-    const ngTxt = await pg.evaluate(() => document.getElementById('ngCard').innerText);
+    const ngTxt = await holdText(pg);
     await pg.click('#ngClose');
     const mid = await pg.evaluate(() => JSON.stringify(captureScenario())), n1 = await conclNow();
     await pg.click('#cReportBtn'); await pg.waitForTimeout(200);
@@ -1027,7 +1029,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const hiddenTop = !(await vis('#incBadge')) && !(await vis('#scnBar')) && !(await vis('#srcBar'));
     expect(first.pill && first.head && first.kpi && first.scroll === 390, '手機首屏：燈號、一句話結論、3 個數字都在第一個畫面內，不橫向捲動');
     expect(hiddenTop && /收入：保守/.test(first.sum) && !/試算表比對/.test(first.sum) && first.vf && VF_ALL.test(first.vf), '手機頂端：收入、情境、資料來源收成一行摘要；核對結果改在常駐狀態列、不重複');
-    expect(first.folds.length === 9 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、交車月、頭期、資產累積、壓力表、怎麼省、購車菜單、簽約 3 件事預設收起');
+    expect(first.folds.length === 10 && first.folds.every(o => o === false), '手機：兩欄比較、情境比較、交車月、頭期、資產累積、壓力表、怎麼省、購車菜單、買車對大白、下訂前清單預設收起');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
     const opened = (await vis('#incBadge')) && (await vis('#scnBar')) && (await vis('#srcBar')) && await m.pg.evaluate(() => document.getElementById('topToggle').getAttribute('aria-expanded') === 'true');
     await m.pg.click('#topToggle'); await m.pg.waitForTimeout(100);
@@ -1085,12 +1087,12 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     let answer = false; pg.on('dialog', d => { dlg.push(d.message()); return answer ? d.accept() : d.dismiss(); });
     // C1：改「目前設定」的生活費 → 第一段（結論、壓力、怎麼省）一個字都不變，第二段（挑車、交車月、頭期、009816）都跟著變；情境比較自成一段
     const snap = () => pg.evaluate(() => { showTab('buy'); renderScnCompare(); const T = e => e.textContent, out = {}; let sec = '';
-      for (const e of document.getElementById('tab-buy').children) { if (e.classList.contains('basis')) { sec = e.id; out[sec] = { title: T(e), hidden: e.hidden, cards: [] }; } else if (!e.hidden) out[sec].cards.push([(e.querySelector('table[id], #cPick, #cKpi') || e).id, T(e)]); }
+      for (const e of document.getElementById('tab-buy').children) { if (e.classList.contains('basis')) { sec = e.id; out[sec] = { title: T(e), hidden: e.hidden, cards: [] }; } else if (!e.hidden) out[sec].cards.push([(e.querySelector('table[id], #cPick, #cKpi, #mustList') || e).id, T(e)]); }
       return out; });
     const s0 = await snap(); await pg.evaluate(() => { const e = document.getElementById('regular'); e.value = +e.value - 3000; e.dispatchEvent(new Event('input', { bubbles: true })); }); const s1 = await snap();
     const ids = s => [...s.secPlan.cards, ...s.secStress.cards].map(c => c[0]).join() + '｜' + s.secNow.cards.map(c => c[0]).join() + '｜' + s.secScn.cards.map(c => c[0]).join();
     const same = k => s0[k].cards.map((c, i) => c[1] === s1[k].cards[i][1]);
-    expect(ids(s0) === 'cKpi,cStress,cSave｜cPick,monthTable,downTable,accTable｜scnTable' && [...same('secPlan'), ...same('secStress')].every(Boolean) && same('secNow').every(x => !x) && /^照目前設定/.test(s0.secNow.title) && s0.secNow.title !== s1.secNow.title,
+    expect(ids(s0) === 'cKpi,cVs,cStress,mustList,cSave｜cPick,monthTable,downTable,accTable｜scnTable' && [...same('secPlan'), ...same('secStress')].every(Boolean) && same('secNow').every(x => !x) && /^照目前設定/.test(s0.secNow.title) && s0.secNow.title !== s1.secNow.title,
       '結論頁分段：改目前設定時，第一段不變、「照目前設定」那段每張卡都變' + JSON.stringify([ids(s0), same('secPlan'), same('secStress'), same('secNow')]));
     const basis = await pg.evaluate(() => {
       const out = [], seen = new Set(), ar = D.actualRegular, ai = D.actualIrregular, tw0 = D.tw, car0 = state.car, inc = document.getElementById('incMode'), inc0 = inc.value, $ = id => document.getElementById(id);
@@ -1198,8 +1200,8 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const pt = await pg.evaluate(() => { document.getElementById('trPrint').click(); const A = document.getElementById('printArea'), o = { n: A.querySelectorAll('.cal-grid > *').length, ins: A.querySelectorAll('.month-inspector').length }; window.dispatchEvent(new Event('afterprint')); return o; });
     expect(foc[0] === '4' && foc[1] === 'true' && foc[2] && (await place()).col === 4 && pt.n === 12 && !pt.ins, '壓力月曆：Enter 展開後焦點留在那一格；改變寬度會重排；列印只印 12 個月' + JSON.stringify([foc, pt]));
     // C5：車卡緊接試算橫幅
-    const ord = await pg.evaluate(() => ({ next: document.getElementById('heroBanner').nextElementSibling.contains(document.getElementById('carCards')), folds: ['menuBox', 'frMenu'].every(i => document.getElementById(i).closest('details.fold')) && !!document.querySelector('.musts').closest('details.fold'), sum: document.getElementById('frMenu').textContent.includes(wan(state.lastR.principal0)) }));
-    expect(ord.next && ord.folds && ord.sum, '挑車頁：車型卡緊接在試算橫幅下面；菜單與簽約 3 件事可收合，收合時看得到實貸' + JSON.stringify(ord));
+    const ord = await pg.evaluate(() => ({ next: document.getElementById('heroBanner').nextElementSibling.contains(document.getElementById('carCards')), folds: ['menuBox', 'frMenu'].every(i => document.getElementById(i).closest('details.fold')) && !!document.getElementById('mustList').closest('details.fold'), sum: document.getElementById('frMenu').textContent.includes(wan(state.lastR.principal0)) }));
+    expect(ord.next && ord.folds && ord.sum, '挑車頁：車型卡緊接在試算橫幅下面；菜單與下訂前清單可收合，收合時看得到實貸' + JSON.stringify(ord));
     // C6：網址記住分頁與子頁，重新整理回到原處，不增加上一頁紀錄
     const len = await pg.evaluate(() => history.length); await pg.click('#tabbtn-ledger'); await pg.click('#ledgerSubTabs [data-sub="verify"]'); const h1 = await pg.evaluate(() => location.hash);
     const where = () => pg.evaluate(() => [...document.querySelectorAll('.main-tabs [aria-selected="true"]')].map(e => e.id).join() + ['monthly', 'verify', 'actual'].filter(s => document.getElementById('sub-' + s).getBoundingClientRect().height > 0).join());
@@ -1838,7 +1840,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
           if (say > real || (say < real && cost <= S.need)) bad.push([id, dT, less, i, t, Math.round(h.spare)]); }); }
       D.tw = tw; state.car = car0; state.haveCash = null; state.report = null; render(); return { bad, n, seen: [...seen] }; });
     expect(!sn.bad.length && sn.n > 60 && sn.seen.length >= 3, '配件情境「落在」和直接試算一致 ' + JSON.stringify(sn).slice(0, 500));
-    await pg.click('#cNegoBtn'); const ngt = await pg.evaluate(() => document.getElementById('ngCard').innerText); await pg.click('#ngClose');
+    await pg.click('#cNegoBtn'); const ngt = await holdText(pg); await pg.click('#ngClose');
     expect(/底線已加上頭期/.test(ngt) && /存款還沒確認/.test(ngt) && !/照這個價格不要簽/.test(ngt), '談價小卡：結論說付頭期可以買時，不再叫人不要簽，並寫明存款還沒確認');
     const st = await pg.evaluate(() => { const T = [...document.getElementById('cStress').rows], K = state.concl.kpi, hd = [...T[0].cells].map(c => c.textContent), ix = k => hd.findIndex(t => t.startsWith(k)), R = k => T.find(r => r.cells[0].textContent.startsWith(k)), out = {};
       const cut = { loanOverride: K.need - K.down }, tI = K.h.r.minBalIdx, sim = o => simulate(K.q, state.car, Object.assign({}, cut, o)), b0 = sim({});
@@ -1870,6 +1872,69 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const sb = await pg.evaluate(() => { const e = document.getElementById('subsCut'), old = +e.value; e.value = old > 0 ? 0 : 100; render(); const t = document.getElementById('carsBasis').textContent; e.value = old; render(); return [t, document.getElementById('carsBasis').textContent]; });
     expect(/如果花法不變/.test(sb[0]) && /目前的設定/.test(sb[1]), '挑車頁：只有停訂閱和建議不同時，提示也會出現');
     expect(await pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !x.errs.length, '第一批：手機不橫向捲動、沒有錯誤 ' + x.errs.join('；')); await pg.context().close(); srv.close();
+  }
+  { // 第二批：買車對大白並排、下訂前必過清單、貸款資訊、展間模式
+    const x = await page(b, { handler: ok(PROFILE), w: 390 }), pg = x.pg;
+    const vs = await pg.evaluate(() => { const bad = [], tw = D.tw, car0 = state.car, W = document.getElementById('pfWhite'), w0 = W.value; let down = 0, none = 0, diff = 0, n = 0;
+      for (const id of ['CQ373', 'CQ335']) for (const dT of [-22000, 0, 6000, 15000]) for (const w of ['0', '1200']) { state.car = id; D.tw = tw + dT; W.value = w; render(); n++;
+        const K = state.concl.kpi, d = K.down || 0, q = Object.assign({}, K.q, { wifeWhite: false }), car = CARS.find(c => c.id === id);
+        const buy = simulate(q, id, d ? { loanOverride: car.price + carCost(q).addon - d } : {}), old = simulate(q, 'YETI'), yr = r => Math.min(...[2028, 2029, 2030, 2031, 2032, 2033, 2034].map(y => r.rows.filter(z => z.y === y).reduce((t, z) => t + z.net, 0) / 12));
+        const c = [...document.getElementById('cVs').rows].map(r => [...r.cells].map(z => z.innerText || z.textContent)), m = v => v >= 0 ? fmt(v) : '缺 ' + fmt(-v), tag = JSON.stringify([id, dT, w]);
+        if (d) down++; if (K.down == null) none++;
+        if (c.length !== 5 || c[1][1] !== (K.down == null ? '再多也不夠' : d ? wan(d) : '0') || c[1][2] !== '0') bad.push(tag + '頭期');
+        if (!c[2][1].startsWith(m(yr(buy))) || !c[2][2].startsWith(m(yr(old)))) bad.push(tag + '每月剩');
+        if (!c[3][1].startsWith(fmt(buy.minBal)) || !c[3][2].startsWith(fmt(old.minBal))) bad.push(tag + '最吃緊');
+        if (c[4][1] !== wan(buy.netEnd - d) || c[4][2] !== wan(old.netEnd)) bad.push(tag + '淨值');
+        // 小白的錢沒有被當成買車省下的：兩邊逐月的 white 都是 0；有填小白時，比結論少，並寫明原因
+        if (buy.rows.some(z => z.white) || old.rows.some(z => z.white)) bad.push(tag + '小白');
+        const note = document.getElementById('cVsNote').textContent; if (/小白/.test(note) !== (w !== '0')) bad.push(tag + '說明');
+        if (w !== '0' && yr(buy) < K.h.spare - 1) diff++;
+        if (/不用把生活費降這麼多/.test(note) !== (K.basis === 'plan' && health(q, 'YETI').level !== 'red')) bad.push(tag + '不買車的說明');
+        const less = old.netEnd - (buy.netEnd - d); if (document.getElementById('frVs').textContent !== `買車到 2034 年底，淨值${less >= 0 ? '少' : '多'} ${wanUp(Math.abs(less))}`) bad.push(tag + '摘要'); }
+      state.car = 'YETI'; render(); const hid = ['vsCard', 'mustCard'].every(i => document.getElementById(i).hidden);
+      D.tw = tw; state.car = car0; W.value = w0; render(); return { bad, n, down, none, diff, hid }; });
+    expect(!vs.bad.length && vs.down && vs.none && vs.diff && vs.hid, '買車對續開大白：四列和直接試算一致、扣頭期、小白兩邊都算；選大白時不顯示 ' + JSON.stringify(vs).slice(0, 400));
+    const L = await pg.evaluate(() => { const h = () => document.getElementById('rateHint').textContent, e = document.getElementById('rate'), a = [read().rate, h()], old = e.value; e.value = 2.145; render(); const b = h(); e.value = old; render(); return { a, b }; });
+    expect(Math.abs(L.a[0] - 0.0227) < 1e-9 && /＝ 2\.27%/.test(L.a[1]) && !/你現在填的是/.test(L.a[1]) && /你現在填的是 2\.145%/.test(L.b) && /機動/.test(L.b) && /2027\/6\/30/.test(L.b) && /以銀行答覆為準/.test(L.b), '貸款資訊：預設 2.27%、寫明機動與到期日；填別的利率會標出來');
+    // 必過清單
+    await pg.click('#tabbtn-buy'); await pg.click('#mustCard summary');
+    const must = () => pg.evaluate(() => ({ t: document.getElementById('frMust').textContent, c: document.getElementById('frMust').className, n: document.querySelectorAll('#mustList [data-ck]').length, on: document.querySelectorAll('#mustList :checked').length, txt: document.getElementById('mustList').innerText }));
+    const m0 = await must(); await pg.check('#mustList [data-ck="must-park"]'); const m1 = await must();
+    // 清單還開著時去勾小卡的題目，再回來勾清單：兩邊的勾都要留著（事故：每份清單各拿一份舊資料，後存的蓋掉先存的）
+    await pg.click('#cNegoBtn'); const left = await pg.textContent('#ngLeft'); await pg.check('#ngCard [data-ck="0"]'); await pg.click('#ngClose'); await pg.check('#mustList [data-ck="must-loan"]');
+    const ls = await pg.evaluate(() => JSON.parse(localStorage.getItem('jspaceChecks')));
+    expect(m0.n === 6 && /還有 6 項沒確認，先不要付訂金/.test(m0.t) && /還有 5 項/.test(m1.t) && /5 項/.test(left) && ls['CQ373:0'] && ls['CQ373:must-park'] && ls['CQ373:must-loan'], '下訂前清單：6 項、勾了會少一項、小卡提醒剩幾項；和小卡的勾選不會互相蓋掉 ' + JSON.stringify([m0.t, m1.t, left, ls]));
+    for (const k of ['drive', 'tax', 'deposit', 'date']) await pg.check(`#mustList [data-ck="must-${k}"]`);
+    const m2 = await must(); await pg.click('#cNegoBtn'); const noLeft = await pg.$('#ngLeft'); await pg.click('#ngClose');
+    const m3 = await pg.evaluate(() => { const c = state.car, sm = document.getElementById('startMonth'), o = sm.value; state.car = 'CQ335'; sm.value = '6'; render(); const a = [document.getElementById('frMust').textContent, document.getElementById('mustList').textContent]; state.car = c; sm.value = o; render(); return [...a, document.getElementById('frMust').textContent, document.getElementById('mustList').textContent]; });
+    const m5 = await pg.evaluate(() => [4, 5, 6].map(m => /延誤就可能錯過/.test(mustItems(Object.assign({}, read(), { startMonth: m }), CARS.find(c => c.id === 'CQ373')).find(z => z[0] === 'loan')[1])));
+    const junk = await pg.evaluate(() => { const o = localStorage.getItem('jspaceChecks'), r = ['5', '"abc"', '[]', 'true', 'null', '{x'].map(v => { localStorage.setItem('jspaceChecks', v); render(); const e = document.querySelector('#mustList [data-ck="must-park"]'), n0 = mustLeft(state.car); e.checked = true; e.dispatchEvent(new Event('change')); return n0 === 6 && mustLeft(state.car) === 5; }); localStorage.setItem('jspaceChecks', o); render(); return r; });
+    expect(junk.every(Boolean), '下訂前清單：本機紀錄壞掉時當成沒勾過，照樣能勾 ' + junk);
+    expect(/6 項都確認了/.test(m2.t) && /green/.test(m2.c) && !noLeft && /還有 6 項/.test(m3[0]) && /選 6 月交車，延誤就可能錯過/.test(m3[1]) && /6 項都確認了/.test(m3[2]) && !/延誤就可能錯過/.test(m3[3]) && m5.join() === 'false,true,true', '下訂前清單：全勾才是綠；換車型要重新確認；6 月交車提醒可能錯過貸款方案 ' + JSON.stringify([m2.t, m3[0], m3[2]]));
+    const tx = await pg.evaluate(() => { const out = {}, o = state.yetiMode; for (const id of ['CQ373', CARS.find(c => c.cert !== '小客車' && c.id !== 'YETI').id]) for (const m of ['sell', 'scrap']) out[id === 'CQ373' ? m : 'van-' + m] = mustItems(Object.assign({}, read(), { yetiMode: m, vanTradeIn: false }), CARS.find(c => c.id === id)).find(z => z[0] === 'tax')[1]; return out; });
+    expect(/：新購小客車貨物稅退稅能不能領/.test(tx.sell) && /貨物稅退稅、大白報廢的舊換新退稅能不能領/.test(tx.scrap) && /：客貨車的退稅能不能領/.test(tx['van-sell']) && /不能再領舊換新/.test(tx.sell), '下訂前清單：退稅那項依車種與大白處理方式寫對 ' + JSON.stringify(tx));
+    // 展間模式：沒按住時看不到任何金額；放開、離開、關掉、重開都會藏回去；鍵盤也能用
+    await pg.click('#cNegoBtn');
+    const vis = () => pg.evaluate(() => ({ t: document.getElementById('ngDlg').innerText, on: document.getElementById('ngSecret').getClientRects().length > 0 }));
+    const s0 = await vis(); await pg.hover('#ngHold'); await pg.mouse.down(); const s1 = await vis(); await pg.mouse.move(5, 700); const s2 = await vis(); await pg.mouse.up(); const s3 = await vis();
+    await pg.focus('#ngHold'); await pg.keyboard.down('Space'); const k1 = await vis(); await pg.keyboard.up('Space'); const k2 = await vis();
+    await pg.keyboard.down('Enter'); await pg.evaluate(() => window.dispatchEvent(new Event('blur'))); const k3 = await vis(); await pg.keyboard.up('Enter');
+    await pg.hover('#ngHold'); await pg.mouse.down(); await pg.evaluate(() => openNego()); const s4 = await vis(); await pg.mouse.up();
+    const money = /底線|放棄線|開口目標|可以成交|月付少|頭期|萬\n|7\d\.\d 萬/;
+    expect(!s0.on && !money.test(s0.t) && /要問業代的事/.test(s0.t) && s1.on && /放棄線/.test(s1.t) && !s2.on && !s3.on && !money.test(s3.t) && k1.on && !k2.on && !k3.on && !s4.on, '展間模式：底線、月付、頭期按住才出現，放開、切走、重開都藏回去；鍵盤可用 ' + JSON.stringify([s0.on, s1.on, s2.on, s3.on, k1.on, k2.on, k3.on, s4.on, (s0.t.match(money) || [''])[0]]));
+    // 觸控：真的送觸控事件；被系統中斷（來電、手勢）或切到別的 App 都要藏
+    const cdp = await pg.context().newCDPSession(pg), bx = await (await pg.$('#ngHold')).boundingBox(), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y }] }), cx = bx.x + bx.width / 2, cy = bx.y + bx.height / 2;
+    const T = []; const look = async () => T.push((await vis()).on);
+    await touch('touchStart', cx, cy); await look(); await touch('touchCancel'); await look();
+    await touch('touchStart', cx, cy); await look(); await touch('touchMove', cx, cy + 200); await look(); await touch('touchMove', cx, cy); await look(); await touch('touchEnd');
+    await touch('touchStart', cx, cy); await look(); await touch('touchEnd'); await look();
+    await touch('touchStart', cx, cy); await look(); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await look(); await touch('touchEnd');
+    expect(T.join() === 'true,false,true,false,false,true,false,true,false', '展間模式（觸控）：中斷、滑出、放開、切走都藏起來，滑回來也不會自己出現 ' + T);
+    await pg.setViewportSize({ width: 1280, height: 900 }); const by = async () => (await (await pg.$('#ngHold')).boundingBox()).y, y0 = await by(); await pg.hover('#ngHold'); await pg.mouse.down(); const y1 = await by(), on1 = (await vis()).on; await pg.mouse.up(); await pg.setViewportSize({ width: 390, height: 844 });
+    expect(y0 === y1 && on1, '展間模式：桌面按住時按鈕不會跳走 ' + [y0, y1]);
+    const cov = await pg.evaluate(() => ({ h: document.getElementById('ngDlg').getBoundingClientRect().height >= innerHeight - 1, w: document.getElementById('ngDlg').getBoundingClientRect().width >= innerWidth - 1, bg: getComputedStyle(document.getElementById('ngDlg'), '::backdrop').backgroundColor }));
+    expect(cov.h && cov.w && cov.bg === 'rgb(15, 23, 42)', '展間模式：手機上小卡蓋滿畫面、背景不透明，看不到後面的結論 ' + JSON.stringify(cov));
+    await pg.click('#ngClose'); expect(await pg.evaluate(() => document.documentElement.scrollWidth) === 390 && !x.errs.length, '第二批：手機不橫向捲動、沒有錯誤 ' + x.errs.join('；')); await pg.context().close();
   }
   { // 點數字看算式（#whyDlg）：算式取自畫面同一份結果，逐項加總＝畫面數字；來源列號、焦點、跳轉、列印核對單
     const why = await page(b, { handler: ok(PROFILE) }), pg = why.pg;
