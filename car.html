@@ -612,6 +612,10 @@
     .status-badge.green { background: var(--green-soft); color: var(--green-ink); }
     .status-badge.amber { background: var(--amber-soft); color: var(--amber-ink); }
     .status-badge.red   { background: var(--red-soft); color: var(--red-ink); }
+    .have-cash { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font-size: var(--fs-sm); }
+    .have-cash label { flex: 1 1 14em; } .have-cash span { white-space: nowrap; }
+    .have-cash input { width: 9em; min-height: 44px; padding: 0 10px; font-size: 16px; font-weight: 700; text-align: right; }
+    .have-cash small { flex: 1 1 100%; font-size: var(--fs-xs); color: var(--muted); }
 
     .hero-headline {
       margin: 0;
@@ -1246,6 +1250,7 @@
     .rp-banner > b { font-size: var(--fs-md); }
     .rp-banner.green { background: var(--green-soft); color: var(--green-ink); }
     .rp-banner.amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .rp-banner.unsure { background: var(--surface-alt); color: var(--ink); }
     .rp-banner.red { background: var(--red-soft); color: var(--red-ink); }
     .rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 6px; }
     .rp-kpis.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1500,6 +1505,8 @@
         </div>
         <div class="hero-kpis" id="cKpi"></div>
         <p class="why-hint">點數字看算式與來源</p>
+        <div class="have-cash" id="cashRow" hidden><label for="haveCash">看板外的存款，扣掉要保留的，<b>最多能拿多少付頭期？</b></label>
+          <span><input id="haveCash" type="number" inputmode="numeric" min="0" step="10000" placeholder="還沒填" /> 元</span><small id="cashMsg" role="status"></small></div>
         <p class="hero-act" id="cAct" hidden></p>
         <div class="callout red" id="yetiWarnBuy" style="margin-top:12px" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>大白選「賣車商」但賣出價是 0：請到「挑車與試算」填賣出價，或改選「報廢」。</div>
         <details class="fold fold-cmp" id="foldCmp"><summary><span>兩種花法的比較（照現在／照調整後）</span></summary>
@@ -1508,19 +1515,19 @@
         <div class="hero-actions">
           <button type="button" id="cReportBtn" class="btn primary"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>產生決策報告</button>
           <button type="button" id="cNegoBtn" class="btn emerald"><svg class="ic" aria-hidden="true"><use href="#i-talk"/></svg>談價小卡</button>
-          <span style="font-size:var(--fs-xs);color:var(--muted)">報告用上面這個結論的設定；談價小卡談的是總價，用「調整後的花法、全額貸款」。</span>
+          <span style="font-size:var(--fs-xs);color:var(--muted)">報告用上面這個結論的設定；談價小卡用調整後的花法，底線會加上頭期。</span>
         </div>
       </section>
 
-      <h2 class="basis" id="secStress" hidden></h2>
       <section class="card">
         <details class="fold"><summary><span class="fs"><h2>如果情況變差，還撐得住嗎？</h2><span class="fold-res" id="frStress"></span></span></summary>
-        <p class="lead">都用「調整後的花法」，每一欄只改一個條件。</p>
+        <p class="lead">都用上面結論的設定（含頭期），每一欄只改一個條件。</p>
         <div class="tbl"><table class="detail" id="cStress"></table></div>
         <p class="lead" id="cStressNote" style="font-size:var(--fs-xs);margin:10px 0 0"></p>
         </details>
       </section>
 
+      <h2 class="basis" id="secStress" hidden></h2>
       <section class="card">
         <details class="fold"><summary><span class="fs"><h2>生活費要怎麼省</h2><span class="fold-res" id="frSave"></span></span></summary>
         <p class="lead" id="cSaveLead"></p>
@@ -1574,7 +1581,7 @@
     <div id="tab-cars" class="panel" role="tabpanel" aria-labelledby="tabbtn-cars" hidden>
       <!-- Hero Verdict Banner -->
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
-        <p class="lead" style="margin:0">這一頁用上方你自己調的生活費、大白處理方式與退稅用途試算。</p>
+        <p class="lead" id="carsBasis" style="margin:0"></p>
         <button type="button" class="btn sm" id="resetSet" title="生活費照 2027 預算、3 月交車、大白報廢、退稅先補備用金後留現金">↺ 恢復預設</button>
       </div>
       <div class="callout red" id="yetiWarnCars" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>大白選「賣車商」但賣出價是 0，退稅與賣車款會少算。請在上方填賣出價，或改選「報廢」。</div>
@@ -2161,13 +2168,20 @@
     // 做法 B 的備用金補多少會受郵局餘額影響，所以重複到缺錢年度不再增加為止
     function simulate(p, carId, over) {
       const q = Object.assign({}, p, over || {});
-      let block = new Set(), x = simulateOnce(q, carId, block);
+      if (q.shock && q.postToEtf) {   // 突發狀況事前不知道：出事那年和之前照沒出事時的決定，之後的年度才跟著改
+        const c0 = cycOf(q.shock.from), calm = simulate(q, carId, { shock: null });
+        return settle(q, carId, calm.block, c => c > c0);
+      }
+      return settle(q, carId, new Set(), () => true);
+    }
+    function settle(q, carId, block, can) {
+      let x = simulateOnce(q, carId, block); x.block = block;
       if (!q.postToEtf) return x;
       for (let k = 0; k < 10; k++) {
-        const sc = shortCycles(x.rows);
+        const sc = new Set([...shortCycles(x.rows)].filter(can));
         if (!x.rows.some(z => z.postEtf > 0 && sc.has(cycOf(z.i)))) return x;
         block = new Set([...block, ...sc]);
-        x = simulateOnce(q, carId, block);
+        x = simulateOnce(q, carId, block); x.block = block;
       }
       return x;
     }
@@ -2202,8 +2216,8 @@
       if (est) { flow = est.flow; janNext = est.janNext; }
       else if (p.etfYearly) {
         const base0 = simulate(Object.assign({}, p, { etfYearly: false }), carId).rows;
-        flow = base0.map((x, k) => k ? x.bal - base0[k - 1].bal - x.draw - (x.postDraw || 0) : 0);   // 動用的備用金（永豐 draw＋郵局 postDraw）不是收入
-        janNext = Math.min(0, base0[MONTHS - 12].net);   // 模擬只到最後一年年底：最後一期也要留隔年 1 月的赤字（用最後一年 1 月的結餘估）
+        flow = base0.map((x, k) => k ? x.bal - base0[k - 1].bal - x.draw - (x.postDraw || 0) + x.hit : 0);   // 動用的備用金（永豐 draw＋郵局 postDraw）不是收入
+        janNext = Math.min(0, base0[MONTHS - 12].net + base0[MONTHS - 12].hit);   // 模擬只到最後一年年底：最後一期也要留隔年 1 月的赤字（用最後一年 1 月的結餘估）
       }
       // 年終月 i 之後到下次年終前（i+1～i+11）累計收支的最低點（≤ 0）
       const winMin = i => { let c = 0, mn = 0; for (let k = i + 1; k <= i + 11; k++) { c += k <= MONTHS - 1 ? flow[k] : (k === MONTHS ? janNext : 0); mn = Math.min(mn, c); } return mn; };
@@ -2222,7 +2236,9 @@
         const retro = m === I.retroM ? I.retro : 0;
         const payM = I.payAt(m);
         const titheX = t10(payM - D.pay) + (m === cashBM ? I.bonusTithe : 0) + t10(retro) + t10(backpay);
-        let inc = payM + bonus + travel + init + backpay + retro;
+        const sk = p.shock && i >= p.shock.from && i < p.shock.from + p.shock.n ? p.shock : null;   // 壓力測試：突發狀況（停薪 n 個月／一次支出 amt）
+        const hitInc = sk && sk.pay ? payM : 0, hitOut = sk && sk.amt ? sk.amt : 0;
+        let inc = payM + bonus + travel + init + backpay + retro - hitInc;
         const edu = (2027 + y >= p.eduYear) ? p.edu : 0;
         const fy = inflOf(p, y);   // 生活類支出通膨（2028 起）
         const lifeAll = Math.min(p.irregular, p.lifeEnv || 0) * fy;
@@ -2231,7 +2247,7 @@
         const optIrr = (p.irregular - Math.min(p.irregular, p.lifeEnv || 0)) * fy;
         const daily = (p.regular + ((p.sheetTiming ? D.budget27Sheet : D.budget27)[m] - D.baseMonth)) * fy + titheX;   // 總表第 5 列記帳後變實支：只有和試算表對帳時用它
         const extra = (yeti ? p.yetiRepair / 12 : 0) + edu;
-        const living = daily + lifeEnv + optIrr + extra;
+        const living = daily + lifeEnv + optIrr + extra + hitOut;
         const subs = Math.max(0, D.subs27[m] - (y > 0 && m < 3 ? D.pchome : 0) - (y === 0 && m < 11 ? D.gemini : 0) - (p.subsCut || 0));
         const dca = p.dca ? D.dca : 0;
         const white = !yeti && i >= startIdx ? cc.white : 0;   // 太太接手小白稅險保：家用每月少這筆
@@ -2327,7 +2343,7 @@
         if (i > 0 && bal + ef < minBal) { minBal = bal + ef; minBalIdx = i; }   // 第一層可動用＝日常平衡金＋永豐緊急備用金；稅保信封、郵局優存都不算
 
         rows.push({
-          i, y: 2027 + y, m: m + 1, inc, living, fixed, car: car$, loan: loan$,
+          i, y: 2027 + y, m: m + 1, hit: hitInc + hitOut, inc, living, fixed, car: car$, loan: loan$,
           bal, ef, postBal, efWide: ef + postBal, postEtf, etf, e0050, loanBal, lock, ev,
           pay: payM, bonus, backpay, retro, toEtf: toEtfS, extEtf, lumpEtf, extraEF, etfBuy, etfSell, postDraw, downPaid, titheX, travel, init, tw: D.tw, tax: taxB, subs, post: D.post, dca,
           daily, lifeEnv, lifePaid, optIrr, extra, taxIns: taxM, fee, penalty, white,
@@ -2335,7 +2351,7 @@
         });
       }
       if (flow && !(est && est.last)) {
-        const got = rows.map((x, k) => k ? x.bal - rows[k - 1].bal - x.draw - (x.postDraw || 0) - x.etfSell : 0), jan = Math.min(0, rows[MONTHS - 12].net), n = (est ? est.n : 0) + 1;   // 動用備用金、賣 009816 都不是收入
+        const got = rows.map((x, k) => k ? x.bal - rows[k - 1].bal - x.draw - (x.postDraw || 0) - x.etfSell + x.hit : 0), jan = Math.min(0, rows[MONTHS - 12].net + rows[MONTHS - 12].hit), n = (est ? est.n : 0) + 1;   // 動用備用金、賣 009816 都不是收入
         const off = Math.abs(jan - janNext) > 0.5 || got.some((v, k) => k % 12 !== D.bonusM && Math.abs(v - flow[k]) > 0.5);   // 年終月不在「要留」的區間裡，不用比
         // 2 月先補滿備用金，退稅那個月就少補、多留日常：第一次重估直接假設全部留日常，之後照實際結果修正（不然每次只前進一小步）
         if (off && n === 1 && lumpUse && p.dest !== 'etf') got[lumpIdx] += Math.max(0, lumpUse.toEF - (p.dest === 'paydown' ? rows[lumpIdx].loanBal : 0));   // 提前還本：還清貸款後剩的才留日常
@@ -2469,6 +2485,7 @@
     // 做法 A：郵局是定海神針、不算進備用金目標，所以不顯示「永豐＋郵局」達成率（只會越堆越高，容易誤會）
     const mergeOn = () => !!read().efMerge;
     const layerTxt = x => `第一層（日常平衡金＋永豐，不含稅保信封）${fmt(x.bal + x.ef)}，永豐 ${fmt(x.ef)}（達成率 ${efPct(x.ef)}）｜含郵局優存的廣義安全墊 ${fmt(x.bal + x.efWide)}，` + (mergeOn() ? `永豐＋郵局 ${fmt(x.efWide)}（廣義達成率 ${efPct(x.efWide)}）` : `郵局定海神針 ${fmt(x.postBal)}`);
+    const wanUp = n => n < 1000 ? `${fmt(n)} 元` : wan(n);   // 差額用：太小時寫元，不寫「0.0 萬」
     const wan = n => ((Math.round(n / 1000) / 10) || 0).toFixed(1) + ' 萬';
     // 可動用＝日常平衡金＋永豐備用金（不含稅保信封、郵局）；和 simulate 的 minBal、結論頁「最吃緊時還剩」同一個口徑
     const availOf = x => x.bal + x.ef;
@@ -2486,6 +2503,9 @@
     const amberWhy = h => [h.spare < 2000 ? `最差的一年（${h.worstYear} 年）每月只剩 ${fmt(h.spare)}（建議格，寬裕要 2,000 以上）` : '', h.efRate < 0.3 ? `最吃緊時永豐備用金達成率只有 ${Math.floor(h.efRate * 100)}%（寬裕要 30% 以上）` : ''].filter(Boolean).join('；');
     const state = { car: 'CQ373', yetiMode: 'sell', dest: 'cash', selectedCalMonth: 0, calOpen: false, dtFold: {}, ledgerSub: 'monthly' };
     try { const c = localStorage.getItem('jspaceCar'); if (c && CARS.some(x => x.id === c)) state.car = c; } catch (e) {}
+    // 看板外能付頭期的錢：個人金額，只存在這台裝置；沒填是 null（不能當 0，也不能當作夠）
+    state.haveCash = null;
+    try { const v = localStorage.getItem('kakeiboCarCash'); if (v !== null && v !== '' && +v >= 0) state.haveCash = +v; } catch (e) {}
     function saveCar() { try { localStorage.setItem('jspaceCar', state.car); } catch (e) {} }
     let chart = null;
 
@@ -2901,6 +2921,8 @@
       $('t1').innerHTML = whyBtn('carMonthly', r.carMonthly);
       $('t3m').textContent = monthFlow(r).text;
       $('yetiWarnCars').hidden = !yetiUnset(p);
+      { const bp = yeti ? null : planOf(p, state.car), bt = bp ? bp.plan.regular + bp.plan.irregular : 0, same = !bp || (Math.abs(p.regular + p.irregular - bt) < 0.5 && p.dest === bp.plan.dest && (p.subsCut || 0) === (bp.plan.subsCut || 0));   // 結論頁用調整後的花法，兩頁答案可能相反
+        $('carsBasis').innerHTML = same ? '這一頁用你目前的設定試算。' : `<b>如果花法不變</b>（一般月份 ${fmt(p.regular + p.irregular)}），這一頁的結果是這樣，所以可能和結論頁不同。<button type="button" class="btn sm" id="carsApply" style="margin-left:6px">套用建議花法（${fmt(bt)}）</button>`; }
       $('t1k').textContent = yeti ? '每月養車（大白維修攤提）' : '每月養車（貸款月付＋稅險−小白）';
       $('t1s').textContent = yeti ? '大白預估年維修攤提' : `${carParts(r, p)}（稅險含預存隔年丙式${carCost(p).maintM ? `、定保耗材 ${fmt(carCost(p).maintM)}` : '；定保耗材還沒填'}；實貸 ${wan(r.principal0)}${Math.abs(r.payment0 - r.paymentNow) > 0.5 ? `，還本前貸款月付 ${fmt(r.payment0)}` : ''}）`;
       $('t3').innerHTML = whyBtn('spareNow', h.spare);
@@ -3525,7 +3547,7 @@
 
     // ===== 4. 方案報告與談價攻略 =====
     // 目前設定與試算表資料的指紋：產出報告時記一份，之後不同才算「改過」。讀取時間、實際花費、列號不影響報告，不算
-    const settingsKey = () => JSON.stringify([state.car, read(), Object.assign({}, D, { dataAt: 0, actual27: 0, srcRows: 0 }), BUDGET27, SUBS_CUT.amount]);
+    const settingsKey = () => JSON.stringify([state.car, state.haveCash, read(), Object.assign({}, D, { dataAt: 0, actual27: 0, srcRows: 0 }), BUDGET27, SUBS_CUT.amount]);
     function snapshot() {
       const p = read();
       if (state.car === 'YETI') return null;
@@ -3533,7 +3555,7 @@
       const plan = state.plan && state.plan.carId === state.car ? state.plan : null;
       const efFull = r.rows.find(x => efFullAt(x, p));
       const per1 = pmt(10000, p.rate / 12, 84);
-      return { at: new Date(), p, car: r.car, h, r, tiers, plan, efFull, absorb: absorb(p, state.car), per1, basis: 'now', down: 0, need: r.principal0, key: settingsKey(), label: '目前設定' };
+      return { at: new Date(), p, car: r.car, h, r, tiers, plan, efFull, absorb: absorb(p, state.car), per1, basis: 'now', down: 0, nDown: colOf(p, state.car).down, quote: quoteOf(r.car, p), need: r.principal0, key: settingsKey(), label: '目前設定' };
     }
 
     // 結論頁的報告：直接用結論頁正在顯示的那一份（花法、頭期、試算結果），燈號與數字才不會和結論相反
@@ -3542,7 +3564,7 @@
       renderConclusion();
       const k = state.concl.kpi, down = k.down > 0 ? k.down : 0, now = k.basis === 'now', p = down ? Object.assign({}, k.q, { loanOverride: k.need - down }) : k.q, r = k.h.r;
       return { at: new Date(), p, car: r.car, h: k.h, r, tiers: loanTiers(p, state.car), plan: now ? null : state.concl.bp, efFull: r.rows.find(x => efFullAt(x, p)), absorb: absorb(p, state.car),
-        per1: pmt(10000, p.rate / 12, 84), basis: now ? 'nowSpend' : 'plan', down, need: k.need, key: settingsKey(),
+        per1: pmt(10000, p.rate / 12, 84), basis: now ? 'nowSpend' : 'plan', down, nDown: k.down, quote: quoteOf(r.car, p), gate: k.gate, need: k.need, key: settingsKey(),
         label: `${now ? '照現在的花法' : '調整後的花法'}（${down ? `付頭期 ${wan(down)}、貸 ${wan(k.need - down)}` : '全額貸款'}）` };
     }
 
@@ -3567,7 +3589,7 @@
         (yetiUnset(p) ? `<p class="rp-warn">${ic('alert')}大白選「賣車商」但賣出價是 0，退稅與賣車款會少算；請在挑車頁上方填金額。</p>` : '');
 
       // 一、結論：狀態橫幅＋4 格 KPI
-      b += `<h3>一、結論</h3><div class="rp-banner ${h.level}"><b>${LV[h.level]}</b><span>${S.down ? `付頭期 ${wan(S.down)}後，` : ''}${lead} <b>${car.id}</b>。${h.level === 'amber' ? amberWhy(h) + '。' : ''}` +
+      b += `<h3>一、結論</h3><div class="rp-banner ${S.gate === 'unsure' ? 'unsure' : S.gate ? 'red' : h.level}"><b>${S.gate === 'unsure' ? `先確認拿得出頭期 ${wan(S.down)}` : S.gate ? `頭期還差 ${wanUp(S.down - state.haveCash)}` : LV[h.level]}</b><span>${S.down ? `付頭期 ${wan(S.down)}後，` : ''}${lead} <b>${car.id}</b>。${h.level === 'amber' ? amberWhy(h) + '。' : ''}` +
         (!az ? `${Y0}～${YLAST} 年第一層可動用的錢（日常平衡金＋永豐備用金）都不會歸零。` : `第一層可動用的錢最快 <b>${ym(az)}歸零</b>` + (r.firstBreak !== null ? `，${ym(r.rows[r.firstBreak])}連稅保信封都用完。` : '，之後得暫借稅保信封周轉。')) + '</span></div>';
       const fitCls = tiers.opt != null && r.principal0 <= tiers.opt ? 'ok' : tiers.max != null && r.principal0 <= tiers.max ? 'warn' : 'bad';
       const kpi = (lbl, v, sub, cls) => `<div class="rp-kpi ${cls || ''}"><div class="k">${lbl}</div><div class="v num">${v}</div><div class="s">${sub}</div></div>`;
@@ -3636,7 +3658,8 @@
           <tr><td>009816＋0050</td><td class="num" data-n>${fmt(etfs)}</td><td class="rp-note">009816 ${fmt(last.etf)}＋0050 ${fmt(last.e0050)}；ETF 以年化 ${(p.etfRate * 100).toFixed(1)}% 估算，不保證</td></tr>
           <tr><td>車子殘值</td><td class="num" data-n>${fmt(r.residual)}</td><td class="rp-note">${r.car && r.car.price ? '定價 ' + Math.round(r.residual / r.car.price * 100) + '%' : '估計'}</td></tr>
           <tr><td>減：車貸餘額</td><td class="num neg" data-n data-neg>${fmt(loan)}</td><td class="rp-note">${YLAST} 年底還沒還完的本金</td></tr>
-          <tr class="tot"><td>合計淨值</td><td class="num"><b data-total>${whyBtn('netRp', r.netEnd)}</b></td><td class="rp-note">不含不動產</td></tr></table></div></div>`; }
+          ${S.down ? `<tr><td>減：看板外付的頭期</td><td class="num neg" data-n data-neg>${fmt(S.down)}</td><td class="rp-note">也是自己的錢，要扣掉才能和續開大白比</td></tr>` : ''}
+          <tr class="tot"><td>合計淨值</td><td class="num"><b data-total>${whyBtn('netRp', r.netEnd - S.down)}</b></td><td class="rp-note">不含不動產</td></tr></table></div></div>`; }
 
       // 五、ETF：三種情境卡
       { const etfEnd = q => { const z = simulate(Object.assign({}, p, q), car.id).rows.at(-1); return z.etf + z.e0050; };
@@ -3691,25 +3714,30 @@
       a11yTables();
     }
 
+    // 業代報價單應為＝辦到好總價，扣掉不付給車商的（自己網投的保險、外廠主機），加回大白過渡金（那是自己的錢，業代不會少收）
+    const quoteOf = (car, p) => car.price + carCost(p).addon - (p.ins1 || 0) - (p.proj9 ? 0 : CARX.ext10) + carCost(p).bridge;
+    // 要付頭期時，能談到多少＝可貸金額＋頭期（事故：拿可貸金額直接當車價底線，結論說可以買、小卡卻叫人不要簽）。填過看板外存款就用填的，沒填先用建議頭期
     function negoLines(S) {
-      const { tiers } = S, list = S.need;   // 談的是總價，和付多少頭期無關
-      const walk = tiers.max == null ? list : Math.min(tiers.max, list + 20000);
-      const ok = tiers.opt == null ? list : Math.min(tiers.opt, list);
-      const goal = Math.min(ok, list) - 20000;
-      // fit：報價在建議額度內（用未取整的數字比，避免報價尾數被誤判成超過）；overWalk：報價已超過放棄線
-      return { list, walk: Math.floor(walk / 1000) * 1000, ok: Math.floor(ok / 1000) * 1000, goal: Math.floor(goal / 1000) * 1000,
-        fit: tiers.opt != null && tiers.opt >= list, overWalk: list > walk };
+      const { tiers } = S, list = S.quote, conv = S.need - S.quote, d = S.nDown > 0 ? (state.haveCash == null ? S.nDown : state.haveCash) : 0, k = v => Math.floor(v / 1000) * 1000;
+      if (S.nDown == null) return { list, conv, d, none: true, fit: false, overWalk: true };   // 一毛都不貸也不行：沒有可以談的價格
+      const walk = tiers.max == null ? list : Math.min(tiers.max + d - conv, list + 20000);
+      const ok = tiers.opt == null ? list : Math.min(tiers.opt + d - conv, list);
+      // fit：報價在付得起的範圍內（用未取整的數字比，避免報價尾數被誤判成超過）；overWalk：報價已超過放棄線
+      return { list, conv, d, raw: { walk, ok, goal: Math.min(ok, list) - 20000 }, walk: k(walk), ok: k(ok), goal: k(Math.min(ok, list) - 20000), fit: tiers.opt != null && tiers.opt + d >= S.need, overWalk: list > walk };
     }
+    // 三條線的口徑說明（小卡與報告共用）
+    const negoBasis = (S, L) => `用業代報價單的總額來比：${wan(L.list)}。自己網投的保險${S.p.proj9 ? '' : '、外廠主機'}不付給車商，不算在內。` + (S.nDown > 0 ? (state.haveCash == null ? `底線已加上頭期 ${wan(L.d)}，但<b>存款還沒確認</b>。` : `底線已加上你填的看板外存款 ${wan(L.d)}。`) : '');
+    const NEGO_NONE = '照這個花法，一毛都不貸也不夠，沒有可以談的價格；先降生活費或換便宜車型。';
 
     function renderNego() {
       const S = state.report; if (!S) return;
       const { p, car } = S, L = negoLines(S), per1 = S.per1;
-      let b = `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<h3>一、我的三條線（辦到好總價）</h3>
+      let b = `${L.none ? `<p class="ng-warn">${ic('alert')}${NEGO_NONE}</p>` : `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<h3>一、我的三條線（業代報價單）</h3><p>${negoBasis(S, L)}</p>
       <div class="lines">
         <div class="line-box green"><div style="font-size:var(--fs-xs);font-weight:700">開口目標</div><div class="v num">${wan(L.goal)}</div><div style="font-size:var(--fs-xs)">${L.fit ? `比目前報價 ${wan(L.list)} 少 2 萬` : `比可以成交的價格再少 2 萬（目前報價 ${wan(L.list)} 已超過可負擔）`}，要求從空車價或配件讓出來</div></div>
-        <div class="line-box amber"><div style="font-size:var(--fs-xs);font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:var(--fs-xs)">不超過建議金額，每月還能留 1,000（最低安全線）</div></div>
+        <div class="line-box amber"><div style="font-size:var(--fs-xs);font-weight:700">可以成交</div><div class="v num">${wan(L.ok)}</div><div style="font-size:var(--fs-xs)">不超過能負擔的範圍，每月還能留 1,000（最低安全線）</div></div>
         <div class="line-box red"><div style="font-size:var(--fs-xs);font-weight:700">放棄線</div><div class="v num">${wan(L.walk)}</div><div style="font-size:var(--fs-xs)">連臨時加購配件算進去也不能超過；超過就不簽，回去重算</div></div>
-      </div>
+      </div>`}
       <p>每少 1 萬元：貸款月付少約 <b>${fmt(per1)}</b>，7 年少付約 <b>${fmt(per1 * 84)}</b>（含利息 ${fmt(per1 * 84 - 10000)}）。少 3 萬＝每月多 ${fmt(per1 * 3)} 緩衝。</p>`;
 
       b += `<h3>菜單（面談對照）</h3>${menuHtml(p, car, 'ngMenu')}`;
@@ -3730,11 +3758,11 @@
         <li><b>年底促銷</b>：「當月領牌送稅」省不到多少，訂作車也趕不上，不要為此打亂 1 月下訂、${p.startMonth} 月交車的節奏。</li>
       </ul>`;
       { const sc = [['最理想', true, true], ['中性', true, false], ['偏保守', false, true], ['最保守', false, false]].map(([n, pj, fk]) => {
-          const q = Object.assign({}, p, { proj9: pj, fskFree: fk }), loan = car.price + carCost(q).addon;
-          const tag = loan <= L.goal ? ['green', '達開口目標'] : loan <= L.ok ? ['green', '可成交'] : loan <= L.walk ? ['amber', '超過可成交、在放棄線內'] : ['red', '超過放棄線'];
-          return `<tr><td>${n}</td><td>${pj ? '有' : '沒有（改外廠 10 吋）'}</td><td>${fk ? '照送' : '自付'}</td><td class="num">${fmt(accOf(q))}</td><td class="num"><b>${fmt(loan)}</b></td><td><span class="status-badge ${tag[0]}" style="font-size:var(--fs-xs);padding:1px 8px">${tag[1]}</span></td></tr>`; });
-        b += `<h3>四、配件情境對照（實貸）</h3><div class="tbl"><table class="detail" id="ngScen"><tr><th>情境</th><th>9 吋專案</th><th>隔熱紙</th><th>老公端選配</th><th>實貸</th><th>落在</th></tr>${sc.join('')}</table></div>
-          <p style="font-size:var(--fs-xs);color:var(--muted)">空車折讓、領牌稅費、首年保費、大白過渡金都照目前設定；選配含晴雨窗、輪拱墊${p.keyless ? '、Keyless' : ''}。</p>`; }
+          const q = Object.assign({}, p, { proj9: pj, fskFree: fk }), loan = quoteOf(car, q), cost = car.price + carCost(q).addon - L.conv;   // 比的是實際總花費（外廠主機另外付，也要算），換成和底線同一個口徑；底線用未取整的數字
+          const tag = L.none ? ['red', '付不起'] : cost <= L.raw.goal ? ['green', '達開口目標'] : cost <= L.raw.ok ? ['green', '可成交'] : cost <= L.raw.walk ? ['amber', '超過可成交、在放棄線內'] : ['red', '超過放棄線'];
+          return `<tr><td>${n}</td><td>${pj ? '有' : '沒有（改外廠 10 吋）'}</td><td>${fk ? '照送' : '自付'}</td><td class="num">${fmt(accOf(q))}</td><td class="num"><b>${fmt(loan)}</b>${pj ? '' : `<br><small>＋外廠主機 ${fmt(CARX.ext10)}</small>`}</td><td><span class="status-badge ${tag[0]}" style="font-size:var(--fs-xs);padding:1px 8px">${tag[1]}</span></td></tr>`; });
+        b += `<h3>四、配件情境對照（業代報價單）</h3><div class="tbl"><table class="detail" id="ngScen"><tr><th>情境</th><th>9 吋專案</th><th>隔熱紙</th><th>老公端選配</th><th>報價單應為</th><th>落在</th></tr>${sc.join('')}</table></div>
+          <p style="font-size:var(--fs-xs);color:var(--muted)">空車折讓、領牌稅費照目前設定，不含自己網投的保險；沒有專案時，外廠主機另外付、不在報價單裡，但「落在」有算進去；選配含晴雨窗、輪拱墊${p.keyless ? '、Keyless' : ''}。</p>`; }
       b += `<h3>五、要問業代的事</h3><div class="check">` + negoQs(S).map((q, i) => `<label><input type="checkbox" data-ck="${i}"> <span>${q}</span></label>`).join('') + '</div>';
 
       b += `<h3>六、不要做的事</h3><ul>
@@ -4031,7 +4059,7 @@
         state.plan = bp; state.dest = bp.dest;
         $('fillEF').checked = true; $('regular').value = bp.regular; $('lifeEnv').value = bp.life; $('optIrr').value = 0; $('subsCut').value = bp.subsCut;
         const S = snapshot();
-        return S && Object.assign(S, { basis: 'plan', key, label: '調整後的花法（全額貸款）' });
+        return S && Object.assign(S, { basis: 'plan', key, label: '調整後的花法（全額貸款）', nDown: colOf(S.p, state.car).down });
       } finally { applyScenarioDom(cur); state.plan = keep.plan; state.showRec = keep.showRec; }
     }
 
@@ -4181,7 +4209,7 @@
       state.concl = { bp, N, A };
       $('yetiWarnBuy').hidden = !yetiUnset(p);
 
-      let head, why = '', cls, pill;
+      let head, why = '', cls, pill, gate = null;
       if (yeti) {
         cls = A.h.level; pill = LV[A.h.level];
         head = '續開大白：不用貸款'; why = `最差的一年，照現在的花法每月${N.h.spare >= 0 ? '剩 ' + fmt(N.h.spare) : '缺 ' + fmt(-N.h.spare)}；照 2027 預算每月${A.h.spare >= 0 ? '剩 ' + fmt(A.h.spare) : '缺 ' + fmt(-A.h.spare)}。`;
@@ -4194,8 +4222,11 @@
       } else if (A.down != null) {
         // 燈號用「付頭期之後」重算，不固定寫黃燈（下面兩欄是全額貸款時的燈號）
         const lvD = health(bp.plan, carId, { loanOverride: A.need - A.down }).level;
-        cls = lvD; pill = `付頭期後：${LVS[lvD]}`;
-        head = `買 ${car.id}：${LV[lvD].replace(/^\S+ /, '')}`; why = `條件：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)}，再準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）。`;
+        // 頭期是整個方案的前提：沒確認拿得出來，就不能亮綠燈或黃燈
+        const have = state.haveCash;
+        gate = have == null ? 'unsure' : have < A.down ? 'short' : null;
+        cls = gate === 'unsure' ? 'unsure' : gate ? 'red' : lvD; pill = gate === 'unsure' ? '待確認存款' : gate ? '頭期不夠' : `付頭期後：${LVS[lvD]}`;
+        head = gate === 'unsure' ? `買 ${car.id}：先確認拿得出頭期 ${wan(A.down)}` : gate ? `買 ${car.id}：頭期還差 ${wanUp(A.down - have)}` : `買 ${car.id}：${LV[lvD].replace(/^\S+ /, '')}`; why = `${gate ? `付得出頭期的話是「${LVS[lvD]}」。` : ''}條件：生活費從 ${fmt(N.living)} 降到 ${fmt(A.living)}，再準備頭期款約 ${wan(A.down)}（貸 ${wan(A.need - A.down)}）。`;
       } else {
         cls = 'red'; pill = LV.red;
         head = `買 ${car.id}：負擔不了`; why = '生活費降到下限也不夠，建議改選較便宜的車型。';
@@ -4204,18 +4235,21 @@
       { let kh = A.h, kdown = A.down, kq = bp.plan, note = yeti ? '照 2027 預算' : '照調整後的花法';
         if (!yeti && N.down === 0 && N.h.level === 'green') { kh = N.h; kdown = 0; kq = nq; note = '照現在的花法'; }
         else if (!yeti && A.down > 0) { kh = health(bp.plan, carId, { loanOverride: A.need - A.down }); note = `調整後的花法＋頭期 ${wan(A.down)}`; }
-        // 段落標題＝這幾個數字真正用的花法；壓力表與怎麼省固定用「調整後的花法、全額貸款」，和橫幅不同時另外標出來
+        // 段落標題＝這幾個數字與壓力測試真正用的花法；「怎麼省」固定是調整後的花法，結論用現在的花法時另外標出來
         const base = yeti ? '照 2027 預算' : '照調整後的花法';
         $('secPlan').textContent = /^照/.test(note) ? note : '照' + note;
-        $('secStress').hidden = note === base;
-        $('secStress').textContent = `${base}（全額貸款）`;
+        $('secStress').hidden = kq !== nq;
+        $('secStress').textContent = base;
         const kr = kh.r, tight = kr.rows[kr.minBalIdx];
-        state.concl.kpi = { basis: kq === nq ? 'now' : 'plan', h: kh, q: kq, down: kdown, need: yeti ? 0 : A.need, note, carId };   // 實際顯示的那一份：算式浮層直接用
+        state.concl.kpi = { gate, basis: kq === nq ? 'now' : 'plan', h: kh, q: kq, down: kdown, need: yeti ? 0 : A.need, note, carId };   // 實際顯示的那一份：算式浮層直接用
         const kpi = (k, v, sub, c) => `<div class="hkpi"><span class="k">${k}</span><span class="v num ${c || ''}">${v}</span><span class="s">${sub}</span></div>`;
         $('cKpi').innerHTML =
-          kpi('每月剩多少', whyBtn('kSpare', kh.spare), `最差的 ${kh.worstYear} 年`, spareCls(kh.spare)) +
-          kpi('要付頭期', whyBtn('kDown', yeti ? NaN : kdown), yeti ? '續開大白' : kdown == null ? '建議換便宜車型' : kdown === 0 ? '可以全額貸款' : '看板外的存款', kdown == null ? 'neg' : '') +
+          kpi('全年平均每月剩', whyBtn('kSpare', kh.spare), `最差的 ${kh.worstYear} 年` + (() => { const mf = monthFlow(kr); return mf.net < 0 ? `・平常月份少 ${fmt(-mf.net)}，${kh.spare < 0 ? '加上年終、考績仍不夠' : '靠年終、考績補'}` : `・平常月份也剩 ${fmt(mf.net)}`; })(), spareCls(kh.spare)) +
+          kpi('要付頭期', whyBtn('kDown', yeti ? NaN : kdown), yeti ? '續開大白' : kdown == null ? '建議換便宜車型' : kdown === 0 ? '可以全額貸款' : gate === 'unsure' ? '還沒確認存款' : gate ? `存款還差 ${wanUp(kdown - state.haveCash)}` : '看板外的存款夠付', kdown == null ? 'neg' : '') +
           kpi('最吃緊時還剩', whyBtn('kTight', kr.minBal), `${ym(tight)}・日常平衡金＋永豐`, kr.minBal < 0 ? 'neg' : ''); }
+      $('cashRow').hidden = !(state.concl.kpi.down > 0);
+      if (document.activeElement !== $('haveCash')) $('haveCash').value = state.haveCash == null ? '' : state.haveCash;
+      $('cashMsg').textContent = gate === 'unsure' ? '沒填之前不亮綠燈或黃燈。只存在這台裝置。' : gate ? `要付頭期 ${wan(state.concl.kpi.down)}，還差 ${wanUp(state.concl.kpi.down - state.haveCash)}。` : `夠付頭期，付完還有 ${wan(state.haveCash - state.concl.kpi.down)}。只存在這台裝置。`;
       $('cBanner').className = 'hero-banner ' + cls;
       $('cPill').className = 'status-badge ' + cls;
       $('cPill').textContent = pill;
@@ -4241,7 +4275,7 @@
       $('cNegoBtn').disabled = yeti;
 
       // 壓力測試
-      const base = bp.plan, sheet = p.incMode === 'sheet';
+      const K = state.concl.kpi, base = K.q, sheet = p.incMode === 'sheet', cut = !yeti && K.down > 0 ? { loanOverride: K.need - K.down } : {};
       const sc = [
         ['照預設', {}, `${incTxt(p)}、考績甲等、年終 1/27、考績 ${D.bonusM + 1} 月入帳`],
         ['考績乙等', { merit: 1.5 }, '獎金每年少 0.5 個月'],
@@ -4249,20 +4283,26 @@
         ['學費每月多 3,000', { edu: (base.edu || 0) + 3000, eduYear: 2028 }, '2028 年起']
       ];
       if (p.incMode === 's2') sc.splice(1, 0, ['4% 沒通過', { incMode: 's1' }, '只有第一階段（試算表收入）']);
-      const cols = sc.map(([n, o]) => colOf(Object.assign({}, base, o), carId));
+      // 突發狀況放在最吃緊的月份：停薪 3 個月到那個月為止、大筆支出就在那個月。事前不知道，所以不會先多留現金
+      const tI = K.h.r.minBalIdx, shock = (from, o) => ({ shock: Object.assign({ from: Math.max(0, from) }, o) });
+      sc.push(['停薪 3 個月', shock(tI - 2, { n: 3, pay: true }), `最吃緊的 ${ym(K.h.r.rows[tI])} 前後`], ['一次支出 10 萬', shock(tI, { n: 1, amt: 100000 }), `醫療、大修；在 ${ym(K.h.r.rows[tI])}`]);
+      const cols = sc.map(([n, o]) => { const h = health(Object.assign({}, base, o), carId, cut), one = !!o.shock;   // 突發狀況只看會不會見底；「每月剩」不適用
+        return { h, r: h.r, one, level: one ? (h.r.firstBreak !== null || availZero(h.r) ? 'red' : K.h.level) : h.level, c: one ? null : colOf(Object.assign({}, base, o), carId) }; });
+      state.concl.stress = cols;
+      const lvTxt = c => c.one ? (c.h.r.firstBreak !== null || availZero(c.h.r) ? '會見底' : '撐得住') : LVS[c.level];
       const row = (k, f) => `<tr><td>${k}</td>${cols.map(f).join('')}</tr>`;
       $('cStress').innerHTML = `<tr><th>情況</th>${sc.map(([n, , d]) => `<th>${n}<div style="font-weight:400;font-size:var(--fs-xs);color:var(--muted)">${d}</div></th>`).join('')}</tr>` +
-        row('結果', c => `<td class="${lvCls(c.h.level)}"><b>${LVS[c.h.level]}</b></td>`) +
-        row('每月剩（最差年）', c => `<td class="num ${spareCls(c.h.spare)}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</td>`) +
-        row('要準備頭期款', c => `<td>${downTxt(c)}</td>`) +
+        row('結果', c => `<td class="${lvCls(c.level)}"><b>${lvTxt(c)}</b></td>`) +
+        row('每月剩（最差年）', c => c.one ? '<td>—</td>' : `<td class="num ${spareCls(c.h.spare)}">${c.h.spare >= 0 ? fmt(c.h.spare) : '缺 ' + fmt(-c.h.spare)}</td>`) +
+        row('頭期要付到', c => `<td>${c.one ? '—' : downTxt(c.c)}</td>`) +
         row('動用緊急預備金', c => `<td>${c.r.firstDraw === null ? '不會' : ym(c.r.rows[c.r.firstDraw]) + '起'}</td>`) +
         row('最吃緊時可動用', c => `<td class="num ${c.r.minBal < 0 ? 't-red' : ''}">${fmt(c.r.minBal)}</td>`) +
         row('同月含郵局優存（廣義）', c => `<td class="num">${fmt(c.r.rows[c.r.minBalIdx].bal + c.r.rows[c.r.minBalIdx].efWide)}</td>`) +
         row('動用備用金到', c => `<td>${c.r.firstDraw === null ? '—' : efCycle(c.r).stop}</td>`);
-      { const worst = cols.reduce((w, c, i) => LVRANK[c.h.level] < LVRANK[cols[w].h.level] ? i : w, 0), all = cols.every(c => c.h.level === cols[0].h.level);
-        $('frStress').className = 'fold-res ' + cols[worst].h.level;
-        $('frStress').textContent = all ? `每種情況都是「${LVS[cols[0].h.level].replace(/^\S+ /, '')}」` : `最差：${sc[worst][0]}（${LVS[cols[worst].h.level].replace(/^\S+ /, '')}）`; }
-      $('cStressNote').textContent = (sheet ? '目前收入用試算表原值，考績與入帳月份的兩欄不適用。' : '') +
+      { const bad = cols.slice(1).map((c, i) => [sc[i + 1][0], c]).filter(([, c]) => c.level === 'red'), r0 = cols[0].level === 'red';
+        $('frStress').className = 'fold-res ' + (r0 || bad.length ? 'red' : cols.some(c => c.level === 'amber') ? 'amber' : 'green');
+        $('frStress').textContent = r0 ? '照預設就已經是紅燈' : bad.length ? `${sc.length - 1} 種裡有 ${bad.length} 種會亮紅燈：${bad.map(x => x[0]).join('、')}` : `${sc.length - 1} 種情況都不會亮紅燈`; }
+      $('cStressNote').textContent = `停薪和大筆支出先用備用金${base.etfYearly ? '，不夠再賣 009816' : ''}。「撐得住」＝第一層的錢不會歸零。` + (sheet ? '目前收入用試算表原值，考績與入帳月份的兩欄不適用。' : '') +
         '考績依現行《公務人員考績法》：已達年功俸最高級，甲等 2 個月、乙等 1.5 個月；115 年度取消甲等 75% 上限。新制（優秀／良好／未達良好）還在立法院審查，三讀後再更新。';
 
       // 生活費怎麼省
@@ -4377,7 +4417,7 @@
       const o = { key, kind, carId: c.carId, terms: [], parts: '', lines: [], sub: '', note: '', jump: null, checks: WHY_CHK[kind], basis: { label: c.label, diff: whyDiff(c) } };
       if (kind === 'spare') {
         const F = whyFlow(r.rows.filter(x => x.y === h.worstYear), r, q);
-        Object.assign(o, { title: '每月剩多少', value: h.spare, sub: `車貸期間最差的 ${h.worstYear} 年，12 個月平均`, terms: [...F.inc, F.living, F.fixed, ...F.car], jump: { y: h.worstYear, m: null } });
+        Object.assign(o, { title: '全年平均每月剩', value: h.spare, sub: `車貸期間最差的 ${h.worstYear} 年，12 個月平均`, terms: [...F.inc, F.living, F.fixed, ...F.car], jump: { y: h.worstYear, m: null } });
       } else if (kind === 'tight') {
         const i = r.minBalIdx, x = r.rows[i], b = r.rows[i - 1], F = whyFlow([x], r, q), grp = (n, a) => T(n, F.tot(a), [], a);
         Object.assign(o, { title: '最吃緊時還剩', value: r.minBal, sub: `${ym(x)}底的日常平衡金＋永豐備用金，不含稅保信封與郵局優存`, jump: { y: x.y, m: x.m },
@@ -4405,9 +4445,9 @@
           parts: '去向：' + ([[u.toEF, '補永豐備用金'], [u.toLoan, '提前還本'], [u.toEtf, '買 009816'], [u.toCash, '留在日常']].filter(x => x[0] > 0.5).map(x => `${x[1]} ${fmt(x[0])}`).join('、') || '—') });
       } else if (kind === 'net') {
         const roll = [wCalc(`逐月累加到 ${YLAST}/12`)], rate = wAs(`年化 ${(q.etfRate * 100).toFixed(1)}%，不保證`), R = Math.round;   // 淨值本來就是各項取整再加
-        Object.assign(o, { title: `${YLAST} 年底淨值`, value: r.netEnd, sub: `${c.carId === 'YETI' ? '續開大白' : c.carId}，不含不動產與稅保信封`, jump: { y: YLAST, m: 12 },
+        Object.assign(o, { title: `${YLAST} 年底淨值`, value: r.netEnd - (c.down > 0 ? c.down : 0), sub: `${c.carId === 'YETI' ? '續開大白' : c.carId}，不含不動產與稅保信封`, jump: { y: YLAST, m: 12 },
           terms: [T('日常平衡金', R(last.bal), roll), T('永豐備用金', R(last.ef), roll), T('郵局優存（純本金）', R(last.postBal), wSheet('postOpen', 'post')), T('009816 市值', R(last.etf), [rate]), T('0050 市值', R(last.e0050), wSheet('dca').concat(rate)),
-            T('車子殘值', r.residual, [wAs(yeti ? '大白以 1 萬估' : '定價的 35%')]), T('車貸餘額', -R(Math.max(0, last.loanBal)), [wCalc('84 期還款表')])] });
+            T('車子殘值', r.residual, [wAs(yeti ? '大白以 1 萬估' : '定價的 35%')]), T('車貸餘額', -R(Math.max(0, last.loanBal)), [wCalc('84 期還款表')])].concat(c.down > 0 ? [T('看板外付的頭期', -c.down, [wIn('看板外的存款')])] : []) });
       } else {   // 頭期是搜尋出來的：列「付這個金額」和「少付 1 萬」，不硬湊算式
         const at = d => okTxt(health(q, c.carId, { loanOverride: Math.max(0, c.need - d) })), line = (label, x) => ({ label, ok: x.ok, text: x.text });
         Object.assign(o, { title: '要付頭期', value: yeti ? NaN : c.down, sub: '標準：最差的一年每月剩 1,000 以上，而且不會見底' });
@@ -4509,12 +4549,13 @@
       if (state.car === 'YETI') { showTab('buy'); return; }
       const S = state.report = planSnapshot(), L = negoLines(S), per1 = S.per1;
       $('ngTitle').textContent = `談價小卡｜${S.car.id}`;
-      $('ngMeta').textContent = `${S.car.name}｜辦到好總價（車價＋配件、保險、規費，扣折讓）`;
-      $('ngCard').innerHTML = `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
+      $('ngMeta').textContent = `${S.car.name}｜比業代報價單的總額（車價＋配件、規費，扣折讓）`;
+      $('ngCard').innerHTML = `${L.none ? `<p class="ng-warn">${ic('alert')}${NEGO_NONE}</p>` : `${L.overWalk ? `<p class="ng-warn">${ic('alert')}目前報價 ${wan(L.list)} 已超過放棄線 ${wan(L.walk)}，照這個價格不要簽。</p>` : ''}<div class="ng-lines">
           <div class="ng-line g"><span class="k">開口目標<small>${L.fit ? `比報價 ${wan(L.list)} 少 2 萬` : `比可以成交再少 2 萬（報價 ${wan(L.list)} 已超過）`}</small></span><span class="v">${wan(L.goal)}</span></div>
           <div class="ng-line a"><span class="k">可以成交<small>每月還留 1,000（最低安全線）</small></span><span class="v">${wan(L.ok)}</span></div>
           <div class="ng-line r"><span class="k">放棄線<small>超過就不簽，回家重算</small></span><span class="v">${wan(L.walk)}</span></div>
         </div>
+        <p id="ngBasis" style="margin:0 0 12px;font-size:var(--fs-sm)">${negoBasis(S, L)}</p>`}
         <p style="margin:0 0 12px;font-size:var(--fs-sm)">每少 1 萬：貸款月付少 <b>${fmt(per1)}</b>，7 年少付 <b>${fmt(per1 * 84)}</b>。</p>
         <p style="margin:0 0 6px;font-size:var(--fs-sm);font-weight:800">先談空車價，不講月付和預算；舊車最後分開談；不當場簽。</p>
         <h3 style="font-size:var(--fs-sm);margin:14px 0 6px">要問業代的事</h3>
@@ -4529,7 +4570,7 @@
     const src = { mode: 'loading', at: null, note: '', detail: '', level: '', fail: false, base: null };   // fail：最近一次讀取失敗；base：資料本身的警告（對不上、讀不到某列），讀取失敗時要一起留著
     // 這一頁需要的後端版本（carData／carProfile）。App 的 NEED_BACKEND 不能比這個舊，否則 App 不會跳出「立即更新」
     const NEED_BACKEND = '2026.12.21-1200';
-    const CAR_VERSION = '2026.12.25-1800';   // 這一頁的版本（印在核對單上）；改 car.html 時調高
+    const CAR_VERSION = '2026.12.25-2200';   // 這一頁的版本（印在核對單上）；改 car.html 時調高
     const IRR_CATS = ['其他', '娛樂', '教育'];
     const SUBS_RE = /YouTube|iCloud|APPLE\.COM\/BILL IE|GOOGLE|Gemini|insta360|Hami|Whoscall|愛爾達|ELTA|Claude|PCHOME/i;
 
@@ -5063,6 +5104,13 @@
         showTab('cars');
         $('recCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
+
+      $('haveCash').addEventListener('change', e => {   // 清空＝還沒確認
+        const v = e.target.value.trim(); state.haveCash = v === '' || !(+v >= 0) ? null : Math.round(+v);
+        try { if (state.haveCash == null) localStorage.removeItem('kakeiboCarCash'); else localStorage.setItem('kakeiboCarCash', state.haveCash); } catch (err) {}
+        renderConclusion();
+      });
+      $('carsBasis').addEventListener('click', e => { if (e.target.closest('#carsApply')) $('recBtn').click(); });
 
       // 結論頁：報告與談價小卡（用調整後的花法暫算，不改目前設定）
       $('cReportBtn').addEventListener('click', () => {
