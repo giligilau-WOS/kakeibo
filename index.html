@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.24-1400';
+const APP_VERSION = '2026.12.29-2300';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.24-1400';
+const NEED_BACKEND = '2026.12.29-2300';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -1188,6 +1188,40 @@ function openCircle(amount, after) {
     call('circle', { y: ym.y, m: ym.m, amount: v, rid: newRid() }).then(function (r) { closeModal(); toast(r.message); clearCaches(); afterWrite(); if (after) after(); }).catch(function (er) { b.disabled = false; err(er); });
   };
 }
+// 提前繳卡費：帳單前一個月就先從郵局日常戶繳掉（整張或一部分），記在繳款那個月；發薪日與扣款提醒會自動扣掉
+function openPrepay(b) {
+  const p = ymAdd({ y: b.y, m: b.m }, -1), ps = p.y + '-' + String(p.m).padStart(2, '0'), today = S.form.today, left = b.bill - b.prepaid;
+  const last = ps + '-' + String(new Date(p.y, p.m, 0).getDate()).padStart(2, '0'), max = today < last ? today : last;
+  const back = function () { openBill({ y: b.y, m: b.m }); };
+  openModal('<b style="font-size:16px">提前繳卡費｜' + b.m + '月6日帳單</b><div class="sub" style="font-size:13px;line-height:1.6">在 ' + p.m + ' 月就先從郵局日常戶繳掉多少，就填多少。發薪日會自動扣掉，不用再轉一次。<br>' + b.m + ' 月 1 日以後才繳的不用記在這裡，照舊在「發薪日分配」按「已轉」。</div>' +
+    '<label class="sub">繳款日期<input type="date" class="f" id="ppDate" min="' + ps + '-01" max="' + max + '" value="' + max + '"></label>' +
+    '<label class="sub">繳款金額（還沒繳 $' + fmt(left) + '）<input class="f" id="ppAmt" inputmode="numeric" value="' + left + '" style="text-align:right"></label><div class="over" id="ppErr" style="font-size:12px"></div>' +
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><button class="submit" style="margin:0;background:var(--card);color:var(--ink);border:1px solid var(--line2)" data-pp="cancel">取消</button><button class="submit" style="margin:0" data-pp="ok">儲存</button></div>');
+  $('modalBox').onclick = function (e) {
+    const x = e.target.closest('[data-pp]'); if (!x) return;
+    if (x.dataset.pp === 'cancel') return back();
+    const v = Math.round(evalExpr($('ppAmt').value)), date = $('ppDate').value, bad = function (t) { $('ppErr').textContent = t; };
+    if (!date || date.slice(0, 7) !== ps) return bad('繳款日期要在 ' + p.m + ' 月');
+    if (date > today) return bad('繳款日期還沒到，繳了再記');
+    if (!(v > 0)) return bad('請輸入繳款金額');
+    if (v > left) return bad('超過還沒繳的 $' + fmt(left));
+    bad(''); x.disabled = true;
+    call('cardPrepay', { y: b.y, m: b.m, date: date, amount: v, rid: ridOf(x) }).then(function (r) { toast(r.message, 3600); S.recLogs = {}; afterWrite(); back(); }).catch(failOn(x));
+  };
+}
+// 帳單視窗的提前繳款狀態：每筆可刪；帳單金額要先輸入；今天要在帳單前一個月（或更晚，用來補記）才有按鈕
+function prepayHTML(b) {
+  if (!b.prepays) return '';   // 後端還沒更新
+  const p = ymAdd({ y: b.y, m: b.m }, -1), ps = p.y + '-' + String(p.m).padStart(2, '0'), left = b.bill == null ? 0 : b.bill - b.prepaid;
+  const rows = (b.prepays || []).map(function (x) {
+    return '<div class="row" style="gap:8px;margin-top:4px"><span class="ok" style="font-size:14px;font-weight:700">✓ ' + md(x.date) + ' 已提前繳 $' + fmt(x.amount) + '</span><button class="tbtn" data-b="ppdel" data-y="' + x.y + '" data-row="' + x.row + '" data-amt="' + x.amount + '" aria-label="刪除 ' + md(x.date) + ' 提前繳 ' + fmt(x.amount) + ' 元" style="font-size:13px;padding:0 12px;color:var(--red)">刪除</button></div>';
+  }).join('');
+  const can = S.form.today.slice(0, 7) >= ps;
+  if (!rows && !can) return '';
+  return '<div class="card" id="ppBox" style="background:var(--bg);margin:0"><div class="row"><span>提前繳款' + (rows ? '' : '<br><span class="sub" style="font-size:12px">' + (b.bill == null ? '先輸入上面的帳單金額並儲存，才能記' : p.m + ' 月就先繳掉帳單時才需要記') + '</span>') + '</span>' +
+    (rows ? '<b class="' + (left > 0 ? '' : 'ok') + '">' + (left > 0 ? '還沒繳 $' + fmt(left) : '已繳清') + '</b>' : '') + '</div>' + rows +
+    (can && (b.bill == null || left > 0) ? '<button class="tbtn" data-b="prepay"' + (b.bill == null ? ' disabled' : '') + ' style="margin-top:8px">' + (rows ? '再記一筆…' : '我已提前繳…') + '</button>' : '') + '</div>';
+}
 function renderToday() {
   const d = S.dash, el = $('v-today');
   const st = d.status === 'over' ? ['over', 'overbg'] : d.status === 'fast' ? ['fast', 'fastbg'] : ['ok', 'okbg'];
@@ -1830,7 +1864,8 @@ const LOG_DESC = {
   '調用歸還': function (x) { return '轉回' + x.acct; },
   '生活備用': function (x) { return '生活備用支付・' + (x.cat || x.note); },
   '備用金動用': function (x) { return '緊急備用金・' + (x.cat || x.note); },
-  '備用金補回': function (x) { return '補回緊急備用金'; }
+  '備用金補回': function (x) { return '補回緊急備用金'; },
+  '提前繳卡費': function (x) { return '從' + x.acct + '提前繳'; }
 };
 function renderOtherLogs(d, q) {
   const key = d.y + '-' + d.m, c = S.recLogs[key];
@@ -2260,7 +2295,7 @@ function renderBill(b) {
     '<div class="row" style="margin-top:8px"><span>本期應繳金額<br><span class="sub" style="font-size:12px">（帳單上的總額，你輸入的）</span></span><input class="f" id="billAmt" inputmode="numeric" style="width:140px;text-align:right" value="' + (b.bill == null ? '' : b.bill) + '" placeholder="例如 21345"></div>' +
     (b.detailTotal != null ? '<div class="sub" style="font-size:12px;margin-top:4px">上次貼上的明細合計 $' + fmt(b.detailTotal) + '（只用來逐筆比對，不會取代上面的應繳金額）</div>' : '') +
     (diffTxt ? '<div style="margin-top:8px;font-size:14px">' + diffTxt + '</div>' : '') + '</div>' +
-    '<button class="submit" data-b="save" style="margin:0">儲存帳單金額並比對</button>' +
+    '<button class="submit" data-b="save" style="margin:0">儲存帳單金額並比對</button>' + prepayHTML(b) +
     secHead('detail', '逐筆比對帳單明細', openD) + '<div class="card secbody" id="sec-detail" style="background:var(--bg);margin:0"' + (openD ? '' : ' hidden') + '><div class="sub" style="font-size:12px;line-height:1.5;margin:0 0 8px">從銀行 App 或電子帳單複製明細貼上，或一行打一筆金額（可含日期、店名）。</div>' +
     '<textarea class="f" id="billText" rows="5" aria-label="帳單明細" style="height:auto;padding:10px 12px;line-height:1.5;font-size:16px" placeholder="例如：\n09/24 小北百貨 799\n10/04 全聯 164">' + esc((b.detail || []).map(function (L) { return (L.date ? L.date + ' ' : '') + (L.desc ? L.desc + ' ' : '') + L.amount; }).join('\n')) + '</textarea>' +
     '<button class="submit" data-b="match" style="margin:8px 0 0">逐筆比對</button><div id="matchRes"></div></div>' +
@@ -2274,6 +2309,12 @@ function renderBill(b) {
     const x = e.target.closest('[data-b]'); if (!x) return;
     const k = x.dataset.b;
     if (k === 'close') return closeModal();
+    if (k === 'prepay') return openPrepay(b);
+    if (k === 'ppdel') {
+      if (!confirm('刪除這筆提前繳款？「已轉入待繳戶」的金額會一起還原。')) return;
+      x.disabled = true;
+      return call('deleteLog', { y: +x.dataset.y, row: +x.dataset.row, type: '提前繳卡費', amount: +x.dataset.amt, rid: ridOf(x) }).then(function (r) { toast(r.message); S.recLogs = {}; afterWrite(); openBill({ y: b.y, m: b.m }); }).catch(failOn(x));
+    }
     if (k === 'circle') return openCircle('', function () { openBill({ y: b.y, m: b.m }); });
     if (k === 'sec') return setSec(x.dataset.s, x.getAttribute('aria-expanded') !== 'true');
     if (k === 'prev' || k === 'next') return openBill(ymAdd({ y: b.y, m: b.m }, k === 'prev' ? -1 : 1));

@@ -1339,6 +1339,64 @@ try {
     await c3.close();
   });
 
+  await step('提前繳卡費：帳單沒輸入不能按；部分繳、繳清、超過擋下；發薪日與今日建議顯示已繳清；其他紀錄列得到；刪除後還原', async () => {
+    g.setNow('2026-11-29T10:00:00+08:00'); g.nextRequest();
+    const n4 = () => Number(g.book(2026).getSheetByName('2026年11月').val(4, 14)) || 0, before = n4();
+    const logs0 = g.call('readLog_', 2026).length;
+    const m12 = g.book(2026).getSheetByName('2026年12月'); m12.set(1, 2, 70000).set(2, 4, 5000).set(2, 6, 3000);
+    const c4 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await c4.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const p4 = await c4.newPage(), errs = []; await p4.route('**/*', handler); p4.on('dialog', d => d.accept()); p4.on('pageerror', e => errs.push(e.message));
+    const box = () => p4.locator('#ppBox').innerText();
+    try {
+      await p4.goto(BASE + '/index.html'); await p4.locator('#v-entry .submit').waitFor();
+      await p4.click('nav [data-view="records"]'); await p4.click('#v-records [data-act="bill"]'); await p4.locator('#ppBox').waitFor();
+      assert.match(await p4.locator('#modalBox').innerText(), /2026年12月6日帳單/);
+      assert.ok(await p4.locator('#ppBox [data-b="prepay"]').isDisabled(), '帳單沒輸入不能按'); assert.match(await box(), /先輸入上面的帳單金額/);
+      await p4.fill('#billAmt', '7300'); await p4.click('#modalBox [data-b="save"]');
+      await p4.waitForFunction(() => { const b = document.querySelector('#ppBox [data-b="prepay"]'); return b && !b.disabled; });
+      // 預設：今天、整張帳單
+      await p4.click('#ppBox [data-b="prepay"]'); await p4.locator('#ppAmt').waitFor();
+      assert.equal(await p4.inputValue('#ppDate'), '2026-11-29'); assert.equal(await p4.inputValue('#ppAmt'), '7300');
+      await p4.screenshot({ path: join(OUT, '60-提前繳卡費-輸入.png') });
+      const n0 = calls.filter(c => c.method === 'cardPrepay').length;
+      await p4.fill('#ppAmt', '7301'); await p4.click('#modalBox [data-pp="ok"]'); assert.match(await p4.locator('#ppErr').innerText(), /超過還沒繳的 \$7,300/);
+      await p4.fill('#ppAmt', '5000'); await p4.fill('#ppDate', '2026-12-01'); await p4.click('#modalBox [data-pp="ok"]'); assert.match(await p4.locator('#ppErr').innerText(), /要在 11 月/);
+      assert.equal(calls.filter(c => c.method === 'cardPrepay').length, n0, '擋下時不送出');
+      await p4.fill('#ppDate', '2026-11-24'); await p4.click('#modalBox [data-pp="ok"]');
+      await p4.waitForFunction(() => /還沒繳 \$2,300/.test((document.getElementById('ppBox') || {}).innerText || ''));
+      assert.match(await box(), /✓ 11\/24 已提前繳 \$5,000/); assert.equal(n4(), before + 5000);
+      // 繳清剩下的
+      await p4.click('#ppBox [data-b="prepay"]'); assert.equal(await p4.inputValue('#ppAmt'), '2300'); await p4.click('#modalBox [data-pp="ok"]');
+      await p4.waitForFunction(() => /已繳清/.test((document.getElementById('ppBox') || {}).innerText || ''));
+      assert.equal(await p4.locator('#ppBox [data-b="prepay"]').count(), 0, '繳清後不再出現按鈕'); assert.equal(n4(), before + 7300);
+      const small = await p4.evaluate(() => [...document.querySelectorAll('#ppBox button')].filter(b => b.getBoundingClientRect().height < 44).length); assert.equal(small, 0, '按鈕至少 44px');
+      assert.ok(await p4.evaluate(() => document.getElementById('modalBox').scrollWidth <= document.getElementById('modalBox').clientWidth + 1), '視窗不能左右捲動');
+      await p4.locator('#ppBox').scrollIntoViewIfNeeded(); await p4.screenshot({ path: join(OUT, '61-提前繳卡費-已繳清.png') });
+      // 其他紀錄
+      await p4.click('#modalBox [data-b="close"]');
+      await p4.click('#v-records [data-act="rpay"][data-v="其他紀錄"]'); await p4.waitForFunction(() => (document.getElementById('v-records').innerText.match(/提前繳卡費/g) || []).length === 2);
+      assert.match(await p4.locator('#v-records').innerText(), /12月6日帳單[\s\S]*從郵局日常戶提前繳/);
+      // 12/3 發薪日
+      g.setNow('2026-12-03T09:00:00+08:00'); await p4.reload(); await p4.locator('#v-entry .submit').waitFor();
+      await p4.click('nav [data-view="today"]'); await p4.locator('.payrow').first().waitFor();
+      const today = await p4.locator('#v-today').innerText();
+      assert.match(today, /12 月 6 日帳單 \$7,300，11\/24 已提前繳 \$5,000、11\/29 已提前繳 \$2,300，已繳清，不用轉/);
+      assert.match(today, /已繳清，不用再轉。/); assert.doesNotMatch(today, /還差 \$/); assert.equal(await p4.locator('[data-payamt="card"]').count(), 0);
+      await p4.screenshot({ path: join(OUT, '62-發薪日-已提前繳清.png'), fullPage: true });
+      // 從帳單視窗刪除（只能從最新的開始刪；刪舊的會說明原因）
+      await p4.click('nav [data-view="records"]'); await p4.click('#v-records [data-act="bill"]'); await p4.locator('#ppBox [data-b="ppdel"]').first().waitFor();
+      await p4.locator('#ppBox [data-b="ppdel"]').first().click(); await p4.waitForFunction(() => /之後又改過/.test(document.getElementById('toast').textContent)); assert.equal(n4(), before + 7300, '擋下時不改');
+      await p4.locator('#ppBox [data-b="ppdel"]').last().click(); await p4.waitForFunction(() => /還沒繳 \$2,300/.test((document.getElementById('ppBox') || {}).innerText || ''));
+      await p4.locator('#ppBox [data-b="ppdel"]').last().click(); await p4.waitForFunction(() => /我已提前繳/.test((document.getElementById('ppBox') || {}).innerText || ''));
+      assert.equal(n4(), before, '全部刪除後還原'); assert.deepEqual(errs, []);
+    } finally {
+      await c4.close(); g.nextRequest();
+      g.call('readLog_', 2026).slice(logs0).reverse().forEach(l => { try { g.nextRequest(); g.call('deleteLog_', 2026, l.row); } catch (e) {} });
+      m12.set(1, 2, '').set(2, 4, '').set(2, 6, ''); g.setNow('2026-11-18T10:00:00+08:00'); g.nextRequest();
+    }
+  });
+
   await step('立即更新遇到 Google 暫時無法使用（503）：附原文與重試說明、按鈕恢復；重試時清掉舊的失敗訊息', async () => {
     await page.evaluate(() => { const b = document.getElementById('backendBar'); if (b) b.remove(); checkBackend('2000.01.01'); });
     selfUpdate503 = 1;

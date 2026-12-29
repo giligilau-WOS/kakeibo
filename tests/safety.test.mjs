@@ -129,7 +129,7 @@ test('流水帳刪除／修改：那一列已被別的紀錄取代時擋下，�
 test('會加減金額或寫紀錄的功能都在防重送清單裡；歸還、調撥、輸入帳單重送只算一次', () => {
   const g0 = loadGas({ props: { TOKEN: 't' } });
   const RID = g0.get('RID_METHODS');
-  ['add', 'update', 'delete', 'deleteLog', 'repay', 'borrow', 'borrowDefer', 'borrowForgive', 'transfer', 'setBill', 'payPrepaid', 'addIncome', 'circle', 'lifePay', 'efUse', 'efRepay', 'undoAdd', 'saveSub', 'undoSub']
+  ['add', 'update', 'delete', 'deleteLog', 'repay', 'borrow', 'borrowDefer', 'borrowForgive', 'transfer', 'setBill', 'payPrepaid', 'addIncome', 'circle', 'cardPrepay', 'lifePay', 'efUse', 'efRepay', 'undoAdd', 'saveSub', 'undoSub']
     .forEach(k => assert.ok(RID[k], k + ' 要在 RID_METHODS'));
   const { g } = fresh(36000);
   g.call('api', 't', 'transfer', { y: 2026, m: 11, from: '食物', to: '娛樂', amount: 300, rid: 'x1' }); g.nextRequest();

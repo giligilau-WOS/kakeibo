@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.24-1400';
+const BACKEND_VERSION = '2026.12.29-2300';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -177,7 +177,7 @@ function api(k, method, args) {
   try { return run(); } finally { lk.releaseLock(); }
 }
 // 會寫入試算表或設定值的 method（selfUpdate 有自己的鎖、會跑比較久，不放進來）
-const WRITE_METHODS = { moveToCard: true, saveSub: true, undoSub: true, undoAdd: true, add: true, update: true, delete: true, saveMonthly: true, circle: true,
+const WRITE_METHODS = { moveToCard: true, saveSub: true, undoSub: true, undoAdd: true, add: true, update: true, delete: true, saveMonthly: true, circle: true, cardPrepay: true,
   allocDone: true, allocItem: true, debtDone: true, remindDone: true, remindAmt: true, payPrepaid: true, deleteLog: true, transfer: true,
   setBill: true, matchBill: true, ignoreInvoice: true, setClose: true, borrow: true, repay: true, borrowDefer: true, borrowForgive: true,
   lifePay: true, addIncome: true, lifeSetup: true, lifeUndo: true, efSetup: true, efUndo: true, efUse: true, efRepay: true, setEcard: true,
@@ -194,7 +194,7 @@ function scriptLock_(ms) {
 // ---- 防止重送重複記帳：前端每筆記帳／繳費都帶一個請求編號 rid ----
 // 情境：試算表已經寫入，但手機沒收到回應（逾時），App 放進離線佇列再送一次。
 // 同一個 rid 第二次送來時直接略過，不再寫入。最近 200 個 rid 存在 Script Properties。
-const RID_METHODS = { add: true, moveToCard: true, update: true, delete: true, deleteLog: true, repay: true, borrow: true, borrowDefer: true, borrowForgive: true, transfer: true, setBill: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
+const RID_METHODS = { add: true, moveToCard: true, update: true, delete: true, deleteLog: true, repay: true, borrow: true, borrowDefer: true, borrowForgive: true, transfer: true, setBill: true, payPrepaid: true, saveSub: true, undoSub: true, undoAdd: true, lifePay: true, efUse: true, efRepay: true, addIncome: true, circle: true, cardPrepay: true, carPresetSave: true };   // 另存情境重送不能變兩組   // 圈存是「加上」金額：重送只能算一次
 const RID_KEEP = 200, RID_MAX_BYTES = 8000;
 function ridMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('RIDS') || '{}'); } catch (e) { return {}; } }
 function ridSave_(map) {
@@ -256,6 +256,7 @@ function route_(method, args) {
     case 'transfer': return transferBudget_(args);
     case 'transfers': return transfersFor_(+args.y, +args.m);
     case 'bill': return getBill_(args.y, args.m);
+    case 'cardPrepay': return recordCardPrepay_(args);
     case 'setBill': return setBill_(args);
     case 'findAmount': return findAmount_(args);
     case 'matchBill': return matchBill_(args);
@@ -686,22 +687,68 @@ function undoAdd_(a) {
 const CIRCLE_LOG = '圈存';
 function setCircled_(y, m, amount) {
   y = +y; m = +m;
-  const top = readTopRaw_(y, m), cell = monthSheet_(y, m).getRange('N4');
-  const prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue();
-  const amt = amount === undefined || amount === null || amount === '' ? Math.max(0, Math.round(top.toCircle)) : Math.round(num_(amount));
+  const amt = amount === undefined || amount === null || amount === '' ? Math.max(0, Math.round(readTopRaw_(y, m).toCircle)) : Math.round(num_(amount));
   if (!(amt > 0)) throw new Error('請輸入圈存金額');
-  const after = Math.round(num_(top.circled)) + amt;
+  const d = addToN4_(y, m, amt);
+  appendLog_(y, { type: CIRCLE_LOG, date: todayStr_(), m: m, name: m + '月刷卡圈存', amount: amt, acct: '郵局日常戶', target: '信用卡待繳戶', note: '', data: JSON.stringify(d) });
+  return { ok: true, message: '已記錄圈存 $' + fmt_(amt) + '（本月已圈存 $' + fmt_(d.after) + '）' };
+}
+// 月表 N4（已轉入待繳戶）加上金額，回傳還原要用的資料；圈存與提前繳卡費共用
+function addToN4_(y, m, amt) {
+  const cell = monthSheet_(y, m).getRange('N4'), prevF = cell.getFormula() || '', prevV = prevF ? '' : cell.getValue();
+  const after = Math.round(num_(cell.getValue())) + amt;
   cell.setValue(after); SpreadsheetApp.flush(); bumpVer_();
-  appendLog_(y, { type: CIRCLE_LOG, date: todayStr_(), m: m, name: m + '月刷卡圈存', amount: amt, acct: '郵局日常戶', target: '信用卡待繳戶', note: '',
-                  data: JSON.stringify({ sheet: y + '年' + m + '月', a1: 'N4', prevF: prevF, prevV: prevV, after: after }) });
-  return { ok: true, message: '已記錄圈存 $' + fmt_(amt) + '（本月已圈存 $' + fmt_(after) + '）' };
+  return { sheet: y + '年' + m + '月', a1: 'N4', prevF: prevF, prevV: prevV, after: after };
 }
 function undoCircle_(y, r) {
   let d = {}; try { d = JSON.parse(r.data || '{}'); } catch (e) {}
   if (!d.sheet) return;
   const cell = ss_(y).getSheetByName(d.sheet).getRange(d.a1);
-  if (cell.getFormula() || num_(cell.getValue()) !== num_(d.after)) throw new Error('「已轉入待繳戶」這一格在這筆之後又改過（現在 ' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的圈存紀錄');
+  if (cell.getFormula() || num_(cell.getValue()) !== num_(d.after)) throw new Error('「已轉入待繳戶」這一格在這筆之後又改過（現在 ' + (cell.getFormula() || cell.getValue()) + '），請先刪除較新的圈存或提前繳卡費紀錄');
   if (d.prevF) cell.setFormula(d.prevF); else cell.setValue(d.prevV === undefined ? '' : d.prevV);
+}
+
+// 提前繳卡費：發薪日還沒到，就先從郵局日常戶把下個月 6 日的帳單繳掉（整張或一部分）。
+// 只能是「帳單前一個月」繳的：錢從那個月的應有現金扣（月表 N4 加上金額）。帳單當月（1 日以後）的應有現金期初已經扣過刷卡，再扣會重複，
+// 所以當月繳的照舊在發薪日分配按「已轉」。記在繳款那個月的 App紀錄（跨年：1 月帳單記在前一年 12 月），data 存 N4 的還原資料。
+// 發薪日分配、扣款提醒由 cardBillPlan_ 的 prepaid 扣掉；N4 裡屬於提前繳的部分不再當成一般圈存（nonPrepayCircled_），不會扣兩次。
+const PREPAY_LOG = '提前繳卡費';
+function prepayLogs_(ym) {   // 某個月記的提前繳：只能繳下個月 6 日那張帳單，所以不用再比對帳單
+  return readLog_(ym.y).filter(function (l) { return l.type === PREPAY_LOG && l.m === ym.m; });
+}
+function cardPrepays_(y, m) {   // 某張帳單的提前繳紀錄
+  const p = prevMonth_(+y, +m);
+  return prepayLogs_(p).map(function (l) { return { y: p.y, row: l.row, date: l.date, amount: Math.round(l.amount) }; });
+}
+function nonPrepayCircled_(ym, circled) {
+  return Math.max(0, num_(circled) - prepayLogs_(ym).reduce(function (s, l) { return s + num_(l.amount); }, 0));
+}
+function prepayText_(list) {   // 「12/24 已提前繳 $1,000」；多筆用、分開
+  return list.map(function (x) { const d = parseDate_(x.date); return d.m + '/' + d.d + ' 已提前繳 $' + fmt_(x.amount); }).join('、');
+}
+function recordCardPrepay_(a) {
+  const y = +a.y, m = +a.m, amt = Math.round(num_(a.amount)), date = String(a.date || todayStr_()).slice(0, 10), t = parseDate_(date), p = prevMonth_(y, m);
+  if (!(y > 2000) || !(m >= 1 && m <= 12)) throw new Error('帳單月份不正確');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(t.d >= 1 && t.d <= daysIn_(t.y, t.m))) throw new Error('繳款日期不正確');
+  if (date > todayStr_()) throw new Error('繳款日期還沒到，繳了再記');
+  if (t.y === y && t.m === m) throw new Error(m + ' 月 1 日以後繳的不算提前繳：請到今日頁「發薪日分配」，把信用卡待繳戶那筆按「已轉」');
+  if (t.y !== p.y || t.m !== p.m) throw new Error(m + ' 月 6 日帳單的提前繳款日期要在 ' + p.y + ' 年 ' + p.m + ' 月');
+  if (!PROFILE[p.y]) throw new Error(p.y + ' 年的試算表不支援記錄提前繳款');
+  const b = getBill_(y, m);
+  if (b.bill == null) throw new Error('請先輸入 ' + m + ' 月 6 日的帳單金額並儲存，再記提前繳款');
+  const left = Math.round(b.bill) - cardPrepays_(y, m).reduce(function (s, x) { return s + x.amount; }, 0);   // 直接讀：讀不到要報錯，不能當成沒繳過
+  if (!(amt > 0)) throw new Error('請輸入繳款金額');
+  if (amt > left) throw new Error(left > 0 ? '超過這張帳單還沒繳的 $' + fmt_(left) : '這張帳單已經記錄繳清了');
+  const d = addToN4_(p.y, p.m, amt);
+  try {
+    appendLog_(p.y, { type: PREPAY_LOG, date: date, m: p.m, name: m + '月6日帳單', amount: amt, acct: '郵局日常戶', target: '聯邦卡費', note: '', data: JSON.stringify(d) });
+  } catch (e) {   // 紀錄沒寫成功：N4 改回去，不留下沒有紀錄的金額
+    undoCircle_(p.y, { data: JSON.stringify(d) }); bumpVer_();
+    throw e;
+  }
+  const r = getBill_(y, m);
+  r.message = '已記錄 ' + t.m + '/' + t.d + ' 提前繳 ' + m + ' 月 6 日帳單 $' + fmt_(amt) + (left - amt > 0 ? '，還剩 $' + fmt_(left - amt) : '，已繳清');
+  return r;
 }
 
 // ===== 6. 今日看板 =====
@@ -755,10 +802,12 @@ function getDashboard_(todayS) {
     // 金額和發薪日分配同一套：整張帳單（App 輸入優先，否則 App 記錄的刷卡＋固定訂閱）。
     // 不用月表 E2：那格假設上個月 1～22 日刷卡已圈存而先扣掉，沒圈存時會少算（事故：12 月的提醒金額少了上個月 1～22 日的刷卡）
     const cb = safe_(function () { return cardBillPlan_(t.y, t.m); });
-    if (cb && cb.bill > 0) {
+    if (cb && cb.bill > 0 && cb.prepaid >= cb.bill) {
+      tips.push({ level: 'ok', text: t.m + ' 月 6 日卡費 $' + fmt_(cb.bill) + '，' + prepayText_(cb.prepays) + '，已繳清，不用再轉。' });
+    } else if (cb && cb.bill > 0) {
       // 發薪日分配的「信用卡待繳戶」按過已轉：直接說夠不夠（應轉＝帳單－已圈存－台銀代繳）
       const ci = payday0 && payday0.list.filter(function (x) { return x.key === 'card'; })[0];
-      const head = (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(cb.bill) + (cb.entered ? '（App 輸入的帳單）' : '（預估：App 記錄的刷卡 $' + fmt_(cb.spent) + '＋固定訂閱 $' + fmt_(cb.fixed) + '；收到帳單後請到「信用卡對帳」輸入）');
+      const head = (t.d === 6 ? '今天' : '6 號') + '扣卡費 $' + fmt_(cb.bill - cb.prepaid) + (cb.prepaid ? '（帳單 $' + fmt_(cb.bill) + '，' + prepayText_(cb.prepays) + '）' : cb.entered ? '（App 輸入的帳單）' : '（預估：App 記錄的刷卡 $' + fmt_(cb.spent) + '＋固定訂閱 $' + fmt_(cb.fixed) + '；收到帳單後請到「信用卡對帳」輸入）');
       if (ci && ci.done && num_(ci.actual) >= ci.planned) tips.push({ level: 'ok', text: head + '，發薪日已轉 $' + fmt_(ci.actual) + ' 到待繳戶，足夠。' });
       else if (ci && ci.done) tips.push({ level: 'warn', text: head + '，發薪日只轉了 $' + fmt_(ci.actual) + ' 到待繳戶，還差 $' + fmt_(ci.planned - num_(ci.actual)) + '。' });
       else tips.push({ level: 'info', text: head + '，請確認待繳戶餘額足夠。' });
@@ -945,7 +994,7 @@ function cardBillPlan_(y, m) {
   const part = function (ym, which) {   // 那個月的刷卡中，屬於這張帳單的部分 × 那個月的圈存比例
     return safe_(function () {
       if (!ss_(ym.y) || !ss_(ym.y).getSheetByName(ym.y + '年' + ym.m + '月')) return 0;
-      const t = readTopRaw_(ym.y, ym.m), total = num_(t.cardTotal), circled = num_(t.circled);
+      const t = readTopRaw_(ym.y, ym.m), total = num_(t.cardTotal), circled = nonPrepayCircled_(ym, t.circled);   // 提前繳的部分另外扣，不算圈存
       if (!(total > 0) || !(circled > 0)) return 0;
       return Math.min(1, circled / total) * num_(which === 'late' ? t.cardNext : t.cardThis);
     }) || 0;
@@ -958,7 +1007,8 @@ function cardBillPlan_(y, m) {
     const a = tw.getRange(1, 1, Math.min(80, Math.max(1, tw.getLastRow())), 1).getValues();
     for (let i = 0; i < a.length; i++) if (/信用卡.*代繳/.test(String(a[i][0] || ''))) { twPaid = num_(tw.getRange(i + 1, 1 + p1.m).getValue()); break; }
   });
-  return { bill: Math.round(bill), entered: entered, fixed: Math.round(fixed), spent: spent, circled: circled, twPaid: Math.round(twPaid), travel: travel };
+  return { bill: Math.round(bill), entered: entered, fixed: Math.round(fixed), spent: spent, circled: circled, twPaid: Math.round(twPaid), travel: travel,
+           prepaid: bill0 ? bill0.prepaid : 0, prepays: bill0 ? bill0.prepays : [] };
 }
 function allocKey_(y, m) { return 'ALLOC_' + y + '_' + m; }
 // 每筆轉帳的狀態存在 Script Property ALLOC_年_月：{"items":{key:{at,actual}}}；舊格式（只有一個時間字串）視為全部完成
@@ -1021,13 +1071,17 @@ function getAllocation_(y, m) {
   add('郵局日常戶', '台銀 B 帳戶', toTW - loan, y >= 2027 ? '電費預留平攤' : '房貸以外的預扣平攤（保險、稅費、學費等）', 'twB');
   // 信用卡：預設「沒有先圈存」，要轉整張帳單；只有 App 記錄過的圈存，才扣掉屬於這張帳單的部分（使用者確認的規則）
   const cb = cardBillPlan_(y, m), prepaidTW = cb.twPaid + prepaid;
-  const cardAll = Math.max(0, cb.bill - cb.circled - prepaidTW), travelAmt = Math.min(cb.travel || 0, cardAll), cardAmt = cardAll - travelAmt;
+  const cardAll = Math.max(0, cb.bill - cb.circled - prepaidTW), travelAmt = Math.min(cb.travel || 0, cardAll);
+  // 提前繳過：從郵局日常戶轉的只剩沒繳的部分；國旅那一份已經由日常戶先墊，改成從國旅專款撥回日常戶（日常戶的淨支出不變）
+  const cardLeft = Math.max(0, cardAll - cb.prepaid), cardAmt = cb.prepaid ? cardLeft : cardAll - travelAmt;
   const cardNote = m + ' 月 6 日帳單 $' + fmt_(cb.bill) + (cb.entered ? '（App 輸入）' : '（預估：App 記錄的刷卡 $' + fmt_(cb.spent) + '＋固定訂閱 $' + fmt_(cb.fixed) + '）') +
-    (cb.circled ? '－已圈存 $' + fmt_(cb.circled) : '') + (prepaidTW ? '－台銀代繳 $' + fmt_(prepaidTW) : '') + (cb.circled || prepaidTW ? '＝ $' + fmt_(cardAll) : '；沒有先圈存，整張帳單都要轉') + (travelAmt ? '；其中國旅刷卡 $' + fmt_(travelAmt) + ' 由永豐國旅專款付，郵局日常戶轉 $' + fmt_(cardAmt) : '');
+    (cb.circled ? '－已圈存 $' + fmt_(cb.circled) : '') + (prepaidTW ? '－台銀代繳 $' + fmt_(prepaidTW) : '') + (cb.prepaid ? '－' + prepayText_(cb.prepays) : '') + (cb.circled || prepaidTW || cb.prepaid ? '＝ $' + fmt_(cb.prepaid ? cardLeft : cardAll) : '；沒有先圈存，整張帳單都要轉') + (travelAmt && !cb.prepaid ? '；其中國旅刷卡 $' + fmt_(travelAmt) + ' 由永豐國旅專款付，郵局日常戶轉 $' + fmt_(cardAmt) : '');
   const billAmt = cb.entered ? cb.bill : null;
   add('郵局日常戶', '信用卡待繳戶', cardAmt, cardNote, 'card');
   if (list.length && list[list.length - 1].key === 'card') { list[list.length - 1].billEntered = billAmt != null; list[list.length - 1].billM = m; }
-  add('永豐國旅專款', '信用卡待繳戶', travelAmt, m + ' 月帳單裡的國旅刷卡，從國旅專款付（標成已轉會寫進永豐表的旅遊專款撥出）；補助下來記「國旅補助」存回', 'travel');
+  if (cb.prepaid && !cardAmt) list.push({ key: 'card0', info: true, from: '郵局日常戶', to: '信用卡待繳戶', amount: 0, note: m + ' 月 6 日帳單 $' + fmt_(cb.bill) + '，' + prepayText_(cb.prepays) + (cb.prepaid >= cb.bill ? '，已繳清，不用轉' : '，剩下的已圈存或代繳，不用轉') });
+  if (cb.prepaid) add('永豐國旅專款', '郵局日常戶', travelAmt, m + ' 月帳單裡的國旅刷卡已由日常戶提前繳，從國旅專款撥回（標成已轉會寫進永豐表的旅遊專款撥出）', 'travel');
+  else add('永豐國旅專款', '信用卡待繳戶', travelAmt, m + ' 月帳單裡的國旅刷卡，從國旅專款付（標成已轉會寫進永豐表的旅遊專款撥出）；補助下來記「國旅補助」存回', 'travel');
   if (y >= 2027) {
     const tcol = 3 + m - 1, tsh = ss_(y).getSheetByName('總表');
     const post = num_(tsh.getRange(9, tcol).getValue()), emer = num_(tsh.getRange(10, tcol).getValue());
@@ -1070,7 +1124,7 @@ function getAllocation_(y, m) {
     });
   });
   // 顯示順序：先轉進郵局日常戶（錢先進來），再信用卡（6 號扣款最急）、房貸、B 帳戶，其他照原順序，歸還調用最後。只改順序，不改金額。
-  const rank = function (x) { return x.key.indexOf('repay:') === 0 ? 5 : x.to === '郵局日常戶' ? 0 : ({ card: 1, travel: 1, twLoan: 2, twB: 3 })[x.key] || 4; };
+  const rank = function (x) { return x.key.indexOf('repay:') === 0 ? 5 : x.to === '郵局日常戶' ? 0 : ({ card: 1, card0: 1, travel: 1, twLoan: 2, twB: 3 })[x.key] || 4; };
   list.forEach(function (x, i) { x._i = i; });
   list.sort(function (a, b) { return rank(a) - rank(b) || a._i - b._i; });
   list.forEach(function (x) { delete x._i; });
@@ -1431,7 +1485,7 @@ function deleteLog_(y, row, expect) {
   if (r && r.type === '繳費' && r.data) replayPrepaid_(+y, sh, r);   // 還原攤平表
   if (r && r.type === INCOME_LOG) undoIncomeCell_(+y, r);
   if (r && r.type === '帳單') undoBillSync_(+y, r);
-  if (r && r.type === CIRCLE_LOG) undoCircle_(+y, r);   // 還原收入表那一格（之後又有修改就擋下）
+  if (r && (r.type === CIRCLE_LOG || r.type === PREPAY_LOG)) undoCircle_(+y, r);   // 還原月表 N4（之後又有修改就擋下）
   if (r && r.type === LIFE_LOG && LIFE[+y]) { const L = LIFE[+y]; addBorrowCell_(+y, r.m, { sheet: L.sheet, row: L.payRow, col0: L.col0 }, -r.amount); }   // 還原生活備用支付
   if (r && (r.type === EF_LOG || r.type === EF_REPAY_LOG) && EFUSE[+y]) { const E = EFUSE[+y]; addBorrowCell_(+y, r.m, { sheet: E.sheet, row: E.row, col0: E.col0 }, r.type === EF_LOG ? -r.amount : r.amount); }   // 還原備用金動用／補回
   sh.deleteRow(row);
@@ -1577,7 +1631,8 @@ function getBill_(y, m) {
   const bill = logs.filter(function (r) { return !isDetail(r); }).pop() || null;      // 你輸入的帳單金額（data 是空的或 {sync}）
   const detail = logs.filter(isDetail).pop();                                          // 最後一次貼上的明細
   const subs = safe_(function () { return subsForBill_(y, m); }) || [];
-  return { y: y, m: m, subs: subs, from: p2.y + '-' + String(p2.m).padStart(2, '0') + '-23', to: p1.y + '-' + String(p1.m).padStart(2, '0') + '-22',
+  const prepays = safe_(function () { return cardPrepays_(y, m); }) || [], prepaid = prepays.reduce(function (s, x) { return s + x.amount; }, 0);
+  return { y: y, m: m, subs: subs, prepays: prepays, prepaid: prepaid, from: p2.y + '-' + String(p2.m).padStart(2, '0') + '-23', to: p1.y + '-' + String(p1.m).padStart(2, '0') + '-22',
            rows: rows, fixed: fixed, detail: detail ? safe_(function () { return JSON.parse(detail.data); }) : null, detailTotal: detail ? detail.amount : null, recorded: recorded, bill: bill ? bill.amount : null, billRow: bill ? bill.row : null, diff: bill ? bill.amount - recorded : null };
 }
 // 對帳找差異：在帳單期間前後 3 天，找金額相同、或算式裡含這個數字的紀錄
@@ -2579,8 +2634,8 @@ function undoIncomeCell_(y, r) {
 }
 // 紀錄頁「其他紀錄」：列出這個月 App 記的收入、繳費、調撥、調用等（只讀）。
 // canDelete＝deleteLog_ 刪除時會把試算表一起還原的類型；調用／調用歸還刪除不會還原借出格，所以不給刪。
-const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回', '帳單', '圈存', '調用延後', '調用不還', '國旅撥出'];   // 國旅撥出由發薪日分配的勾選管理，不在紀錄頁刪
-const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true, '帳單': true, '圈存': true, '調用延後': true, '調用不還': true };
+const MONTH_LOG_TYPES = ['收入', '繳費', '調撥', '調用', '調用歸還', '生活備用', '備用金動用', '備用金補回', '帳單', '圈存', '提前繳卡費', '調用延後', '調用不還', '國旅撥出'];   // 國旅撥出由發薪日分配的勾選管理，不在紀錄頁刪
+const MONTH_LOG_DELETABLE = { '收入': true, '繳費': true, '調撥': true, '生活備用': true, '備用金動用': true, '備用金補回': true, '帳單': true, '圈存': true, '提前繳卡費': true, '調用延後': true, '調用不還': true };
 function getMonthLogs_(y, m) {
   if (!ss_(y)) return { y: y, m: m, list: [] };
   const list = readLog_(y).filter(function (l) { return l.m === m && MONTH_LOG_TYPES.indexOf(l.type) >= 0 && (l.type !== '帳單' || String(l.data || '').indexOf('"sync"') >= 0); }).map(function (l) {   // 帳單只列有同步卡費表的（明細、舊紀錄不列）
@@ -3114,7 +3169,11 @@ function dailyCheck_() {
   const dt = new Date(t.y, t.m - 1, t.d);
   const tomorrow = new Date(t.y, t.m - 1, t.d + 1);
   if (tomorrow.getDay() === 0 && tomorrow.getDate() <= 7) msgs.push('明天是本月第一個主日，記得準備什一奉獻。');
-  if (t.d === 5) { const cb = safe_(function () { return cardBillPlan_(t.y, t.m); }); msgs.push('明天 6 號扣卡費' + (cb && cb.bill > 0 ? ' $' + fmt_(cb.bill) : '') + '，請確認待繳戶餘額。'); }
+  if (t.d === 5) {
+    const cb = safe_(function () { return cardBillPlan_(t.y, t.m); });
+    if (cb && cb.bill > 0 && cb.prepaid >= cb.bill) msgs.push(t.m + ' 月 6 日卡費 $' + fmt_(cb.bill) + ' 已提前繳清，不用再轉。');
+    else msgs.push('明天 6 號扣卡費' + (cb && cb.bill > 0 ? ' $' + fmt_(cb.bill - cb.prepaid) : '') + '，請確認待繳戶餘額。');
+  }
   safe_(function () {
     const pp = getPrepaid_(t.y, t.m), tmr = addDaysStr_(s, 1);
     pp.due.forEach(function (x) {

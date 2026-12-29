@@ -16,7 +16,7 @@ test('每個寫入 method 都在鎖內執行；讀取不排隊；防重送的 me
   const { g } = fresh(41000);
   const W = g.get('WRITE_METHODS'), RID = g.get('RID_METHODS');
   Object.keys(RID).forEach(k => assert.ok(W[k], k + '：會防重送就是寫入，要在 WRITE_METHODS'));
-  ['add', 'update', 'delete', 'deleteLog', 'transfer', 'setBill', 'repay', 'borrow', 'payPrepaid', 'addIncome', 'circle', 'saveSub', 'lifePay', 'efUse', 'setEcard', 'allocItem', 'remindAmt', 'carPresetSave']
+  ['add', 'update', 'delete', 'deleteLog', 'transfer', 'setBill', 'repay', 'borrow', 'payPrepaid', 'addIncome', 'circle', 'cardPrepay', 'saveSub', 'lifePay', 'efUse', 'setEcard', 'allocItem', 'remindAmt', 'carPresetSave']
     .forEach(k => assert.ok(W[k], k + ' 要在 WRITE_METHODS'));
   const orig = g.ctx.route_, seen = {};
   g.ctx.route_ = method => { seen[method] = g.lockState.held; return { ok: true }; };
