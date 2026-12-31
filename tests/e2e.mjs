@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 import { loadGas, rng } from './helpers/gas.mjs';
 import { fakeGoogle, withVer } from './helpers/fake-script-api.mjs';
 import { readFileSync } from 'node:fs';
-import { buildWorkbook2026, buildWorkbook2027 } from './fixtures/workbook.mjs';
+import { buildWorkbook2026, buildWorkbook2027, SUBS_2026 } from './fixtures/workbook.mjs';
+const PRICE_B = SUBS_2026.find(x => x[0] === '影音B')[1][0];   // 假訂閱「影音B」原本的每期金額
 
 // 用環境裡已安裝的 Playwright（全域安裝，ESM import 找不到，所以用 require）
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -404,18 +405,18 @@ try {
     await shot('13-固定訂閱清單');
   });
 
-  await step('固定訂閱：新增 Claude 690（12 月起，含明年）→ 兩份卡費表都寫入 → 按復原後兩邊都消失', async () => {
+  await step('固定訂閱：新增 Claude 750（12 月起，含明年）→ 兩份卡費表都寫入 → 按復原後兩邊都消失', async () => {
     const before = JSON.stringify([...card(2026).cells].sort()) + JSON.stringify([...card(2027).cells].sort());
     await page.click('#v-subs [data-sb="add"]');
-    await page.fill('#sbName', 'Claude'); await page.fill('#sbAmt', '690');
+    await page.fill('#sbName', 'Claude'); await page.fill('#sbAmt', '750');
     assert.equal(await page.inputValue('#sbFrom'), '12');
     assert.equal(await page.isChecked('#sbNext'), true);
     await shot('14-新增訂閱');
     await page.click('[data-se="save"]');
-    await toastHas(/已新增「Claude」 每期 \$690，從 12 月 6 日帳單起/);
+    await toastHas(/已新增「Claude」 每期 \$750，從 12 月 6 日帳單起/);
     g.nextRequest();
-    assert.deepEqual(Array.from(subRow(2026, 'Claude').values), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 690]);
-    assert.deepEqual(Array.from(subRow(2027, 'Claude').values), Array(12).fill(690));
+    assert.deepEqual(Array.from(subRow(2026, 'Claude').values), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 750]);
+    assert.deepEqual(Array.from(subRow(2027, 'Claude').values), Array(12).fill(750));
     assert.ok(calls.filter(c => c.method === 'saveSub').every(c => c.args.rid), '修改要帶請求編號');
     await page.locator('#v-subs .qbar').waitFor();
     assert.match(await page.locator('#v-subs .qbar').innerText(), /新增「Claude」/);
@@ -426,27 +427,27 @@ try {
     assert.equal(JSON.stringify([...card(2026).cells].sort()) + JSON.stringify([...card(2027).cells].sort()), before, '復原後卡費表要回到原狀');
   });
 
-  await step('固定訂閱：影音B 從 12 月起改成 680（只改今年）；切到明年看得到 2027 的訂閱', async () => {
+  await step('固定訂閱：影音B 從 12 月起改成 550（只改今年）；切到明年看得到 2027 的訂閱', async () => {
     await page.click('#v-subs [data-sb="edit"][data-n="影音B"]');
-    await page.fill('#sbAmt', '680');
+    await page.fill('#sbAmt', '550');
     await page.uncheck('#sbNext');
     await page.click('[data-se="save"]');
-    await toastHas(/已修改「影音B」 每期 \$680/);
+    await toastHas(/已修改「影音B」 每期 \$550/);
     g.nextRequest();
     const v = Array.from(subRow(2026, '影音B').values);
-    assert.deepEqual(v.slice(0, 11), Array(11).fill(630), '11 月以前（已扣款）不能動');
-    assert.equal(v[11], 680);
-    assert.deepEqual(Array.from(subRow(2027, '影音B').values), Array(12).fill(630), '沒勾明年就不動 2027');
+    assert.deepEqual(v.slice(0, 11), Array(11).fill(PRICE_B), '11 月以前（已扣款）不能動');
+    assert.equal(v[11], 550);
+    assert.deepEqual(Array.from(subRow(2027, '影音B').values), Array(12).fill(PRICE_B), '沒勾明年就不動 2027');
     // 儲存後畫面直接切到修改起始的 12 月帳單（不用再按下個月）；用資料年月判斷，不看還沒換掉的舊畫面
     const rowB = () => page.locator('#v-subs [data-sb="edit"][data-n="影音B"] .amt-k').innerText();
     const onMonth = (y, m) => page.waitForFunction(([y, m]) => S.subs && S.subs.y === y && S.subs.m === m && !document.getElementById('v-subs').classList.contains('dim'), [y, m]);
     await onMonth(2026, 12);
-    assert.match(await page.locator('#v-subs').innerText(), /12 月 6 日帳單/); assert.equal(await rowB(), '$680');
+    assert.match(await page.locator('#v-subs').innerText(), /12 月 6 日帳單/); assert.equal(await rowB(), '$550');
     await page.click('#v-subs [data-act="sb-next"]'); await onMonth(2027, 1);
-    assert.match(await page.locator('#v-subs').innerText(), /2027年1月[\s\S]*購物 分期/); assert.equal(await rowB(), '$630', '明年沒有套用，維持原價');
+    assert.match(await page.locator('#v-subs').innerText(), /2027年1月[\s\S]*購物 分期/); assert.equal(await rowB(), '$' + PRICE_B, '明年沒有套用，維持原價');
     await shot('15-明年訂閱');
     // 還原，避免影響後面的步驟
-    await page.click('#v-subs [data-act="sb-prev"]'); await onMonth(2026, 12); assert.equal(await rowB(), '$680');
+    await page.click('#v-subs [data-act="sb-prev"]'); await onMonth(2026, 12); assert.equal(await rowB(), '$550');
     await page.click('#v-subs [data-sb="undo"]');
     await toastHas(/已復原：影音B/);
   });
@@ -767,8 +768,8 @@ try {
       const a = S.asset, R = i => 1000000 + i * 23000 + (i % 3) * 9000;
       a.history = Array.from({ length: 11 }, (_, i) => R(i)); a.prevTotal = a.history[9]; a.yearStart = 980000;
       a.series = Object.assign({}, a.series, { income: Array.from({ length: 11 }, (_, i) => 90000 + i * 800), expense: Array.from({ length: 11 }, (_, i) => 61000 + (i % 4) * 7000),
-        liquid: Array.from({ length: 11 }, (_, i) => 300000 + i * 5000), emergency: Array.from({ length: 11 }, (_, i) => 120000 + i * 3000), pool: Array.from({ length: 11 }, (_, i) => 40000 - i * 2000), reserve: Array.from({ length: 11 }, (_, i) => 60000 + i * 1500) });
-      a.target = 150000;
+        liquid: Array.from({ length: 11 }, (_, i) => 300000 + i * 5000), emergency: Array.from({ length: 11 }, (_, i) => 170000 + i * 3000), pool: Array.from({ length: 11 }, (_, i) => 40000 - i * 2000), reserve: Array.from({ length: 11 }, (_, i) => 60000 + i * 1500) });
+      a.target = 200000;
       a.lastYear = { total: Array.from({ length: 12 }, (_, i) => 900000 + i * 15000), income: Array.from({ length: 12 }, () => 88000), expense: Array.from({ length: 12 }, () => 70000), liquid: Array.from({ length: 12 }, () => 280000) };
       a.accounts.forEach((x, i) => { x.prev = 50000 * (i + 1); S.assetVals[x.key] = String(52000 * (i + 1)); });
       renderAssets();
@@ -1733,7 +1734,7 @@ try {
   });
 
   await step('紀錄頁搜尋：注音選字中不重畫（不打斷選字）、英文不分大小寫', async () => {
-    g.nextRequest(); g.call('addEntry_', { date: '2026-11-09', cat: '其他', item: 'Claude 訂閱', amount: 690, pay: '信用卡' });
+    g.nextRequest(); g.call('addEntry_', { date: '2026-11-09', cat: '其他', item: 'Claude 訂閱', amount: 750, pay: '信用卡' });
     await page.evaluate(() => { S.recCache = {}; S.recLogs = {}; });
     await page.click('nav [data-view="records"]'); await page.locator('#recSearch').waitFor();
     await page.evaluate(() => { S.recCache = {}; }); await page.click('#v-records [data-act="rc-prev"]'); await page.click('#v-records [data-act="rc-next"]');

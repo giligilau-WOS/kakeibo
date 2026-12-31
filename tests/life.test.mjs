@@ -18,7 +18,7 @@ const row67 = wb => Array.from({ length: 12 }, (_, i) => Number(wb.yf.val(67, 2 
 
 test('生活備用：建立前不會多出空白信封；建立後出現、每月預存等於設定金額', () => {
   for (let i = 0; i < N; i++) {
-    const R = rng(9100 + i), { g } = fresh(9100 + i), amt = R.pick([4000, 1, R.int(1, 200) * 100]);
+    const R = rng(9100 + i), { g } = fresh(9100 + i), amt = R.pick([3000, 1, R.int(1, 200) * 100]);
     const n0 = g.call('getEnvelopes_', 2027, 3).accounts.flatMap(a => a.items).length;
     assert.equal(lifeItem(g), undefined);
     g.call('setupLife_', 2027, amt); g.nextRequest();
@@ -50,7 +50,7 @@ test('生活備用：建立後的公式——永豐多存、其他少同額，�
   const { g, wb } = fresh(9300), COLS = 'BCDEFGHIJKLM', TOPC = 'CDEFGHIJKLMN', Q = "'永豐銀行準備金定期定額'!";
   const before = Array.from({ length: 12 }, (_, i) => ({ top: wb.top.getRange(TOPC[i] + '7').getFormula() || String(wb.top.val(7, 3 + i)),
                                                          g7: wb.month(i + 1).getRange('G7').getFormula() || String(wb.month(i + 1).val(7, 7)) }));
-  g.call('setupLife_', 2027, 4000);
+  g.call('setupLife_', 2027, 3000);
   for (let i = 0; i < 12; i++) {
     const c = COLS[i];
     assert.ok(wb.top.getRange(TOPC[i] + '7').getFormula().endsWith('+' + Q + c + '68'), '總表 ' + (i + 1) + ' 月');
@@ -67,7 +67,7 @@ test('生活備用：第 67、68 列已有資料時拒絕建立，且不改任�
     const { g, wb } = fresh(9400 + r + c);
     wb.yf.set(r, c, '別人的資料');
     const s0 = bookSnap(wb.book);
-    assert.throws(() => g.call('setupLife_', 2027, 4000), /不是空白/);
+    assert.throws(() => g.call('setupLife_', 2027, 3000), /不是空白/);
     assert.equal(bookSnap(wb.book), s0);
     assert.equal(g.props.get('LIFE_BAK_2027'), undefined);
   }
@@ -119,7 +119,7 @@ test('生活備用：未建立時不能支付；超過餘額、0 元會被擋下
 test('生活備用：同一筆支付送兩次（逾時重送）只記一筆；不同編號照常記兩筆', () => {
   for (let i = 0; i < N; i++) {
     const R = rng(9700 + i), { g, wb } = fresh(9700 + i);
-    g.call('setupLife_', 2027, 4000); g.nextRequest();
+    g.call('setupLife_', 2027, 3000); g.nextRequest();
     const amt = R.int(1, 3000), rids = Array.from({ length: R.int(1, 3) }, (_, k) => 'lp' + i + '-' + k);
     let sends = 0;
     rids.forEach(rid => { for (let t = 0, n = R.int(1, 3); t < n; t++) { g.nextRequest(); g.call('api', 't', 'lifePay', { amount: amt, cat: '其他', rid }); sends++; } });
@@ -130,7 +130,7 @@ test('生活備用：同一筆支付送兩次（逾時重送）只記一筆；�
 
 test('生活備用：試算表與信封資料都寫出錢放在永豐活存', () => {
   const { g, wb } = fresh(9800);
-  g.call('setupLife_', 2027, 4000); g.nextRequest();
+  g.call('setupLife_', 2027, 3000); g.nextRequest();
   assert.match(wb.yf.notes.get('68,1'), /永豐 DAWHO 活存/);
   assert.match(g.call('getEnvelopes_', 2027, 3).life.where, /永豐 DAWHO 活存.*不是緊急備用金定存/);
 });

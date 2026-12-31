@@ -32,7 +32,7 @@ const expect = (ok, what) => { if (!ok) { failed++; console.log('✘ ' + what); 
 // 2 月獎金結餘扣掉緊急備用金與元大存入後轉進日常平衡金，其他月份的不足額由日常平衡金回補。
 const f = n => typeof n === 'number' ? Math.round(n).toLocaleString('en-US') : n;
 const R12 = v => Array(12).fill(v);
-const GEMINI = 650;   // 和下面 PROFILE.gemini 一致（試算表的訂閱列已扣掉 2027 年 1～11 月的月費）
+const GEMINI = 800;   // 和下面 PROFILE.gemini 一致（試算表的訂閱列已扣掉 2027 年 1～11 月的月費）
 const B = {
   pay: 60000, yearEnd: 110000, merit: 130000, travel: 10000, init: 50,
   budget27: [25000, 50000, 25000, 25500, 25000, 25000, 28000, 28000, 25000, 25000, 25000, 25000],
@@ -81,7 +81,7 @@ function fixtures(mut = {}) {
     [`2026-${String(m).padStart(2, '0')}-03`, '油料', '加油', '4,400', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-04`, '其他', '某大筆', '5,000', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-05`, '其他', '日用', '6,500', '現金', '現金'],
-    [`2026-${String(m).padStart(2, '0')}-06`, '娛樂', 'YouTube Premium', '630', '卡', '聯邦信用卡'],
+    [`2026-${String(m).padStart(2, '0')}-06`, '娛樂', 'YouTube Premium', '500', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複', '700', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-07`, '其他', '重複：', '700', '卡', '聯邦信用卡'],
     [`2026-${String(m).padStart(2, '0')}-08`, '國旅專款(不扣日常預算)', '民宿', '9,000', '卡', '聯邦信用卡']
@@ -336,7 +336,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       // 做法 B：目標調低到郵局很快就超過，才看得到「補到目標－郵局」與郵局轉出
       const T0 = D.efTarget; D.efTarget = 60000;
       // 做法 B 每年補多少：要有動用備用金的年度才看得到「只補一部分」，用原本（較高）的生活費另算
-      const hiB = Object.assign({}, base, { regular: 23100, lifeEnv: 4000, optIrr: 7500, irregular: 11500 }), bAh = simulate(Object.assign({}, hiB, { efMerge: false }), 'CQ373').rows, bBh = simulate(Object.assign({}, hiB, { efMerge: true }), 'CQ373').rows;
+      const hiB = Object.assign({}, base, { regular: 22000, lifeEnv: 5000, optIrr: 8000, irregular: 13000 }), bAh = simulate(Object.assign({}, hiB, { efMerge: false }), 'CQ373').rows, bBh = simulate(Object.assign({}, hiB, { efMerge: true }), 'CQ373').rows;
       const bA = sim({}), bB = sim({ efMerge: true }), bAoff = sim({ postToEtf: false }), bBlump = simulate(Object.assign({}, base, { efMerge: true, fillEF: true }), 'CQ373');
       D.efTarget = T0;
       const li = bBlump.rows.findIndex(z => z.lumpEF > 0);
@@ -707,7 +707,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const ng = await pg.evaluate(() => { const S = planSnapshot(), L = negoLines(S); return { L, opt: S.tiers.opt + L.d, list: S.need }; });
     expect(ng.L.fit === (ng.opt >= ng.list) && (ng.L.fit ? /比報價/.test(ngTxt) : /比可以成交再少 2 萬/.test(ngTxt) && !/比報價 [\d.]+ 萬 少 2 萬/.test(ngTxt)) &&
       (ng.L.overWalk === /已超過放棄線/.test(ngTxt)), '談價小卡：開口目標說明和數字一致，超過放棄線有提醒');
-    const fitCase = await pg.evaluate(() => { const L = negoLines({ need: 758800, quote: 758800, nDown: 0, tiers: { opt: 758800, max: 800000 } }); return L.fit && !L.overWalk; });
+    const fitCase = await pg.evaluate(() => { const L = negoLines({ need: 765400, quote: 765400, nDown: 0, tiers: { opt: 765400, max: 800000 } }); return L.fit && !L.overWalk; });
     expect(fitCase, '談價：報價剛好等於建議額度時算「在建議內」（不被取整誤判）');
     // 3) 結論橫幅：要付頭期的分支，燈號＝付頭期後重算的燈號
     const bn = await pg.evaluate(() => {
@@ -742,7 +742,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value);
       const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); render(); };
       const out = [];
-      for (const vs of [[30000, 4000, 7500], [22000, 4000, 0], [19000, 0, 0]]) {
+      for (const vs of [[29000, 5000, 8000], [21000, 5000, 0], [19000, 0, 0]]) {
         setv(vs); showTab('cars'); render();
         const p = read(), now = p.regular + p.irregular, m = maxLiving(p, state.car, 1000), num = t => +String(t).replace(/[^\d]/g, '');
         const lMax = document.getElementById('lMax').textContent, head = document.getElementById('vHead') ? document.getElementById('vHead').textContent : document.getElementById('tab-cars').innerText;
@@ -807,7 +807,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     const E = await pg.evaluate(() => {
       const p0 = read(), out = {};
       const mk = vs => Object.assign({}, p0, { regular: vs[0], lifeEnv: vs[1], optIrr: vs[2], irregular: vs[1] + vs[2], etfYearly: true, etfBuffer: 0 });
-      const runs = [[18000, 0, 0], [20000, 2000, 0], [23100, 4000, 7500]].map(vs => ({ vs, q: mk(vs), x: simulate(mk(vs), 'CQ373') }));
+      const runs = [[18000, 0, 0], [20000, 2000, 0], [22000, 5000, 8000]].map(vs => ({ vs, q: mk(vs), x: simulate(mk(vs), 'CQ373') }));
       // 1) 年終買完：到下次年終前（同一期）不會動用備用金、不會賣，日常平衡金不低於安全墊；2028 起買到「再多 1,000 就會低於安全墊」為止
       let win = true, maximal = true, bought = 0;
       runs.forEach(({ x }) => x.rows.forEach(z => {
@@ -836,7 +836,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       out.anchorA = runs.every(({ x }) => x.rows.every(z => !(z.postDraw > 0) && z.postEtf === 0));
       { // 目標調低：郵局很早就超過目標，和賣 009816 會在同一段時間發生，才看得出先後
         const T0 = D.efTarget; D.efTarget = 20000;
-        try { const x = simulate(Object.assign(mk([23100, 4000, 7500]), { efMerge: true }), 'CQ373');
+        try { const x = simulate(Object.assign(mk([22000, 5000, 8000]), { efMerge: true }), 'CQ373');
           out.postFirstLow = x.rows.some(z => z.postDraw > 0.5) && x.rows.some(z => z.etfSell > 0.5) && x.rows.every(z => !(z.etfSell > 0.5) || z.ef + z.postBal <= D.efTarget + 0.5);
         } finally { D.efTarget = T0; } }
       const pdRun = runsB.find(o => o.x.rows.some(z => z.postDraw > 0.5));
@@ -858,7 +858,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const ids = ['regular', 'lifeEnv', 'optIrr'], old = ids.map(i => document.getElementById(i).value), res = [];
       const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); render(); };
       document.getElementById('etfYearly').checked = true;
-      for (const vs of [[18000, 0, 0], [23100, 4000, 7500]]) { setv(vs); res.push(runVerify().filter(v => v.group === '公式' && v.level === 'bad').map(v => v.name)); }
+      for (const vs of [[18000, 0, 0], [22000, 5000, 8000]]) { setv(vs); res.push(runVerify().filter(v => v.group === '公式' && v.level === 'bad').map(v => v.name)); }
       setv(old); return res;
     });
     expect(vf.every(x => !x.length), '多的錢買 009816：帳目核對的公式項目全部通過（含賣 009816）' + (vf.flat().length ? '：' + vf.flat().join('、') : ''));
@@ -888,7 +888,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
         accumOf = (p, c) => { const A = real(p, c); return Object.assign({}, A, { dNet: -5000, bOff: Object.assign({}, A.bOn) }); };
         try { const n = look([25000, 0, 0]); res.noMore = { less: n.A.dNet < -0.5, mb: n.mb, rec: /建議不勾/.test(n.note), trade: /不勾的話要多借/.test(n.note) }; }
         finally { accumOf = real; } }
-      const c = look([30000, 4000, 0]), ch = churnOf(c.A.on);
+      const c = look([29000, 5000, 0]), ch = churnOf(c.A.on);
       res.churn = { has: !!ch, card: !!ch && c.note.includes(ch.text), quick: !!ch && ch.sell.i - ch.buy.i <= 12 && ch.sell.i > ch.buy.i };
       state.report = snapshot(); renderReport();
       const rp = document.getElementById('rpBody').innerText, R = state.report.r, cy = efCycle(R), tight = R.rows[R.minBalIdx], s1 = R.rows.find(x => x.etfSell > 0.5 && x.i <= tight.i);
@@ -970,7 +970,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
     });
     expect(bn.jan && bn.lock && bn.sheet, '年終：現金在 1 月入帳（實際 1/27），考績照月份，備用金仍在 2 月存；和試算表對帳時照試算表的月份');
     // 做法 A 郵局只進不出
-    const an = await pA.pg.evaluate(() => { const q = Object.assign(read(), { efMerge: false, postToEtf: true, regular: 30000, lifeEnv: 4000, optIrr: 4000, irregular: 8000 }), x = simulate(q, 'CQ373').rows;
+    const an = await pA.pg.evaluate(() => { const q = Object.assign(read(), { efMerge: false, postToEtf: true, regular: 30000, lifeEnv: 5000, optIrr: 3000, irregular: 8000 }), x = simulate(q, 'CQ373').rows;
       return x.every((z, i) => z.postEtf === 0 && !(z.postDraw > 0) && z.postBal === D.postOpen + D.post * (i + 1)) && x.some(z => z.bal < -0.5 && z.i > 0) && !settingsTxt(q).includes('郵局多的轉'); });
     expect(an, '做法 A：郵局定海神針只進不出（缺錢借稅保信封時也不動），報告標籤不寫「郵局多的轉 009816」');
     expect(!pA.errs.length && !pB.errs.length, '第 2 批 A：沒有錯誤');
@@ -1055,7 +1055,7 @@ const st = pg => pg.evaluate(() => ({ gate: document.getElementById('gate').hidd
       const setv = vs => { ids.forEach((i, k) => { document.getElementById(i).value = vs[k]; }); document.getElementById('regular').dispatchEvent(new Event('input', { bubbles: true })); showTab('buy'); render(); };
       const ar = D.actualRegular, ai = D.actualIrregular, tw0 = D.tw, car0 = state.car, inc = document.getElementById('incMode'), inc0 = inc.value;
       // 結論兩欄看的是「2026 實際」和「一鍵配預算」，跟滑桿無關：換車型、收入情境，並把「2026 實際花費」暫時調低，造出三條路
-      for (const [vs, act, car, im, twd] of [[[18000, 0, 0], null, 'CQ373', 'sheet'], [[22000, 4000, 0], null, 'CQ335', 's2'], [[30000, 4000, 4000], null, 'CQ373', 's2'], [[18000, 0, 0], [9000, 0], 'CQ335', 's2'], [[18000, 0, 0], null, 'YETI', 's2'], [[18000, 0, 0], null, 'CQ335', 's2', -12000], [[18000, 0, 0], null, 'CQ3C3', 's1', 30000]]) {
+      for (const [vs, act, car, im, twd] of [[[18000, 0, 0], null, 'CQ373', 'sheet'], [[21000, 5000, 0], null, 'CQ335', 's2'], [[30000, 5000, 3000], null, 'CQ373', 's2'], [[18000, 0, 0], [9000, 0], 'CQ335', 's2'], [[18000, 0, 0], null, 'YETI', 's2'], [[18000, 0, 0], null, 'CQ335', 's2', -12000], [[18000, 0, 0], null, 'CQ3C3', 's1', 30000]]) {
         // 第 5 個值：暫時調整假資料的房貸預留，造出「調整後就能全額貸款」與「頭期再多也不夠」
         D.tw = tw0 + (twd || 0);
         D.actualRegular = act ? act[0] : ar; D.actualIrregular = act ? act[1] : ai; state.car = car; document.getElementById('car').value = car; inc.value = im;

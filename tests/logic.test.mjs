@@ -759,7 +759,7 @@ test('固定訂閱：任意新增／修改／停用（可含明年），只動�
     for (let k = 0, n = R.int(1, 5); k < n; k++) {
       const y = R.pick([2026, 2027]), minF = g.call('minFrom_', y), from = R.int(minF, 12);
       const name = R.pick(names), exists = !!subOf(g, y, name), action = exists ? R.pick(['set', 'stop']) : 'add';
-      const amount = R.pick([1, 99, 690, R.int(1, 5000)]), alsoNext = y === 2026 && R.bool();
+      const amount = R.pick([1, 99, 700, R.int(1, 5000)]), alsoNext = y === 2026 && R.bool();
       const before = { [2026]: g.call('readSubs_', 2026), [2027]: g.call('readSubs_', 2027) };
       g.nextRequest();
       g.call('saveSub_', { y, action, name, amount, from, alsoNext });
@@ -859,14 +859,15 @@ test('固定訂閱：帳單對帳附上本期訂閱明細；今日提醒列出�
     const subs = g.call('getBill_', 2027, m).subs;
     assert.equal(subs.reduce((t, x) => t + x.amount, 0), SUBS_2027.reduce((t, x) => t + x[1][m - 1], 0), m + ' 月');
   }
-  g.call('saveSub_', { y: 2027, action: 'add', name: 'Claude', amount: 690, from: 3 });
-  g.call('saveSub_', { y: 2027, action: 'set', name: '影音B', amount: 680, from: 3 });
+  const priceOf = (name, m) => SUBS_2027.find(x => x[0] === name)[1][m - 1], newB = priceOf('影音B', 3) + 50;
+  g.call('saveSub_', { y: 2027, action: 'add', name: 'Claude', amount: 750, from: 3 });
+  g.call('saveSub_', { y: 2027, action: 'set', name: '影音B', amount: newB, from: 3 });
   g.nextRequest();
   const txt = g.call('subChanges_', 2027, 3).map(c => c.text);
-  assert.ok(txt.includes('Claude 新增 $690') && txt.includes('影音B $630→$680'), JSON.stringify(txt));
-  assert.deepEqual(Array.from(g.call('subChanges_', 2027, 5).map(c => c.text)), [], '週期性費用（電視G 4、10 月）結束當期不能誤報停止');
+  assert.ok(txt.includes('Claude 新增 $750') && txt.includes('影音B $' + priceOf('影音B', 3) + '→$' + newB), JSON.stringify(txt));
+  assert.deepEqual(Array.from(g.call('subChanges_', 2027, 5).map(c => c.text)), [], '週期性費用（電視G 4、8 月）結束當期不能誤報停止');
   const apr = Array.from(g.call('subChanges_', 2027, 4).map(c => c.text));
-  assert.ok(apr.includes('電視G $850（本期才有）'), JSON.stringify(apr));
+  assert.ok(apr.includes('電視G $' + priceOf('電視G', 4) + '（本期才有）'), JSON.stringify(apr));
   assert.ok(apr.includes('購物 分期（3期） 停止'), '分期付完要提醒：' + JSON.stringify(apr));
   assert.ok(!apr.some(x => /Claude|影音B/.test(x)), '4 月 Claude、影音B 沒有變動：' + JSON.stringify(apr));
 });

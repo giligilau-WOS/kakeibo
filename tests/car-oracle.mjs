@@ -20,7 +20,7 @@ const F = {
   pay: 71000, yearEnd: at({ 2: 101000 }), merit: at({ 2: 133000 }), travel: at({ 6: 9000, 12: 2300 }), init: at({ 1: 300 }),
   budget: at({ 1: 34000, 2: 52000, 5: 35500, 9: 38000, 10: 32000 }, 33000),
   march: { 奉獻: 7000, 食物: 13000, 教育: 1000, 油料: 4000, 娛樂: 2000, 其他: 6000 },
-  tw: 17000, tax: at({ 1: 17500, 4: 16500, 7: 21000 }, 16000), gemini: 700, subs: at({ 12: 3300 }, 2600), post: 3000, dca: 3000,
+  tw: 17000, tax: at({ 1: 17500, 4: 16500, 7: 21000 }, 16000), gemini: 700, subs: at({ 12: 3300 }, 2600), post: 4000, dca: 2000, efTarget: 120000,
   ef: at({ 2: 60000 }), etf: at({ 2: 25000 }), travelAdj: at({ 9: 700, 10: 700, 11: 700, 12: 700 }, 1000),
   envOpen: 40000, envIn: 21500, bills: at({ 1: 7500, 2: 9000, 4: 30000, 7: 28000, 10: 24000 }, 11000), whiteTax: [2200, 2600], yetiTax: [3300, 3100], carIns: 13200, carMaint: [4300, 4700], leaveDec: 2300, postOpen: 12000
 };
@@ -33,7 +33,7 @@ function fakeData() {
   const flt = []; let e = F.envOpen;
   F.bills.forEach((x, i) => { e += (i ? F.tax[i] + F.dca - 900 : F.envIn) - F.dca - x; flt.push(e); });
   const total = [['標題'], ['類別', '項目', '1月'], line2('支出', '每月日常支出（…）', F.budget), line2('支出', '【剛性預留】台銀_房貸', rep(F.tw)), line2('支出', '【平滑中心】永豐_稅保', F.tax),
-    line2('支出', '聯邦卡費(固定數位訂閱)', F.subs), line2('分配帳戶', '【定海神針】郵局公教優存', rep(F.post)), line2('分配帳戶', '【緊急備用金】永豐_緊急備用金定存鎖入', F.ef), line2('① 緊急備用金', '★ 永豐緊急備用金_線上定存鎖定 (目標 150,000)', F.ef),
+    line2('支出', '聯邦卡費(固定數位訂閱)', F.subs), line2('分配帳戶', '【定海神針】郵局公教優存', rep(F.post)), line2('分配帳戶', '【緊急備用金】永豐_緊急備用金定存鎖入', F.ef), line2('① 緊急備用金', `★ 永豐緊急備用金_線上定存鎖定 (目標 ${N(F.efTarget)})`, F.ef),
     line2('分配帳戶', '【定期定額】永豐_0050定期定額', rep(F.dca)), line2('分配帳戶', '【資產增值】元大_ETF投資存入', F.etf), line2('　其中', '永豐回補日常戶（自動）', refill), line2('②', '預扣預留合計（…）', fixed.map((x, i) => x + F.ef[i])),
     line2('明細頁對帳', '永豐稅保專款餘額（…）', flt), ['總驗算', '★ 本月驗算結果（…）', ...rep('✅ 通過'), '✅ 全年通過']];
   const income = [['項目', '1月'], line('總計', net.map((n, i) => n + F.budget[i] + fixed[i] + refill[i])), line('薪資', rep(F.pay)), line('年終獎金', F.yearEnd), line('考績獎金', F.merit), line('不休假獎金/國旅卡核銷', F.travel), line('其他(永豐回補：…)', refill), line('上年度結餘轉入', F.init)];
@@ -45,7 +45,7 @@ function fakeData() {
   const subs = [['【聯邦信用卡帳單…】'], ['項目 / 月份', '1月'], ['① 聯邦固定數位訂閱小計(月初預扣)', ...rep('0')], ['   ├─ 影音訂閱甲', ...rep('350')], ['   ├─ Gemini 某方案', ...at({ 12: String(F.gemini) }, '0')], ['   └─ PCHOME 分期（某期）', '900', '900', '900', ...Array(9).fill('0')], ['【自動連動：各月非固定刷卡】']];
   const post = [['【某說明】'], [], ['月份', ...rep(0).map((_, i) => `${i + 1}月`), '全年總計'], ['上期結餘', ...rep(0).map((_, i) => N(F.postOpen + F.post * i))], ['(+) 本期存入', ...rep(N(F.post))], ['(-) 本期支出', ...rep('0')], ['(=) 期末累計結餘', ...rep(0).map((_, i) => N(F.postOpen + F.post * (i + 1)))]];
   return { backend: 'x', at: '2026-12-03T01:00:00Z', total, income, yongfeng, march, months, subs, post, plan27: F.budget.slice(),
-    profile: { gross1: 0, net1: 0, gross2: 79000, net2: 74500, backpay: 9000, yetiSale: 62000, efTarget: 150000, efLock: 40000, pchome: 900, gemini: F.gemini, subsCutAmt: 0, subsCutText: '', carDisc: 9000, ins1: 21000, ins2: 16800, whiteMonthly: 1100, maint: 7200, yetiEnv: 3600, yetiRefund: 1400, savedAt: '2026-12-03T00:00:00Z' } };
+    profile: { gross1: 0, net1: 0, gross2: 79000, net2: 74500, backpay: 9000, yetiSale: 62000, efTarget: F.efTarget, efLock: 40000, pchome: 900, gemini: F.gemini, subsCutAmt: 0, subsCutText: '', carDisc: 9000, ins1: 21000, ins2: 16800, whiteMonthly: 1100, maint: 7200, yetiEnv: 3600, yetiRefund: 1400, savedAt: '2026-12-03T00:00:00Z' } };
 }
 // == 假資料結束 ==
 
@@ -65,7 +65,7 @@ function makeConfig(k) {
   };
   c.chk = { meritRetro: yes(0.5), dca: yes(0.7), lockEF: yes(0.7), fillEF: yes(0.6), efMerge: yes(0.35), postToEtf: yes(0.6), etfYearly: yes(0.6), vanTradeIn: yes(0.5), proj9: yes(0.5), fskFree: yes(0.5), keyless: yes(0.5), wifeWhite: yes(0.6), wifeSlide: yes(0.5), wifeStep: yes(0.5), raiseOn: yes(0.4), leaveOn: yes(0.4) };
   c.incMode = MODES[Math.floor(k / 18) % 3];
-  c.efTarget = pick([100000, 150000, 150000, 300000]); c.efLock = pick([0, 40000, 70000]);
+  c.efTarget = pick([100000, F.efTarget, F.efTarget, 300000]); c.efLock = pick([0, 40000, 70000]);
   c.lumps = yes(0.25) ? [{ y: int(2028, 2033), m: int(1, 12), amt: int(1, 60) * 1000, src: 'bal' }, { y: int(2028, 2033), m: int(1, 12), amt: int(1, 60) * 1000, src: 'ext' }] : [];
   if (c.dest === 'paydown' && c.yetiMode === 'sell' && c.car !== 'YETI' && yes(0.4)) c.num.yetiSale = 900000 + int(0, 999);   // 一次還清
   // 直接覆寫參數（拉桿到不了的邊界：生活費 0；頭期與指定貸款額）
