@@ -3,7 +3,7 @@ process.env.TZ = 'Asia/Taipei';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGas, rng, RUNS } from './helpers/gas.mjs';
-import { buildWorkbook2026, buildWorkbook2027, CATS } from './fixtures/workbook.mjs';
+import { buildWorkbook2026, buildWorkbook2027, CATS, FAKE_2027 } from './fixtures/workbook.mjs';
 
 const N = Math.max(50, Math.floor(RUNS / 5));
 function fresh(seed, month = 3) {
@@ -86,7 +86,7 @@ test('備用金動用：未啟用、0 元、超過餘額會被擋下；有紀錄
   assert.throws(() => g.call('efUse_', { amount: 100, cat: '其他' }), /還沒有啟用/);
   g.call('setupEf_', 2027); g.nextRequest();
   const cur = efNow(g, 3).current;
-  assert.equal(cur, 46000);
+  assert.equal(cur, FAKE_2027.efDeposit);
   assert.throws(() => g.call('efUse_', { amount: 0, cat: '其他' }), /金額/);
   assert.throws(() => g.call('efUse_', { amount: cur + 1, cat: '其他' }), /只有/);
   assert.throws(() => g.call('efRepay_', { amount: -5 }), /金額/);

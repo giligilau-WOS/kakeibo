@@ -4,7 +4,7 @@ process.env.TZ = 'Asia/Taipei';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGas, rng, RUNS } from './helpers/gas.mjs';
-import { buildWorkbook2026, buildWorkbook2027 } from './fixtures/workbook.mjs';
+import { buildWorkbook2026, buildWorkbook2027, FAKE_2027 } from './fixtures/workbook.mjs';
 
 const N = Math.max(20, Math.floor(RUNS / 5));
 function fresh(seed, now) {
@@ -36,7 +36,7 @@ test('國旅補助：同時加到收入表國旅卡核銷與永豐國旅攤提�
     }
     for (const m of Object.keys(added).map(Number)) {
       assert.equal(total(wb.inc.cell(6, 1 + m)), added[m], m + ' 月收入表國旅卡核銷＝補助合計');
-      const base = m <= 8 ? 1875 : 1250;
+      const base = FAKE_2027.travelAlloc(m);
       assert.equal(total(wb.yf.cell(70, 1 + m)), base + added[m], m + ' 月國旅攤提＝原本＋補助');
     }
     const logs = g.call('readLog_', 2027).filter(l => l.type === '收入');
@@ -69,7 +69,7 @@ test('國旅補助只在有國旅專款的年度（2027 起）：2026 選不到�
 test('發薪日分配：帳單期間的國旅刷卡拆成「永豐國旅專款 → 信用卡待繳戶」，郵局日常戶只轉其餘；兩筆合計＝原本整張帳單', () => {
   for (let i = 0; i < N; i++) {
     const R = rng(32000 + i), { g, wb } = fresh(32000 + i, '2027-03-03T09:00:00+08:00');
-    const sh = wb.month(3); sh.set(1, 2, 70000).set(2, 4, 26868).set(2, 8, 30000).set(3, 2, 10000);
+    const sh = wb.month(3); sh.set(1, 2, FAKE_2027.salary).set(2, 4, FAKE_2027.twTotal).set(2, 8, 30000).set(3, 2, 10000);
     let k = 0, trav = 0, all = 0;
     const n = R.int(2, 6);
     for (let j = 0; j < n; j++) {
@@ -90,7 +90,7 @@ test('發薪日分配：帳單期間的國旅刷卡拆成「永豐國旅專款 �
 test('國旅撥出：標成已轉寫進永豐表當月「旅遊專款撥出」；改實際金額只留最新一筆（冪等）；取消或全部取消就完全還原；之後被改過就擋下且狀態不變', () => {
   for (let i = 0; i < N; i++) {
     const R = rng(33000 + i), { g, wb } = fresh(33000 + i, '2027-03-03T09:00:00+08:00');
-    wb.month(3).set(1, 2, 70000).set(2, 4, 26868).set(2, 8, 30000).set(3, 2, 10000);
+    wb.month(3).set(1, 2, FAKE_2027.salary).set(2, 4, FAKE_2027.twTotal).set(2, 8, 30000).set(3, 2, 10000);
     const amt = R.int(5, 90) * 100;
     led(wb, 2, 0, '2027-02-10', '國旅專款(不扣日常預算)', '【旅宿】民宿', amt);
     g.nextRequest();

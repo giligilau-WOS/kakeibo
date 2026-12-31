@@ -996,7 +996,7 @@ try {
     assert.ok(await p2.locator('label[for="invFile"]').isVisible(), '中文選檔按鈕');
     assert.doesNotMatch(await p2.locator('#modalBox').innerText(), /Choose File|No file chosen/);
     // 虛構的發票（金額避開測試資料裡的紀錄）
-    const csv = ['M|載具|手機條碼|20261105|12345678|測試超市|AB12345678|1237|開立', 'D|AB12345678|1237|雜貨',
+    const csv = ['M|載具|手機條碼|20261105|12345678|測試超市|AB12345678|1234|開立', 'D|AB12345678|1234|雜貨',
       'M|載具|手機條碼|20261109|87654321|測試咖啡|CD87654321|1311|開立', 'M|載具|手機條碼|20261112|11223344|測試加油站|EF11223344|1419|開立'].join('\n');
     await p2.setInputFiles('#invFile', { name: '發票.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
     await p2.waitForFunction(() => document.getElementById('invText').value.includes('測試超市'));
@@ -1025,14 +1025,14 @@ try {
     await p2.click('#invRes .invcard >> nth=0 >> [data-iv="add"]');
     await p2.waitForFunction(() => /還有 2 張沒處理/.test(document.getElementById('modalBox').innerText));
     g.nextRequest(); assert.equal(ledgerCount(), n0 + 1);
-    const last = lastCall('add').args; assert.equal(last.item, '週末採買'); assert.equal(last.cat, '其他'); assert.equal(last.amount, 1237); assert.equal(last.pay, '現金');
+    const last = lastCall('add').args; assert.equal(last.item, '週末採買'); assert.equal(last.cat, '其他'); assert.equal(last.amount, 1234); assert.equal(last.pay, '現金');
     // 忽略一張
     await p2.click('#invRes .invcard >> nth=0 >> [data-iv="ignore"]');
     await p2.waitForFunction(() => /還有 1 張沒處理/.test(document.getElementById('modalBox').innerText));
     // 已有紀錄的可以展開
     await p2.click('[data-iv="mtoggle"]');
     assert.ok(await p2.locator('#invMatched').isVisible());
-    assert.match(await p2.locator('#invMatched').innerText(), /測試超市 \$1,237/);
+    assert.match(await p2.locator('#invMatched').innerText(), /測試超市 \$1,234/);
     await c2.close();
   });
 

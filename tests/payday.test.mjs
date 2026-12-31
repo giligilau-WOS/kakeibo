@@ -3,7 +3,7 @@ process.env.TZ = 'Asia/Taipei';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGas, rng, RUNS } from './helpers/gas.mjs';
-import { buildWorkbook2026, buildWorkbook2027, SUBS_2026 } from './fixtures/workbook.mjs';
+import { buildWorkbook2026, buildWorkbook2027, SUBS_2026, FAKE_2027 } from './fixtures/workbook.mjs';
 
 const N = Math.max(80, Math.floor(RUNS / 4));
 function fresh(seed, now) {
@@ -14,6 +14,8 @@ function fresh(seed, now) {
 const snap = sh => JSON.stringify([[...sh.cells].sort(), [...sh.notes].sort()]);
 const logs = (g, type) => g.call('readLog_', 2026).filter(l => l.type === type);
 const nonFixedRow = sh => { for (let r = 1; r <= 40; r++) if (String(sh.val(r, 1)).trim() === '非固定消費') return r; return 0; };
+const BILL = 15000;   // 在 App 輸入的 12 月帳單（編的整千數；repo 公開，不能用真實金額）
+const money = n => '$' + n.toLocaleString('en-US');
 const fixedOf = m => SUBS_2026.reduce((s, [, v]) => s + (v[m - 1] || 0), 0);
 
 test('帳單同步：卡費表「非固定消費」＝帳單 − 固定訂閱；訂閱列不動；照任意順序刪到全刪完，卡費表一格不差；之後又改過的不准刪', () => {
@@ -132,9 +134,9 @@ test('發薪日信用卡：預設沒有先圈存＝整張帳單；帳單以 App 
   const f = n => n.toLocaleString('en-US');
   assert.equal(c.billEntered, false); assert.match(c.note, new RegExp('預估：App 記錄的刷卡 \\$' + f(spent) + '＋固定訂閱 \\$' + f(fixedOf(12))));
   assert.match(c.note, /沒有先圈存，整張帳單都要轉/);
-  g.call('setBill_', { y: 2026, m: 12, amount: 12258 }); g.nextRequest();
+  g.call('setBill_', { y: 2026, m: 12, amount: BILL }); g.nextRequest();
   c = g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card');
-  assert.equal(c.planned, 12258, '輸入帳單後：轉整張帳單'); assert.equal(c.billEntered, true); assert.match(c.note, /12 月 6 日帳單 \$12,258（App 輸入）/);
+  assert.equal(c.planned, BILL, '輸入帳單後：轉整張帳單'); assert.equal(c.billEntered, true); assert.ok(c.note.includes('12 月 6 日帳單 ' + money(BILL) + '（App 輸入）'), c.note);
 });
 
 test('發薪日信用卡：記錄過圈存才扣，扣的是屬於這張帳單的部分（10 月 23 日後＋11 月 22 日前），且不超過帳單', () => {
@@ -249,8 +251,8 @@ test('發薪日台銀拆兩筆（2027）：房貸讀「【每月標準預扣平�
   const g = loadGas({ props: { TOKEN: 't' } });
   buildWorkbook2027(g, rng(1));
   const tw = g.book(2027).getSheetByName('台銀帳戶_預扣及攤平');
-  tw.set(7, 1 + 3, 99999); tw.set(11, 1 + 3, 25318);
-  assert.equal(g.call('twLoanAlloc_', 2027, 3), 25318);
+  tw.set(7, 1 + 3, 99999); tw.set(11, 1 + 3, FAKE_2027.loan);
+  assert.equal(g.call('twLoanAlloc_', 2027, 3), FAKE_2027.loan);
   tw.set(10, 1, '其他');
   assert.equal(g.call('twLoanAlloc_', 2027, 3), 0, '找不到平攤表標題就不拆');
 });
@@ -286,18 +288,21 @@ test('調用編號寫進 App紀錄 不會被試算表轉成時間；舊版寫成
 
 test('今日建議「6 號扣卡費」和發薪日分配同一個金額：整張帳單（App 輸入優先，否則 App 記錄的刷卡＋固定訂閱），不用月表 E2', () => {
   const { g, wb } = payWorkbook(41);
-  wb.month(12).set(2, 5, 7409);   // 月表 E2：試算表假設上月已圈存後的金額（不能拿來當扣款金額）
+  const staleE2 = 8000;
+  wb.month(12).set(2, 5, staleE2);   // 月表 E2：試算表假設上月已圈存後的金額（不能拿來當扣款金額）
   g.nextRequest(); const est = g.call('getBill_', 2026, 12).rows.reduce((a, r) => a + r.amount, 0) + fixedOf(12);
+  assert.notEqual(est, staleE2, '假資料的預估要和 E2 不同，才分得出用了哪一個');
   const tip = () => { g.nextRequest(); return g.call('getDashboard_', '2026-12-03').tips.map(x => x.text).find(x => /扣卡費/.test(x)); };
   const card = () => g.call('getAllocation_', 2026, 12).list.find(x => x.key === 'card').planned;
   let t = tip();
   assert.ok(t.startsWith('6 號扣卡費 $' + est.toLocaleString('en-US') + '（預估：App 記錄的刷卡 $'), t);
   assert.match(t, /；收到帳單後請到「信用卡對帳」輸入）/);
-  assert.doesNotMatch(t, /7,409/); assert.equal(card(), est);
-  g.call('setBill_', { y: 2026, m: 12, amount: 12258 });
+  assert.ok(!t.includes(money(staleE2)), t); assert.equal(card(), est);
+  g.call('setBill_', { y: 2026, m: 12, amount: BILL });
   t = tip();
-  assert.match(t, /^6 號扣卡費 \$12,258（App 輸入的帳單）/); assert.equal(card(), 12258);
-  g.nextRequest(); assert.match(g.call('getDashboard_', '2026-12-06').tips.map(x => x.text).find(x => /扣卡費/.test(x)), /^今天扣卡費 \$12,258/);
+  assert.ok(t.startsWith('6 號扣卡費 ' + money(BILL) + '（App 輸入的帳單）'), t); assert.equal(card(), BILL);
+  g.nextRequest(); t = g.call('getDashboard_', '2026-12-06').tips.map(x => x.text).find(x => /扣卡費/.test(x));
+  assert.ok(t.startsWith('今天扣卡費 ' + money(BILL)), t);
   g.nextRequest(); assert.ok(!g.call('getDashboard_', '2026-12-07').tips.some(x => /扣卡費/.test(x.text)), '7 號以後不提醒');
 });
 
@@ -309,7 +314,7 @@ test('今日建議：不催圈存；卡費提醒看發薪日「信用卡待繳�
   const it = g.call('getEnvelopes_', 2026, 11).accounts[0].items.find(x => x.safe > 0 && !x.life);
   g.call('borrowEnvelope_', { key: it.key, amount: 70, cat: '食物' }); g.setNow('2026-12-03T09:00:00+08:00'); g.nextRequest();
   const bid = g.call('borrowsOpen_', 2026).find(b => b.amount === 70).id;
-  g.call('setBill_', { y: 2026, m: 12, amount: 12258 });
+  g.call('setBill_', { y: 2026, m: 12, amount: BILL });
   const dash = day => { g.nextRequest(); return g.call('getDashboard_', '2026-12-' + String(day).padStart(2, '0')); };
   const cardTip = d => d.tips.find(x => /扣卡費/.test(x.text));
   let d = dash(3);
@@ -318,11 +323,11 @@ test('今日建議：不催圈存；卡費提醒看發薪日「信用卡待繳�
   assert.ok(!d.tips.some(x => x.action === 'repay' && x.id === bid), '今日建議不重複列');
   assert.equal(cardTip(d).level, 'info'); assert.match(cardTip(d).text, /請確認待繳戶餘額足夠/);
   // 少轉 2,000
-  g.nextRequest(); g.call('setAllocItem_', { y: 2026, m: 12, key: 'card', done: true, actual: 10258 });
-  d = dash(3); assert.equal(cardTip(d).level, 'warn'); assert.match(cardTip(d).text, /發薪日只轉了 \$10,258 到待繳戶，還差 \$2,000。$/);
+  g.nextRequest(); g.call('setAllocItem_', { y: 2026, m: 12, key: 'card', done: true, actual: BILL - 2000 });
+  d = dash(3); assert.equal(cardTip(d).level, 'warn'); assert.ok(cardTip(d).text.endsWith('發薪日只轉了 ' + money(BILL - 2000) + ' 到待繳戶，還差 $2,000。'), cardTip(d).text);
   // 照帳單轉
   g.nextRequest(); g.call('setAllocItem_', { y: 2026, m: 12, key: 'card', done: true });
-  d = dash(3); assert.equal(cardTip(d).level, 'ok'); assert.match(cardTip(d).text, /^6 號扣卡費 \$12,258（App 輸入的帳單），發薪日已轉 \$12,258 到待繳戶，足夠。$/);
+  d = dash(3); assert.equal(cardTip(d).level, 'ok'); assert.equal(cardTip(d).text, '6 號扣卡費 ' + money(BILL) + '（App 輸入的帳單），發薪日已轉 ' + money(BILL) + ' 到待繳戶，足夠。');
   // 還有待歸還時發薪日分配顯示到 15 號；16 號收起後，待歸還要回到今日建議
   d = dash(15); assert.ok(d.payday); assert.ok(!d.tips.some(x => x.action === 'repay' && x.id === bid));
   d = dash(16); assert.equal(d.payday, null); assert.ok(d.tips.some(x => x.action === 'repay' && x.id === bid), '發薪日分配收起後，待歸還回到今日建議');
@@ -330,7 +335,7 @@ test('今日建議：不催圈存；卡費提醒看發薪日「信用卡待繳�
   g.setNow('2026-12-05T20:00:00+08:00'); g.nextRequest();
   const msg = g.call('dailyCheck_');
   const text = typeof msg === 'string' ? msg : JSON.stringify(msg);
-  assert.match(text, /明天 6 號扣卡費 \$12,258/); assert.doesNotMatch(text, /圈存/);
+  assert.ok(text.includes('明天 6 號扣卡費 ' + money(BILL)), text); assert.doesNotMatch(text, /圈存/);
 });
 
 test('跨年：2027 年 1 月帳單的預估含 2026/11/23～12/22 的刷卡（2027 卡費表看不到，只有固定訂閱）', () => {

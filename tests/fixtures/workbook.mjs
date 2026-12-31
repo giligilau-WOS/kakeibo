@@ -129,7 +129,7 @@ export function buildWorkbook2026(g, opt = {}) {
 export const SUBS_2026 = [['影音A', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90]], ['影音B', Array(12).fill(630)], ['雲端C', Array(12).fill(300)],
   ['停用D', Array(12).fill(0)], ['工具E', [0, 600, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ['AI F', Array(12).fill(650)]];
 export const SUBS_2027 = [['影音B', Array(12).fill(630)], ['雲端C', Array(12).fill(300)], ['AI F', Array(12).fill(650)],
-  ['電視G', [0, 0, 0, 850, 0, 0, 0, 0, 0, 850, 0, 0]], ['購物 分期（3期）', [1496, 1496, 1496, 0, 0, 0, 0, 0, 0, 0, 0, 0]]];
+  ['電視G', [0, 0, 0, 850, 0, 0, 0, 0, 0, 850, 0, 0]], ['購物 分期（3期）', [1500, 1500, 1500, 0, 0, 0, 0, 0, 0, 0, 0, 0]]];
 export function buildCardSheets(g) {
   const a = g.book(2026).sheet('卡費');
   a.set(1, 1, '注意事項').set(4, 1, '前期帳單金額').set(5, 1, '聯邦預留繳款').set(6, 1, '月份');
@@ -145,6 +145,17 @@ export function buildCardSheets(g) {
   for (let m = 1; m <= 12; m++) b.set(r1 + 2, 1 + m, 10000 + m);   // 帳單總額：用來確認插入列後仍讀得到
   return { a, b };
 }
+
+// 2027 年假試算表用到的固定金額：全部是編的整千數。測試的斷言要從這裡算，不要另外寫死數字
+// （repo 是公開的；事故：這裡和測試曾經沿用真實試算表的數字）。
+export const FAKE_2027 = {
+  salary: 60000,                              // 月表 B1 薪資合計
+  twTotal: 22000,                             // 月表 D2 轉台銀的合計（含房貸）
+  loan: 18000,                                // 台銀表的房貸
+  travelPayout: 24000,                        // 國旅專款 8 月撥出（＝1～8 月攤提的合計）
+  travelAlloc: m => (m <= 8 ? 3000 : 1000),   // 國旅專款每月攤提（9～12 月是預存明年的）
+  efDeposit: 40000,                           // 2 月存入緊急備用金
+};
 
 // 2027 年假試算表（生活備用信封用）：版面照真實試算表（永豐表第 10～32 列支出、+25 列預存、
 // 第 5 列支出公式、第 66 列調用；收入第 8 列、總表第 7 列、各月表 G7「其他」預算），金額全部虛構。
@@ -162,15 +173,15 @@ export function buildWorkbook2027(g, R) {
     }
   });
   yf.set(66, 1, '【調用】信封臨時調用到日常戶');
-  // 國旅專款：第 61 列 8 月撥出 15,000；第 70 列每月攤提（1～8 月 1,875、9～12 月 1,250）
+  // 國旅專款：第 61 列 8 月撥出；第 70 列每月攤提（1～8 月存今年的、9～12 月預存明年的）
   yf.set(61, 1, '【專款】旅遊專款撥出（8月國旅，與0050分開）').set(70, 1, '【專款】國旅專款攤提');
-  for (let m = 1; m <= 12; m++) { yf.set(61, 1 + m, m === 8 ? 15000 : 0); yf.set(70, 1 + m, m <= 8 ? 1875 : 1250); }
+  for (let m = 1; m <= 12; m++) { yf.set(61, 1 + m, m === 8 ? FAKE_2027.travelPayout : 0); yf.set(70, 1 + m, FAKE_2027.travelAlloc(m)); }
   for (let i = 0; i < 12; i++) {
     const c = COLS[i], tc = TOPC[i];
     yf.set(66, 2 + i, 0).set(65, 2 + i, 50000).set(6, 2 + i, 80000);
     yf.put(5, 2 + i, { v: 0, f: '=SUM(' + c + '10:' + c + '33)+' + c + '59+' + c + '61+' + c + '66' });
     inc.put(8, 2 + i, { v: 0, f: "='2027年" + (i + 1) + "月'!B3+'永豐銀行準備金定期定額'!" + c + "66+'台銀帳戶_預扣及攤平'!" + c + '14' });
-    if (R.bool()) top.set(7, 3 + i, R.int(150, 250) * 100); else top.put(7, 3 + i, { v: 0, f: '=564+MAX(0,56505-' + "'選單'!H12)" });
+    if (R.bool()) top.set(7, 3 + i, R.int(150, 250) * 100); else top.put(7, 3 + i, { v: 0, f: '=500+MAX(0,50000-' + "'選單'!H12)" });
     const sh = book.sheet('2027年' + (i + 1) + '月');
     const budgets = [R.int(70, 95) * 100, R.int(90, 130) * 100, R.int(0, 8) * 100, R.int(20, 40) * 100, R.int(10, 40) * 100, R.int(50, 90) * 100];
     budgets.forEach((b, k) => sh.set(7, 2 + k, b).set(8, 2 + k, b));
@@ -181,13 +192,13 @@ export function buildWorkbook2027(g, R) {
   // 總表第 10 列（2 月存緊急備用金）、第 18 列（累計＝上月＋存入－永豐第 69 列動用；假實作不算公式，讀取時用 hook 模擬）
   const efRow = () => { let c = 0; return Array.from({ length: 12 }, (_, i) => (c += (Number(top.val(10, 3 + i)) || 0) - (Number(yf.val(69, 2 + i)) || 0))); };
   for (let i = 0; i < 12; i++) {
-    if (i === 1) top.put(10, 3 + i, { v: 46000, f: "=150000-'選單'!H9" }); else top.set(10, 3 + i, 0);
+    if (i === 1) top.put(10, 3 + i, { v: FAKE_2027.efDeposit, f: "=100000-'選單'!H9" }); else top.set(10, 3 + i, 0);
     top.put(18, 3 + i, { v: 0, f: i === 0 ? '=C10' : '=' + TOPC[i - 1] + '18+' + TOPC[i] + '10' });
   }
   efRow().forEach((v, i) => top.put(18, 3 + i, { v, f: top.cell(18, 3 + i).f }));
   book.readHooks.push(s => { if (s === top) efRow().forEach((v, i) => top.put(18, 3 + i, { v, f: top.cell(18, 3 + i).f })); });
   const tw = book.sheet('台銀帳戶_預扣及攤平');
-  for (let m = 1; m <= 12; m++) { tw.set(7, 1 + m, 25318); tw.set(11, 1 + m, 25318); tw.set(5, 1 + m, 3000); tw.set(14, 1 + m, 0); }
+  for (let m = 1; m <= 12; m++) { tw.set(7, 1 + m, FAKE_2027.loan); tw.set(11, 1 + m, FAKE_2027.loan); tw.set(5, 1 + m, 3000); tw.set(14, 1 + m, 0); }
   tw.set(6, 1, '【實際支出明細】').set(7, 1, '房貸').set(10, 1, '【每月標準預扣平攤表】').set(11, 1, '房貸');
   g.props.set('SCHEMA2_2027', '2026-11-01 00:00');
   // 郵局優存帳戶：版面照真實試算表（第 3 列月份、第 4～7 列結餘與存入），金額虛構

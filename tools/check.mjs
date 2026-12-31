@@ -6,6 +6,7 @@
 //   2a. car.html 的 <script> 語法、內建資料不能有實際金額、App 的 NEED_BACKEND 要涵蓋 car.html 需要的後端
 //   2c. index.html 不能寫死「$金額」（家裡的實際金額要放試算表，repo 是公開的）
 //   2d. *.gs、*.md 不能有疑似實際金額（千分位數字、$金額、setValue(四位數以上)、陣列裡的四位數以上），公開數字列白名單
+//   2h. tests/ 的假資料不能有「尾數很具體」的五～六位數或千分位金額（要用整百以上的數字）
 //   2b. CSS 變數不能引用自己
 //   3. 機密外洩掃描：部署網址、密碼 k、Token 不可出現在 repo 中
 //   5. appsscript.json：授權範圍要涵蓋用到的服務
@@ -15,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { reportAmounts } from './report-amounts.mjs';
+import { reportAmounts, testAmounts } from './report-amounts.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'kakeibo-check-'));
@@ -101,6 +102,15 @@ syntax('sw.js', readFileSync(join(root, 'sw.js'), 'utf8'));
   }
   if (bad.length) { failed++; console.log('✘ 疑似實際金額（公開 repo 不能放；公開數字請加進 check.mjs 的白名單）：\n  ' + bad.slice(0, 10).join('\n  ')); }
   else console.log('✔ ' + files.join('、') + ' 沒有疑似實際金額');
+}
+// 2h. 測試的假資料不能沿用真實金額：尾數很具體的五～六位數、千分位數字一律改成整百以上（規則與限制見 tools/report-amounts.mjs）。
+//     事故：測試沿用了真實試算表的房貸、台銀預扣、信用卡帳單與國旅專款金額；2d 只掃 *.gs、*.md，沒擋到。
+//     沒有白名單：被擋下就把數字換成整千，不要把數字寫進這裡放行。
+{
+  const files = readdirSync(join(root, 'tests'), { recursive: true }).map(f => 'tests/' + String(f).replace(/\\/g, '/')).filter(f => /\.mjs$/.test(f)).sort();
+  const bad = files.flatMap(f => testAmounts(readFileSync(join(root, f), 'utf8')).map(n => f + ':' + n));
+  if (bad.length) { failed++; console.log('✘ 測試檔疑似實際金額（假資料請改用整千的數字；這裡只列位置，不印數字）：\n  ' + bad.slice(0, 20).join('\n  ')); }
+  else console.log('✔ tests/ ' + files.length + ' 個測試檔沒有疑似實際金額');
 }
 // 2e. 後端取鎖一律用 scriptLock_（可重入）；直接呼叫 LockService.getScriptLock() 只允許 selfUpdate_ 那一處。
 //     原因：api() 已經把寫入包在鎖裡，裡面再直接取鎖，若 Apps Script 的鎖不可重入就會自己卡住到逾時。

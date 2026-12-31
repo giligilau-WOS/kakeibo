@@ -462,7 +462,7 @@ test('台銀總覽：緩衝底金＝多存沒分配的錢；信封＋緩衝＋�
 });
 
 // 事故：試算表在可支配現金不足時會自動刪減科目預算，借進來的錢先被公式補回那些科目，
-// 使用者選的「其他」只多了一部分（借 6000 只多 2822）。調用的金額必須全部加到選的科目。
+// 使用者選的「其他」只多出不到一半。調用的金額必須全部加到選的科目。
 test('信封調用：不論試算表有沒有自動刪減預算，選的科目剛好多出借入金額，其他科目不變', () => {
   const stats = { cut: 0, plain: 0 };
   for (let i = 0; i < RUNS; i++) {
@@ -777,7 +777,7 @@ test('固定訂閱：任意新增／修改／停用（可含明年），只動�
       if (alsoNext && action !== 'stop') assert.deepEqual(Array.from(subOf(g, 2027, name).values), Array(12).fill(amount), '明年整年要套用');   // vm 裡的陣列原型不同，先轉成外面的陣列
     }
     // 2027 的帳單總額列被往下推了，仍要讀得到
-    assert.equal(g.call('rowValue_', 2027, g.get('PROFILE')[2027].cardDue, 3), 10003);
+    assert.equal(g.call('rowValue_', 2027, g.get('PROFILE')[2027].cardDue, 3), 10000 + 3);
     for (let k = 0; k < ops; k++) { g.nextRequest(); g.call('undoSub_', {}); }
     g.nextRequest();
     assert.equal(cardSnap(g), orig, '全部復原後要回到原狀');

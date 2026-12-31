@@ -20,7 +20,7 @@
 | `sw.js` | Service Worker：只快取 App 本身的檔案（`index.html`、`car.html`、圖示、manifest），有網路先抓最新版、沒網路才用快取，讓離線也能從桌面打開；不碰後端請求。設定頁「清除暫存」會移除它和快取 |
 | `car.html` | **購車評估**（J Space）獨立頁面，GitHub Pages 上的 `/kakeibo/car.html`。和 App 共用 `kakeiboCfg` 連線，只呼叫後端 `carData`（只讀）、`carProfile`（只寫 Script Properties「CAR_PROFILE」，薪資、報價等事實）與 `carPresetSave`／`carPresetDelete`（只寫「CAR_PRESETS」，使用者存的多組比較情境，最多 10 組）、`carPresetActive`（只寫「CAR_PRESET_ACTIVE」，標記哪一組是執行中的計畫，細節頁「實際 vs 計畫」拿它比 2027 已過完月份的實支與備用金）。repo 公開，**檔案裡不能放實際金額**（`check.mjs` 會擋），收入等個人參數存在後端 |
 | `kid-demo.html` | **另一個專案**：小布丁的「學習面板」，與家計簿無關，改家計簿時不要動它 |
-| `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號、`.gs`／`.md` 疑似實際金額（`node tools/check.mjs`） |
+| `tools/check.mjs` | 低成本檢查：語法、機密掃描、版本號、`.gs`／`.md`／`tests/` 疑似實際金額（`node tools/check.mjs`）。測試假資料用整千的數字，被擋下就換數字，不要加白名單 |
 | `tests/` | 後端屬性測試 `node --test 'tests/**/*.test.mjs'`、前端流程測試 `node tests/e2e.mjs`（假試算表，不連正式資料） |
 | `.github/workflows/test.yml` | GitHub Actions：每次推送自動跑 `check.mjs` 與屬性測試；推到 `main` 再加跑兩組畫面流程測試。失敗會寄信通知，不會擋推送或部署 |
 | `tests/car-oracle.mjs` | 購車評估的獨立驗算：不看頁面的計算程式，另寫一份算法，用亂數假資料比對 |
