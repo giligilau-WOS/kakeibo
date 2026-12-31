@@ -17,12 +17,12 @@ const COUNT = Number(process.env.ORACLE_N || 360), SEED = Number(process.env.ORA
 const N = v => typeof v === 'number' ? v.toLocaleString('en-US') : v;
 const rep = v => Array(12).fill(v), at = (o, base = 0) => rep(base).map((v, i) => i + 1 in o ? o[i + 1] : v), sum = a => a.reduce((t, v) => t + v, 0);
 const F = {
-  pay: 71000, yearEnd: at({ 2: 101000 }), merit: at({ 2: 133000 }), travel: at({ 6: 9000 }), init: at({ 1: 300 }),
+  pay: 71000, yearEnd: at({ 2: 101000 }), merit: at({ 2: 133000 }), travel: at({ 6: 9000, 12: 2300 }), init: at({ 1: 300 }),
   budget: at({ 1: 34000, 2: 52000, 5: 35500, 9: 38000, 10: 32000 }, 33000),
   march: { 奉獻: 7000, 食物: 13000, 教育: 1000, 油料: 4000, 娛樂: 2000, 其他: 6000 },
   tw: 17000, tax: at({ 1: 17500, 4: 16500, 7: 21000 }, 16000), gemini: 700, subs: at({ 12: 3300 }, 2600), post: 3000, dca: 3000,
   ef: at({ 2: 60000 }), etf: at({ 2: 25000 }), travelAdj: at({ 9: 700, 10: 700, 11: 700, 12: 700 }, 1000),
-  envOpen: 40000, envIn: 21500, bills: at({ 1: 7500, 2: 9000, 4: 30000, 7: 28000, 10: 24000 }, 11000), whiteTax: [2200, 2600], yetiTax: [3300, 3100], carIns: 13200, postOpen: 12000
+  envOpen: 40000, envIn: 21500, bills: at({ 1: 7500, 2: 9000, 4: 30000, 7: 28000, 10: 24000 }, 11000), whiteTax: [2200, 2600], yetiTax: [3300, 3100], carIns: 13200, carMaint: [4300, 4700], leaveDec: 2300, postOpen: 12000
 };
 function fakeData() {
   const line = (a, arr) => [a, ...arr.map(N), N(sum(arr))], line2 = (a, b, arr) => [a, ...line(b, arr)];
@@ -38,7 +38,7 @@ function fakeData() {
     line2('明細頁對帳', '永豐稅保專款餘額（…）', flt), ['總驗算', '★ 本月驗算結果（…）', ...rep('✅ 通過'), '✅ 全年通過']];
   const income = [['項目', '1月'], line('總計', net.map((n, i) => n + F.budget[i] + fixed[i] + refill[i])), line('薪資', rep(F.pay)), line('年終獎金', F.yearEnd), line('考績獎金', F.merit), line('不休假獎金/國旅卡核銷', F.travel), line('其他(永豐回補：…)', refill), line('上年度結餘轉入', F.init)];
   const yongfeng = [['標題'], line('【A. 活存清算區】期初（…）', at({ 1: F.envOpen })), line('(+) 本月平滑中心與0050存入(…)', F.tax.map((t, i) => i ? t + F.dca : F.envIn)), ['【實際支出明細 (…)】', '1月'], line('某保險', F.bills), line('0050定期定額扣款（…）', rep(F.dca)), line('(=) 日常平衡金餘額（…）', pool),
-    line('大白牌照稅', at({ 4: F.yetiTax[0] })), line('大白汽車燃料費', at({ 7: F.yetiTax[1] })), line('小白牌照稅', at({ 4: F.whiteTax[0] })), line('小白汽車燃料費', at({ 7: F.whiteTax[1] })), line('車險(年繳)', at({ 4: F.carIns })),
+    line('大白牌照稅', at({ 4: F.yetiTax[0] })), line('大白汽車燃料費', at({ 7: F.yetiTax[1] })), line('小白牌照稅', at({ 4: F.whiteTax[0] })), line('小白汽車燃料費', at({ 7: F.whiteTax[1] })), line('車險(年繳)', at({ 4: F.carIns })), line('雙車定期保養維修(4月/10月)', at({ 4: F.carMaint[0], 10: F.carMaint[1] })),
     line('【專款】旅遊專款撥出（…）', at({ 8: 8000 })), line('【專款】國旅專款攤提（…）', F.travelAdj)];
   const cats = Object.keys(F.march), march = [['支出項目', ...cats, '總計'], line('預算', cats.map(k => F.march[k]))];
   const months = [7, 8, 9, 10, 11].map(m => ({ m, values: [[`2026-${m}-01`, '食物', '虛構伙食', '14,000', '現金', '現金'], [`2026-${m}-03`, '其他', '虛構雜項', '5,500', '現金', '現金']] }));
@@ -59,11 +59,11 @@ function makeConfig(k) {
   c.num = {
     rate: pick([0, 0.01, 1.5, 2.145, 2.88, 3.6, 7.25, int(100, 900) / 100]), startMonth: int(1, 6), lumpMonth: int(4, 8), lifeEnv: int(0, 8000), optIrr: int(0, 8000), edu: pick([0, 0, int(1, 20) * 500]), eduYear: int(2028, 2032),
     subsCut: pick([0, int(0, 2000)]), yetiRepair: pick([0, 18000, int(5, 60) * 1000]), loanFee: pick([0, 5600, int(10, 90) * 100]), prepayPct: pick([0, 0, 1, 2.5]), inflate: pick([0, 2, int(0, 10) / 2]),
-    merit: pick([2, 1.5]), bonusWH: pick([0, 5, 6]), s2Month: int(2, 6), gross2: int(7300, 9000) * 10, net2: int(70500, 86000), backpay: pick([0, int(1, 400) * 100]), etfRate: pick([0, 4, 7, 9.5]), etfBuffer: pick([0, 0, int(0, 40) * 1000]),
+    merit: pick([2, 1.5]), bonusWH: pick([0, 5, 6]), s2Month: int(2, 6), gross2: int(7300, 9000) * 10, net2: int(70500, 86000), backpay: pick([0, int(1, 400) * 100]), etfRate: pick([0, 4, 7, 9.5]), etfBuffer: pick([0, 0, int(0, 40) * 1000]), raise: pick([0.5, 1, 2, 3.5, int(0, 100) / 10]), leavePay: pick([0, 1500, int(3, 60) * 1000]),
     yetiSale: pick([0, 62000, int(0, 300) * 500, 900000 + int(0, 999)]), scrap: pick([0, 5000, int(0, 9000)]), tradeInRefund: pick([50000, 0, int(0, 50000)]), newRefund: pick([50000, int(0, 50000)]),
     pfCarDisc: int(0, 60) * 1000, pfIns1: int(12000, 32000), pfIns2: int(9000, 26000), pfWhite: int(60, 150) * 10, pfMaint: pick([0, int(10, 140) * 100]), pfYetiEnv: int(0, 90) * 100, pfYetiRefund: int(0, 40) * 100
   };
-  c.chk = { meritRetro: yes(0.5), dca: yes(0.7), lockEF: yes(0.7), fillEF: yes(0.6), efMerge: yes(0.35), postToEtf: yes(0.6), etfYearly: yes(0.6), vanTradeIn: yes(0.5), proj9: yes(0.5), fskFree: yes(0.5), keyless: yes(0.5), wifeWhite: yes(0.6), wifeSlide: yes(0.5), wifeStep: yes(0.5) };
+  c.chk = { meritRetro: yes(0.5), dca: yes(0.7), lockEF: yes(0.7), fillEF: yes(0.6), efMerge: yes(0.35), postToEtf: yes(0.6), etfYearly: yes(0.6), vanTradeIn: yes(0.5), proj9: yes(0.5), fskFree: yes(0.5), keyless: yes(0.5), wifeWhite: yes(0.6), wifeSlide: yes(0.5), wifeStep: yes(0.5), raiseOn: yes(0.4), leaveOn: yes(0.4) };
   c.incMode = MODES[Math.floor(k / 18) % 3];
   c.efTarget = pick([100000, 150000, 150000, 300000]); c.efLock = pick([0, 40000, 70000]);
   c.lumps = yes(0.25) ? [{ y: int(2028, 2033), m: int(1, 12), amt: int(1, 60) * 1000, src: 'bal' }, { y: int(2028, 2033), m: int(1, 12), amt: int(1, 60) * 1000, src: 'ext' }] : [];
@@ -76,7 +76,7 @@ function makeConfig(k) {
 }
 
 // ---- 在頁面裡執行：填欄位 → read() → simulate／health ----
-const KEYS = ['y', 'm', 'inc', 'pay', 'bonus', 'backpay', 'retro', 'travel', 'init', 'living', 'daily', 'titheX', 'lifeEnv', 'optIrr', 'extra', 'lifePaid', 'fixed', 'tw', 'tax', 'subs', 'post', 'dca', 'white', 'car', 'loan', 'taxIns', 'fee', 'penalty', 'net',
+const KEYS = ['y', 'm', 'inc', 'pay', 'bonus', 'backpay', 'retro', 'leave', 'travel', 'init', 'living', 'daily', 'titheX', 'lifeEnv', 'optIrr', 'extra', 'lifePaid', 'fixed', 'tw', 'tax', 'subs', 'post', 'dca', 'white', 'car', 'loan', 'taxIns', 'fee', 'penalty', 'net',
   'bal', 'ef', 'postBal', 'etf', 'e0050', 'loanBal', 'lock', 'extraEF', 'toEtf', 'etfBuy', 'lumpEtf', 'extEtf', 'etfSell', 'postDraw', 'postEtf', 'draw', 'downPaid', 'lumpCash', 'lumpEF', 'float', 'total', 'efWide'];
 function runInPage([list, KEYS]) {
   return list.map(c => {
@@ -104,8 +104,8 @@ function verify(c, o, base, tally) {
   const menu = car.price - n.pfCarDisc + X.plateFee + n.pfIns1 + accessories - n.pfYetiEnv - n.pfYetiRefund;
   const P0 = old ? 0 : c.over.loanOverride != null ? c.over.loanOverride : menu;
   eq('實貸總額', o.principal, P0);
-  // 2. 稅險：第 2 年起保費＋定保＋（新車牌照燃料稅−大白稅−大白車險）
-  const oldIns = D.carInsAll - (n.pfWhite * 12 - D.whiteTax), newTaxIns = Math.round((n.pfIns2 + X.carTax - D.yetiTax - oldIns) / 12) + Math.round(n.pfMaint / 12), taxIns = old ? 0 : newTaxIns;   // 每月取整到元，保養另外取整
+  // 2. 稅險：第 2 年起保費＋定保＋（新車牌照燃料稅−大白稅−大白車險）；有填新車定保時，試算表雙車保養裡大白那一半不用再存
+  const oldIns = D.carInsAll - (n.pfWhite * 12 - D.whiteTax), newTaxIns = Math.round((n.pfIns2 + X.carTax - D.yetiTax - oldIns) / 12) + (n.pfMaint > 0 ? Math.round(n.pfMaint / 12) - Math.round(D.carMaintAll / 24) : 0), taxIns = old ? 0 : newTaxIns;   // 每月取整到元，保養另外取整
   const white = !old && q.wifeWhite ? n.pfWhite : 0;
   // 畫面說明文字用的加項、稅險、小白省下的錢（和車型無關，要和試算用的同一個數字）
   eq('畫面加項', o.shown.addon, menu - car.price); eq('畫面稅險', o.shown.taxIns, newTaxIns); eq('畫面小白省下', o.shown.whiteCut, q.wifeWhite ? n.pfWhite : 0);
@@ -120,18 +120,24 @@ function verify(c, o, base, tally) {
   const backpay = c.incMode === 'sheet' ? 0 : n.backpay, retro = s2 ? raise * s2At + (q.meritRetro ? meritS - merit27 : 0) : 0;
   const tithe27 = hundred(backpay * 0.1) + hundred((merit27 - D.merit27) * 0.1), titheS = hundred((yearEndS + meritS - D.yearEnd27 - D.merit27) * 0.1), titheM = hundred(raise * 0.1);
 
+  // 薪資成長（有勾才算）：2028 起每年一次；月薪、考績乘當年倍數，年終（1 月入帳）乘前一年倍數。加薪的奉獻扣掉「2027 預算的奉獻跟著通膨多出來的」，不重複算
+  const up = q.raiseOn ? 1 + n.raise / 100 : 1, extraPay = q.leaveOn ? n.leavePay : 0, base2 = s2 ? n.net2 : D.pay, tith = (more, inside, f) => more > 0 ? Math.max(0, hundred(more * 0.1) - inside * (f - 1)) : 0;
+
   let bal = 0, ef = 0, post = D.postOpen, etf = 0, e50 = 0, debt = P0, pay = annuity(P0, r, TERM), interest = 0, moneyIn = 0, spent = 0, cost = 0, use = null;
   eq('車貸月付', o.payment, pay);
   for (let i = 0; i < MONTHS; i++) {
     const x = R[i], y = Math.floor(i / 12), m = i % 12, first = y === 0, at = `${x.y}-${x.m} `, E = (w, got, want) => { const b = bad.length; eq(w, got, want); if (bad.length > b) bad[b] = at + bad[b]; }, Y = (w, ok, info) => { const b = bad.length; yes(w, ok, info); if (bad.length > b) bad[b] = at + bad[b]; };
     // 收入
-    const salary = D.pay + (s2 && i >= s2At ? raise : 0), bonus = m === 0 ? (first ? D.yearEnd27 : yearEndS) : m === 1 ? (first ? merit27 : meritS) : 0;
-    const back = i === 0 ? backpay : 0, ret = i === s2At ? retro : 0, trav = first && m === D.travelM ? D.travel : 0, init = i === 0 ? D.init : 0, inc = salary + bonus + back + ret + trav + init;
-    E('薪資', x.pay, salary); E('獎金與補發', x.bonus + x.backpay + x.retro + x.travel + x.init, inc - salary); E('收入合計', x.inc, inc);
+    const ye = first ? D.yearEnd27 : Math.round(yearEndS * up ** (y - 1)), mer = first ? merit27 : Math.round(meritS * up ** y), over27 = first ? 0 : Math.round(base2 * up ** y) - base2;
+    const salary = D.pay + (s2 && i >= s2At ? raise : 0) + over27, bonus = m === 0 ? ye : m === 1 ? mer : 0;
+    const lv = m === 11 ? Math.max(0, extraPay - (first ? D.leaveDec27 : 0)) : 0;   // 不休假加班費：12 月入帳、不跟著調薪；2027 年扣掉試算表 12 月已有的
+    const back = i === 0 ? backpay : 0, ret = i === s2At ? retro : 0, trav = first && m === D.travelM ? D.travel : 0, init = i === 0 ? D.init : 0, inc = salary + bonus + back + ret + trav + init + lv;
+    E('薪資', x.pay, salary); E('不休假加班費', x.leave, lv); E('獎金與補發', x.leave + x.bonus + x.backpay + x.retro + x.travel + x.init, inc - salary); E('收入合計', x.inc, inc);
     // 日常（2028 起依通膨；學費與大白維修另計）
-    const up = Math.pow(1 + n.inflate / 100, y);
-    const tithe = (i === 0 ? tithe27 : 0) + (i === s2At ? hundred(ret * 0.1) : 0) + (s2 && i >= s2At ? titheM : 0) + (!first && m === 0 ? titheS : 0);
-    const daily = (c.over.regular + D.budget27[m] - D.budget27[2]) * up + tithe, extra = (x.y >= n.eduYear ? n.edu : 0) + (old ? n.yetiRepair / 12 : 0), living = daily + (n.lifeEnv + n.optIrr) * up + extra;
+    const cpi = Math.pow(1 + n.inflate / 100, y);
+    const tithe = (i === 0 ? tithe27 : 0) + (i === s2At ? hundred(ret * 0.1) : 0) + (s2 && i >= s2At ? titheM : 0) + (!first && m === 0 ? titheS : 0) + hundred(lv * 0.1)
+      + (first ? 0 : tith(over27, F.march.奉獻, cpi) + (m === 0 ? tith(ye + mer - yearEndS - meritS, hundred((D.yearEnd27 + D.merit27) * 0.1), cpi) : 0));
+    const daily = (c.over.regular + D.budget27[m] - D.budget27[2]) * cpi + tithe, extra = (x.y >= n.eduYear ? n.edu : 0) + (old ? n.yetiRepair / 12 : 0), living = daily + (n.lifeEnv + n.optIrr) * cpi + extra;
     E('日常支出', x.daily, daily); E('日常合計', x.living, living);
     // 剛性預留
     const have = !old && i >= start, tax = D.tax[m] - (first ? 0 : D.travelAdj[m]), subs = Math.max(0, (first ? base.subsSheet[m] : base.subsSheet[m] + (m < 11 ? D.gemini : 0) - (m < 3 ? D.pchome : 0)) - n.subsCut), dca = q.dca ? D.dca : 0, w = have ? white : 0;
@@ -218,7 +224,7 @@ try {
   await pg.waitForFunction(() => document.getElementById('gate').hidden && state.lastR, null, { timeout: 15000 });
   const base = await pg.evaluate(() => ({ D: JSON.parse(JSON.stringify(D)), CARS, X: CARX })); base.subsSheet = F.subs; base.oldResidual = 10000;   // 續開大白的殘值是頁面寫死的假設
   // 讀進頁面的試算表欄位要等於假資料（這樣後面用 D 才不是相信頁面）
-  const want = { pay: F.pay, travel: 9000, travelM: 5, init: 300, budget27: F.budget, tw: F.tw, tax: F.tax, pchome: 900, gemini: F.gemini, post: F.post, dca: F.dca, efLock27: 60000, postOpen: F.postOpen, yetiTax: sum(F.yetiTax), whiteTax: sum(F.whiteTax), carInsAll: F.carIns, travelAdj: F.travelAdj, bonusM: 1, yearEnd27: 101000, merit27: 133000, yuanta27: F.etf };
+  const want = { pay: F.pay, travel: 9000 + F.leaveDec, travelM: 5, leaveDec27: F.leaveDec, carMaintAll: sum(F.carMaint), nowAdj: { season: 800, tithe: 7000 }, init: 300, budget27: F.budget, tw: F.tw, tax: F.tax, pchome: 900, gemini: F.gemini, post: F.post, dca: F.dca, efLock27: 60000, postOpen: F.postOpen, yetiTax: sum(F.yetiTax), whiteTax: sum(F.whiteTax), carInsAll: F.carIns, travelAdj: F.travelAdj, bonusM: 1, yearEnd27: 101000, merit27: 133000, yuanta27: F.etf };
   const wrong = Object.keys(want).filter(k => JSON.stringify(base.D[k]) !== JSON.stringify(want[k]));
   if (wrong.length) throw new Error('讀進頁面的資料和假資料不同：' + wrong.map(k => `${k}=${JSON.stringify(base.D[k])}`).join('；'));
   const list = Array.from({ length: COUNT }, (_, k) => makeConfig(k)), tally = {}, fails = [], seen = {}, hit = k => { seen[k] = (seen[k] || 0) + 1; };
@@ -229,7 +235,7 @@ try {
       const col = k => o.rows.some(a => a[KEYS.indexOf(k)] > 0);
       hit('車型 ' + c.car); hit('收入情境 ' + c.incMode); if (c.car !== 'YETI') { hit('去向 ' + c.dest); hit('大白 ' + (c.yetiMode === 'sell' ? '賣出' : '報廢')); hit(c.car === 'CQ335' || c.car === 'CQ375' ? '客貨車' : '小客車'); }
       if (o.use) for (const k of ['toEF', 'toLoan', 'toEtf', 'toCash']) if (o.use[k] > 0) hit('實際流向 ' + k);
-      if (c.over.regular === 0) hit('生活費 0'); if (c.num.rate <= 0.01) hit('利率極低'); if (c.car !== 'YETI' && c.over.downCash) hit('有頭期'); if (c.car !== 'YETI' && c.over.loanOverride) hit('指定貸款額');
+      if (c.over.regular === 0) hit('生活費 0'); if (c.chk.raiseOn && c.num.raise > 0) hit('薪資成長'); if (c.chk.leaveOn && c.num.leavePay > 0) hit('不休假加班費'); if (c.car !== 'YETI' && c.num.pfMaint > 0) hit('大白保養不用再存'); if (c.num.rate <= 0.01) hit('利率極低'); if (c.car !== 'YETI' && c.over.downCash) hit('有頭期'); if (c.car !== 'YETI' && c.over.loanOverride) hit('指定貸款額');
       if (o.use && o.use.toLoan > 0 && o.paymentNow === 0) hit('一次還清'); if (c.chk.efMerge) hit('做法 B'); if (col('postEtf')) hit('郵局轉 009816'); if (col('draw')) hit('動用備用金'); if (col('etfSell')) hit('賣 009816'); if (col('etfBuy')) hit('年度買 009816'); if (col('penalty')) hit('違約金');
       if (o.rows.some(a => a[KEYS.indexOf('bal')] < -1)) hit('錢不夠（平衡金為負）');
     });
@@ -242,7 +248,7 @@ try {
     (tally['菜單顯示的實貸'] = tally['菜單顯示的實貸'] || new Set()).add(c.k); if (got !== w) bad.push(`菜單顯示的實貸：頁面 ${got}，獨立算 ${w}`); if (bad.length) menuBad.push([c, bad]);
   }
   fails.push(...menuBad);
-  const NEED = [...CAR_IDS.map(x => '車型 ' + x), ...DESTS.map(x => '去向 ' + x), ...MODES.map(x => '收入情境 ' + x), '大白 賣出', '大白 報廢', '客貨車', '小客車', '實際流向 toEF', '實際流向 toLoan', '實際流向 toEtf', '實際流向 toCash', '生活費 0', '利率極低', '有頭期', '指定貸款額', '一次還清', '做法 B', '郵局轉 009816', '動用備用金', '賣 009816', '年度買 009816', '違約金', '錢不夠（平衡金為負）'];
+  const NEED = [...CAR_IDS.map(x => '車型 ' + x), ...DESTS.map(x => '去向 ' + x), ...MODES.map(x => '收入情境 ' + x), '大白 賣出', '大白 報廢', '客貨車', '小客車', '實際流向 toEF', '實際流向 toLoan', '實際流向 toEtf', '實際流向 toCash', '生活費 0', '薪資成長', '不休假加班費', '大白保養不用再存', '利率極低', '有頭期', '指定貸款額', '一次還清', '做法 B', '郵局轉 009816', '動用備用金', '賣 009816', '年度買 009816', '違約金', '錢不夠（平衡金為負）'];
   console.log('分支取樣次數：' + NEED.map(k => `${k} ${seen[k] || 0}`).join('、'));
   const few = NEED.filter(k => !(seen[k] >= 10)); if (few.length) { code = 1; console.log('✘ 取樣不足 10 組：' + few.join('、')); }
   if (errs.length) { code = 1; console.log('✘ 頁面錯誤：' + errs.slice(0, 3).join('；')); }

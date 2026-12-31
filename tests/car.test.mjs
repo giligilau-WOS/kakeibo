@@ -81,6 +81,15 @@ test('情境：可以存通膨 inflate；一次投入可以填到 2034 年（模
   assert.throws(() => g.call('saveCarPreset_', { name: 'x', s: Object.assign({}, S0, { etfLumps: [{ y: 2035, m: 2, amt: 1, src: 'bal' }] }) }), /一次投入/);
 });
 
+test('情境：可以存收入加項（薪資成長 raise、不休假加班費 leavePay）；不是數字就拒絕；沒存過的舊情境不會多出欄位', () => {
+  const { g } = fresh(7660, '2026-12-31T09:00:00+08:00');
+  const a = g.call('saveCarPreset_', { name: '加項', s: Object.assign({}, S0, { raise: 1.5, leavePay: 12000 }) }).presets[0].s;
+  assert.equal(a.raise, 1.5); assert.equal(a.leavePay, 12000);
+  const old = g.call('saveCarPreset_', { name: '舊的', s: S0 }).presets.find(x => x.name === '舊的').s;
+  assert.ok(!('raise' in old) && !('leavePay' in old));
+  assert.throws(() => g.call('saveCarPreset_', { name: 'x', s: Object.assign({}, S0, { raise: '很多' }) }), /raise/);
+});
+
 test('實際 vs 試算：carData 帶回 2027 年已過完月份的預算、實際花費、各科目、永豐備用金；2026 年是空的；只讀', () => {
   const { g: g0 } = fresh(7700, '2026-12-21T09:00:00+08:00');
   assert.equal(g0.call('getCarData_').actual27.length, 0, '2026 年還沒有 2027 的實際資料');

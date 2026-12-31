@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.29-2300';
+const BACKEND_VERSION = '2026.12.31-1300';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2704,7 +2704,7 @@ function getCarData_() {
 }
 // 購車情境：使用者存的多組比較條件（只存情境，薪資、報價等事實在 CAR_PROFILE）。存在 Script Properties「CAR_PRESETS」
 const CAR_PRESET_NUM = ['startMonth', 'lumpMonth', 'regular', 'lifeEnv', 'optIrr', 'edu', 'eduYear', 'subsCut', 'yetiRepair', 'rate', 'loanFee', 'prepayPct',
-  'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund', 'inflate'];
+  'merit', 'bonusWH', 's2Month', 'etfRate', 'etfBuffer', 'scrap', 'tradeInRefund', 'newRefund', 'inflate', 'raise', 'leavePay'];
 const CAR_PRESET_BOOL = ['meritRetro', 'dca', 'lockEF', 'fillEF', 'efMerge', 'postToEtf', 'etfYearly', 'vanTradeIn', 'proj9', 'fskFree', 'keyless', 'wifeWhite', 'wifeSlide', 'wifeStep'];
 const CAR_PRESET_ENUM = { incMode: ['s1', 's2', 'sheet'], car: ['CQ335', 'CQ333', 'CQ375', 'CQ373', 'CQ3C3', 'YETI'], dest: ['cash', 'paydown', 'etf'], yetiMode: ['sell', 'trade'] };
 const CAR_PRESET_MAX = 10, CAR_PRESET_BYTES = 8000;
