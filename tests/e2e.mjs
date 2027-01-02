@@ -1532,6 +1532,52 @@ try {
     }
   });
 
+  await step('跨年信封補平（2027/1）：去年透支的信封從 0 開始、說明寫出是哪幾個；點開看得到去年透支多少；緩衝不夠就照樣顯示透支', async () => {
+    g.setNow('2027-01-10T10:00:00+08:00');
+    const wb = buildWorkbook2027(g, rng(11)), tw26 = g.book(2026).getSheetByName('台銀帳戶(預扣及攤平)');
+    wb.book.sheet('選單').set(2, 1, '午餐').set(2, 2, '食物');   // 假的 2027 試算表補上記帳頁要讀的選單
+    // 挑一個 2026、2027 都有的信封，讓它去年多花到剛好透支 900（虛構金額）
+    g.nextRequest();
+    const yf = () => { g.call('bumpVer_'); g.nextRequest(); return g.call('getEnvelopes_', 2027, 1).accounts.find(a => a.acct === '永豐'); };
+    const it27 = yf().items.find(x => x.carry > 0 && !x.life && x.name !== '國旅專款');
+    const it26 = g.call('getEnvelopes_', 2026, 12).accounts[0].items.find(x => g.call('envKeyName_', x.name) === g.call('envKeyName_', it27.name));
+    const row26 = +it26.key.split(':')[1], old26 = tw26.val(row26, 2), name = it27.name;
+    tw26.set(row26, 2, (Number(old26) || 0) + it27.carry + 900);
+    wb.yf.set(3, 2, yf().carryTotal + 5000);   // 沒分配的錢 5,000，夠補
+    g.call('bumpVer_'); g.nextRequest();
+    const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await ctxF.addInitScript(u => { try { localStorage.setItem('kakeiboCfg', JSON.stringify({ url: u, k: 'test-token' })); } catch (e) {} }, GAS_URL);
+    const pF = await ctxF.newPage();
+    try {
+      await pF.clock.setFixedTime(new Date('2027-01-10T10:00:00+08:00'));
+      pF.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
+      pF.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+      await pF.route('**/*', handler);
+      await pF.goto(BASE + '/index.html'); await pF.locator('#v-entry .submit').waitFor();
+      await pF.evaluate(() => openEnv());
+      const row = pF.locator('#v-env .envrow[data-k="' + it27.key + '"]'); await row.waitFor();
+      const note = pF.locator('#v-env .card', { hasText: '年底各信封結轉' });
+      assert.ok((await note.innerText()).includes('去年透支 $900 已由緩衝底金補平：' + name + ' $900。'), '說明寫出補了誰、補多少');
+      assert.match(await note.innerText(), /2026 年底各信封結轉/);
+      assert.doesNotMatch(await row.innerText(), /透支/, '補平後不再標示透支');
+      await row.click();
+      assert.match(await pF.locator('#v-env .envitem.open .envdet', { hasText: '去年透支' }).innerText(), /去年透支 \$900，已由緩衝底金補平/);
+      assert.equal(await pF.evaluate(() => { const t = document.getElementById('toast'); return t.style.display === 'none' ? '' : t.textContent; }), '', '畫面上沒有錯誤提示');
+      await note.scrollIntoViewIfNeeded();
+      await pF.screenshot({ path: join(OUT, '43-跨年補平.png') });
+      // 沒分配的錢只有 899：差 1 元就不補，照樣列為透支（金額帶負號）
+      wb.yf.set(3, 2, yf().carryTotal + 899); g.call('bumpVer_'); g.nextRequest();
+      await pF.evaluate(() => { S.env = null; openEnv(); });
+      await row.waitFor();
+      assert.doesNotMatch(await note.innerText(), /補平/);
+      assert.match(await pF.locator('#v-env .envitem.open .envdet', { hasText: '去年結轉' }).innerText(), /去年結轉 −\$900/);
+    } finally {
+      tw26.set(row26, 2, old26);
+      await ctxF.close();
+      g.setNow('2026-11-18T10:00:00+08:00');
+    }
+  });
+
   await step('國旅周轉金（2027/10）：國旅只在信用卡出現；記國旅選旅宿 → 項目加【旅宿】；收入選國旅補助 → 不能選科目、存回國旅專款；信封頁國旅卡片顯示額度與補助；旅宿提醒每週只在第一天顯示', async () => {
     g.setNow('2027-10-20T10:00:00+08:00');
     const wb = buildWorkbook2027(g, rng(9));

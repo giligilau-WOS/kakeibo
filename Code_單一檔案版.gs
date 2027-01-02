@@ -28,7 +28,7 @@ const CONFIG = {
 
 // 後端版本：每次修改這個檔案都要更新（tools/check.mjs 會檢查）。
 // 前端 index.html 的 NEED_BACKEND 若比這個新，App 會提醒「後端還沒部署新版本」。
-const BACKEND_VERSION = '2026.12.31-1300';
+const BACKEND_VERSION = '2027.01.02-1800';
 
 // 各年度檔案的差異（儲存格位置）
 const PROFILE = {
@@ -2260,10 +2260,19 @@ function envRaw_(y) {
     return out;
   });
 }
+// 跨年：去年底透支的信封，今年從 0 開始，差額由「沒有分配到任何信封的錢」（實際轉入 − 各信封結轉）吸收。
+// 錢都在同一個帳戶，只是重新分配，帳戶總結餘、發薪日轉帳、預算都不變，也不寫試算表。
+// 沒分配的錢不夠補全部透支時就一個都不補，照樣顯示透支。只看年初的數字（和月份無關），每個月看到的結果才會一致。
+// 回傳每個信封補多少（opens 同順序）。
+function carryFill_(opens, actual) {
+  const lack = opens.reduce(function (s, c) { return s + Math.max(0, -c); }, 0), spare = actual - opens.reduce(function (s, c) { return s + c; }, 0);
+  const ok = lack > 0 && spare >= lack;
+  return opens.map(function (c) { return ok ? Math.max(0, -c) : 0; });
+}
 function getEnvelopes_(y, m) {
   y = +y; m = +m;
   const raw = envRaw_(y), sumTo = function (arr, k) { let s = 0; for (let i = 0; i < k; i++) s += arr[i] || 0; return s; };
-  // 2027 的永豐信封，期初＝2026 年底各信封預估餘額（依名稱結轉）
+  // 2027 的永豐信封，期初＝2026 年底各信封預估餘額（依名稱結轉；透支的見 carryFill_）
   const carry = {};
   if (raw.some(function (a) { return a.carryIn; }) && ENV[y - 1] && ss_(y - 1)) {
     getEnvelopes_(y - 1, 12).accounts.forEach(function (a) { a.items.forEach(function (it) { carry[envKeyName_(it.name)] = (carry[envKeyName_(it.name)] || 0) + it.yearEnd; }); });
@@ -2274,8 +2283,10 @@ function getEnvelopes_(y, m) {
   const crossRepaid = {};
   readLog_(y).forEach(function (l) { if (l.type === '調用歸還' && borrowId_(l.data).indexOf((y - 1) + ':') === 0) crossRepaid[l.acct] = (crossRepaid[l.acct] || 0) + l.amount; });
   const accounts = raw.map(function (a) {
-    const items = a.items.map(function (it) {
-      const c = a.carryIn ? Math.round(carry[envKeyName_(it.name)] || 0) : 0;
+    const opens = a.items.map(function (it) { return a.carryIn ? Math.round(carry[envKeyName_(it.name)] || 0) : 0; });
+    const fills = carryFill_(opens, a.carryActual);
+    const items = a.items.map(function (it, idx) {
+      const c = opens[idx] + fills[idx];
       const out = it.pay.map(function (p, i) { return p + it.attr.reduce(function (s, x) { return s + x.pay[i]; }, 0); });
       const mine = borrows.filter(function (b) { return b.key === it.key && b.y === y; });
       const borrowed = mine.filter(function (b) { return !b.forgiven; }).reduce(function (s, b) { return s + b.amount; }, 0);
@@ -2287,7 +2298,7 @@ function getEnvelopes_(y, m) {
       if (pend > 0) next = { m: m, amount: pend };
       for (let k = m; k < 12; k++) { run += it.alloc[k] - out[k]; if (run < low) low = run; if (!next && it.pay[k] > 0) next = { m: k + 1, amount: it.pay[k] }; }
       const attrNote = it.attr.map(function (x) { const t = sumTo(x.pay, m); return t ? x.name + ' $' + fmt_(t) : ''; }).filter(Boolean);
-      return { key: it.key, acct: it.acct, name: it.name, life: it.life, carry: c, allocYear: sumTo(it.alloc, 12), allocYTD: sumTo(it.alloc, m),
+      return { key: it.key, acct: it.acct, name: it.name, life: it.life, carry: c, carryFill: fills[idx], allocYear: sumTo(it.alloc, 12), allocYTD: sumTo(it.alloc, m),
                paidYTD: sumTo(out, m), attrNote: attrNote, pending: pend, borrowed: borrowed, forgiven: forgivenAmt, balance: balance, yearEnd: yearEnd,
                nextAlloc: m < 12 ? it.alloc[m] : 0, nextPay: m < 12 ? out[m] : 0, safe: Math.max(0, Math.min(low, balance)), next: next };
     });
@@ -2315,7 +2326,7 @@ function getEnvelopes_(y, m) {
              lowActual: Math.min.apply(null, a.bal.slice(m - 1)),   // 這個月到年底，帳戶結餘最低會到多少
              bufferAfterOffset: buffer + negSum, bufferAfterOffsetYE: bufferYE + negYE,
              opening: a.opening, openingLabel: a.openingLabel,
-             carryTotal: items.reduce(function (s, x) { return s + x.carry; }, 0), carryActual: a.carryIn ? a.carryActual : null };
+             carryTotal: opens.reduce(function (s, x) { return s + x; }, 0), carryFill: fills.reduce(function (s, x) { return s + x; }, 0), carryActual: a.carryIn ? a.carryActual : null };
   });
   const life = LIFE[y] ? {
     ready: lifeReady_(y), monthly: LIFE[y].monthly, where: LIFE[y].where,

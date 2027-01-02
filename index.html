@@ -317,9 +317,9 @@ body.typing #v-entry .dock{display:none}   /* 打文字時（手機鍵盤彈出�
 <div id="modal"><div class="box" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 
 <script>
-const APP_VERSION = '2026.12.31-1300';
+const APP_VERSION = '2027.01.02-1800';
 // 這個前端需要的最低後端版本（Code_單一檔案版.gs 的 BACKEND_VERSION）。前端用到後端新功能時要跟著調高。
-const NEED_BACKEND = '2026.12.31-1300';
+const NEED_BACKEND = '2027.01.02-1800';
 const CFG = (function () { try { return JSON.parse(localStorage.getItem('kakeiboCfg') || 'null'); } catch (e) { return null; } })();
 const TOKEN = CFG ? CFG.k : '';
 const S = { view: 'entry', form: null, dash: null, chartYM: null, catYM: null, cat: null, recYM: null, recFilter: '全部', recPay: '全部', recSearch: '', recLogs: {}, assetYM: null,
@@ -2703,6 +2703,11 @@ function openEnv(ym) {
   const el = $('v-env'); if (!S.env) el.innerHTML = '<div class="loading">計算各項目水位…</div>'; else el.classList.add('dim');
   call('envelopes', S.envYM).then(function (d) { el.classList.remove('dim'); S.env = d; renderEnv(); }).catch(function (e) { el.classList.remove('dim'); err(e); });
 }
+// 跨年補平：去年透支的信封從 0 開始，差額由緩衝底金吸收（後端 carryFill_）；寫出是哪幾個，才知道去年哪些多花了
+function carryFillNote(a) {
+  if (!a.carryFill) return '';
+  return '<br>去年透支 $' + fmt(a.carryFill) + ' 已由緩衝底金補平：' + a.items.filter(function (it) { return it.carryFill; }).map(function (it) { return esc(it.name) + ' $' + fmt(it.carryFill); }).join('、') + '。';
+}
 // 透支說明：錢由誰墊付（緩衝底金夠就由它，不夠就是其他信封的餘額）；帳戶結餘真的會變成負數才提醒補錢
 function overdraftNote(a) {
   const low = a.lowActual != null ? a.lowActual : Math.min(a.actual, a.actualYearEnd), same = a.overdraftSum === a.overdraftSumYE;
@@ -2744,7 +2749,7 @@ function renderEnv() {
     let note = '';
     if (a.overdraft.length) note += '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;background:var(--overSoft);color:var(--redInk)">' + overdraftNote(a) + '</div>';
     if (a.ahead.length) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">暫時超前支付、年底會回正：' + a.ahead.map(esc).join('、') + '。</div>';
-    if (a.carryActual != null && a.carryTotal) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">2026 年底各信封結轉 $' + fmt(a.carryTotal) + '，實際轉入 $' + fmt(a.carryActual) + '。</div>';
+    if (a.carryActual != null && (a.carryTotal || a.carryFill)) note += '<div class="sub" style="font-size:12px;line-height:1.6;margin-top:6px">' + (d.y - 1) + ' 年底各信封結轉 ' + money(a.carryTotal) + '，實際轉入 $' + fmt(a.carryActual) + '。' + carryFillNote(a) + '</div>';
     h += '<div class="card"><div class="row"><b style="font-size:16px">' + esc(a.acct) + '</b><span class="sub" style="font-size:12px">本月應繳視為已繳</span></div><div style="margin-top:8px">' + tb + '</div>' + note + '</div>';
     // 精簡清單：有狀況（透支、借出）→ 近期要繳（依下次繳費月份）→ 今年不用再繳；生活備用放最前面且預設展開
     const rank = function (it) {
@@ -2766,7 +2771,7 @@ function renderEnv() {
       let r = '<div class="envitem' + (open ? ' open' : '') + '"><button class="envrow" data-ev="envtoggle" data-k="' + esc(it.key) + '" aria-expanded="' + open + '">' +
         '<div class="row"><span class="n"><b>' + esc(it.name) + '</b>' + tag + '</span><span class="' + cls + '" style="font-size:17px;font-weight:700">' + money(it.balance) + '</span></div>' +
         '<div class="row sub" style="font-size:12px"><span>' + line2 + '</span><span aria-hidden="true">' + (open ? '▴' : '▾') + '</span></div></button>';
-      if (open) r += '<div class="envdet"><div class="sub" style="font-size:12px;line-height:1.6">' + (it.carry ? '去年結轉 $' + fmt(it.carry) + '｜' : '') + '已預存 $' + fmt(it.allocYTD) + '（全年 $' + fmt(it.allocYear) + '）｜已支出 $' + fmt(it.paidYTD) +
+      if (open) r += '<div class="envdet"><div class="sub" style="font-size:12px;line-height:1.6">' + (it.carryFill ? '去年透支 $' + fmt(it.carryFill) + '，已由緩衝底金補平<br>' : it.carry ? '去年結轉 ' + money(it.carry) + '｜' : '') + '已預存 $' + fmt(it.allocYTD) + '（全年 $' + fmt(it.allocYear) + '）｜已支出 $' + fmt(it.paidYTD) +
         (it.attrNote.length ? '<br>（含 ' + it.attrNote.map(esc).join('、') + '）' : '') +
         (it.borrowed ? '<br><span class="fast">已借出 $' + fmt(it.borrowed) + '</span>' : '') +
         '<br>年底預估 <b class="' + (it.yearEnd < 0 ? 'over' : '') + '">' + money(it.yearEnd) + '</b>' +
